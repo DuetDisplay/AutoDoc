@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron'
-import { access, readFile, writeFile, unlink, stat, rename } from 'fs/promises'
+import { access, readFile, writeFile, unlink, stat } from 'fs/promises'
 import { join } from 'path'
 import { availableParallelism, constants as osConstants, cpus, setPriority, tmpdir } from 'os'
 import { spawn } from 'child_process'
@@ -615,9 +615,13 @@ export class TranscriptionService {
     const hasSystem = await this.fileExists(systemWebm)
     const hasLegacy = await this.fileExists(legacyAudio)
 
+    // A new language is published together with its transcript once the job succeeds,
+    // so a job that fails earlier leaves both as they were.
+    const languageChange = this.reprocessLanguages.has(meetingId)
+
     if (!hasMic && !hasSystem && !hasLegacy) {
       // A language change was accepted for this meeting; the renderer waits for its outcome.
-      if (this.reprocessLanguages.has(meetingId)) {
+      if (languageChange) {
         throw new Error('The recording has no audio left to transcribe in another language.')
       }
       return
@@ -625,12 +629,6 @@ export class TranscriptionService {
 
     const tempPrefix = join(tmpdir(), `autodoc-${meetingId}-${Date.now()}`)
     const tempFiles: string[] = []
-    // A new language is published together with its transcript: the transcript
-    // is staged until the language is saved, so neither lands without the other.
-    const stagedTranscriptPath = this.reprocessLanguages.has(meetingId)
-      ? join(meetingDir, 'transcript.json.staged')
-      : null
-    if (stagedTranscriptPath) tempFiles.push(stagedTranscriptPath)
 
     try {
       this.windowsMultilingualReady = null
@@ -839,7 +837,7 @@ export class TranscriptionService {
         await this.generateSpeakersJson(meetingId, transcripts)
       }
 
-      await encryptJSON(transcripts, stagedTranscriptPath ?? transcriptPath)
+      if (!languageChange) await encryptJSON(transcripts, transcriptPath)
       await unlink(join(meetingDir, 'transcript.error')).catch(() => {})
 
       // Encrypt raw media files
@@ -931,14 +929,21 @@ export class TranscriptionService {
       await this.logWindowsResourceSnapshot('transcription-complete', meetingId)
       // Notes and later reprocesses read the language from metadata, so it is
       // saved now, before anyone learns the transcript is complete.
-      const previousLanguage = await this.saveReprocessLanguage(meetingId, meetingDir)
-      if (stagedTranscriptPath) {
+      if (languageChange) {
+        const previousLanguage = await this.saveReprocessLanguage(meetingId, meetingDir)
         try {
-          await rename(stagedTranscriptPath, transcriptPath)
+          await encryptJSON(transcripts, transcriptPath)
         } catch (error) {
           // The old transcript is still in place, so the old language goes back with it.
           if (previousLanguage) {
-            await this.writeMeetingLanguage(meetingDir, previousLanguage).catch(() => {})
+            await this.writeMeetingLanguage(meetingDir, previousLanguage).catch((rollbackError) =>
+              logAutodocFailure({
+                area: 'transcription',
+                message: 'meeting language rollback failed',
+                meetingId,
+                error: rollbackError
+              })
+            )
           }
           throw error
         }

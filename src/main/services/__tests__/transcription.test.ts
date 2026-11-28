@@ -45,7 +45,6 @@ vi.mock('fs/promises', () => ({
   readFile: vi.fn(),
   writeFile: vi.fn(),
   unlink: vi.fn(),
-  rename: vi.fn(),
   access: vi.fn()
 }))
 
@@ -3055,7 +3054,6 @@ describe('TranscriptionService meeting-language routing', () => {
     macCanaryMock.resolveMacCanaryTranscriber.mockReturnValue(null)
     fsMock.writeFile.mockResolvedValue(undefined as any)
     fsMock.unlink.mockResolvedValue(undefined as any)
-    fsMock.rename.mockResolvedValue(undefined as any)
     cryptoMock.encryptJSON.mockReset()
     mockWhisper = createMockWhisperManager()
     mockWhisper.assertMacMeetingLanguageReady = vi.fn().mockResolvedValue(undefined)
@@ -3274,10 +3272,10 @@ describe('TranscriptionService meeting-language routing', () => {
     it('transcribes in the requested language and stores it before reporting completion', async () => {
       const { service, jobLanguages, metadataWrites, transcriptWrites } = macServiceRecordedIn('en')
       let metadataWritesAtCompletion = -1
-      let renamesAtCompletion = -1
+      let transcriptWritesAtCompletion = -1
       service.onComplete(() => {
         metadataWritesAtCompletion = metadataWrites().length
-        renamesAtCompletion = fsMock.rename.mock.calls.length
+        transcriptWritesAtCompletion = transcriptWrites().length
       })
 
       service.retry('switch-to-german', 'direct', 'de')
@@ -3288,22 +3286,20 @@ describe('TranscriptionService meeting-language routing', () => {
         expect.objectContaining({ sourceName: 'Zoom', durationSeconds: 60, meetingLanguage: 'de' })
       )
       expect(metadataWrites()[0][1]).toBe(recordingPath('switch-to-german', 'metadata.json'))
-      // The transcript is staged and only takes its place once the language is saved.
+      // The transcript is encrypted under its final name (the file name is part of the
+      // encryption), and only after the language is saved.
       expect(transcriptWrites().map(([, file]) => file)).toEqual([
-        recordingPath('switch-to-german', 'transcript.json.staged')
-      ])
-      expect(renamesAtCompletion).toBe(1)
-      expect(fsMock.rename).toHaveBeenCalledWith(
-        recordingPath('switch-to-german', 'transcript.json.staged'),
         recordingPath('switch-to-german', 'transcript.json')
-      )
-      expect(fsMock.rename.mock.invocationCallOrder[0]).toBeGreaterThan(
-        cryptoMock.encryptJSON.mock.invocationCallOrder[1]
-      )
+      ])
+      expect(transcriptWritesAtCompletion).toBe(1)
+      expect(cryptoMock.encryptJSON.mock.calls.map(([, file]) => path.basename(file))).toEqual([
+        'metadata.json',
+        'transcript.json'
+      ])
     })
 
     it('leaves the old transcript and language in place when the language cannot be saved', async () => {
-      const { service, metadataWrites, failedWith } = macServiceRecordedIn('en')
+      const { service, metadataWrites, transcriptWrites, failedWith } = macServiceRecordedIn('en')
       cryptoMock.encryptJSON.mockImplementation(async (_data, file) => {
         if (String(file).endsWith('metadata.json')) throw new Error('EIO: metadata write failed')
       })
@@ -3313,11 +3309,7 @@ describe('TranscriptionService meeting-language routing', () => {
 
       expect(String(failedWith()![1])).toContain('metadata write failed')
       expect(metadataWrites()).toHaveLength(1)
-      expect(fsMock.rename).not.toHaveBeenCalled()
-      // The staged transcript is cleaned up like any other temporary file.
-      expect(fsMock.unlink).toHaveBeenCalledWith(
-        recordingPath('unsaved-switch', 'transcript.json.staged')
-      )
+      expect(transcriptWrites()).toHaveLength(0)
     })
 
     it('puts the old language back when the new transcript cannot take its place', async () => {
@@ -3326,18 +3318,19 @@ describe('TranscriptionService meeting-language routing', () => {
       let stored: unknown = { sourceName: 'Zoom', durationSeconds: 60, meetingLanguage: 'en' }
       cryptoMock.encryptJSON.mockImplementation(async (data, file) => {
         if (String(file).endsWith('metadata.json')) stored = data
+        if (String(file).endsWith('transcript.json'))
+          throw new Error('EPERM: transcript write failed')
       })
       fsMock.readFile.mockImplementation(async (file) =>
         String(file).endsWith('metadata.json')
           ? JSON.stringify(stored)
           : JSON.stringify({ transcription: [] })
       )
-      fsMock.rename.mockRejectedValueOnce(new Error('EPERM: rename failed'))
 
       service.retry('unpublished-switch', 'direct', 'de')
       await vi.waitFor(() => expect(failedWith()).toBeDefined())
 
-      expect(String(failedWith()![1])).toContain('rename failed')
+      expect(String(failedWith()![1])).toContain('transcript write failed')
       expect(
         metadataWrites().map(([data]) => (data as { meetingLanguage: string }).meetingLanguage)
       ).toEqual(['de', 'en'])
