@@ -491,7 +491,7 @@ describe('memory failure guidance', () => {
       expect(picker()).toHaveTextContent('English')
     })
 
-    it('keeps the pick and reports the reason when main refuses the language change', async () => {
+    it('keeps the pick and says the reprocess did not run when main refuses it', async () => {
       installLanguageApi({
         retry: (_meetingId, retryOptions) => {
           if (retryOptions?.meetingLanguage) {
@@ -506,9 +506,12 @@ describe('memory failure guidance', () => {
       await pickGerman()
       await vi.waitFor(() => expect(picker()).toBeEnabled())
       await userEvent.click(reprocessTranscript())
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Failed to save the meeting language.'
-      )
+      expect(
+        await screen.findByText(
+          "Reprocessing in German failed. This meeting's language is still English."
+        )
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Failed to save the meeting language.')).not.toBeInTheDocument()
       expect(picker()).toHaveTextContent('German')
       expect(reprocessTranscript()).toBeEnabled()
     })

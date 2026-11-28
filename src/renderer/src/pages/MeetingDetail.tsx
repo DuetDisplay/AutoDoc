@@ -1318,14 +1318,8 @@ export function MeetingDetail() {
     } catch (error) {
       submittedReprocessLanguagesRef.current.delete(meetingId)
       console.error('Failed to reprocess in another language:', error)
-      updateReprocessLanguage(meetingId, {
-        failure: classifyMeetingLanguageFailure(
-          error,
-          meetingLanguage,
-          reprocessLanguageStates[meetingLanguage]?.firstUseDownloadBytes,
-          currentLanguage
-        )
-      })
+      // Main refused, so nothing ran or was saved.
+      updateReprocessLanguage(meetingId, { revertedFrom: meetingLanguage })
       return
     } finally {
       setReprocessLanguagePending(meetingId, false)
