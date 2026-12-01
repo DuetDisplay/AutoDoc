@@ -40,7 +40,7 @@ export const en = {
   'settings.disconnect': 'Disconnect',
   'settings.addGoogle': 'Add Google Calendar',
   'settings.addMicrosoft': 'Add Microsoft Outlook',
-  'settings.addLocalOutlook': 'Connect Local Outlook (classic)',
+  'settings.addLocalOutlook': 'Add Local Outlook (classic)',
   'settings.connecting': 'Connecting...',
   'settings.syncUnsupportedMailbox':
     'Calendar sync is unavailable for this Microsoft mailbox type.',
