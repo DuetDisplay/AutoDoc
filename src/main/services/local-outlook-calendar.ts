@@ -413,11 +413,24 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
 
   private mapEvent(accountId: string, event: ComAppointment, email: string): CalendarEvent {
     // GlobalAppointmentID is the iCalendar UID: identical for every occurrence
-    // of a series. EntryID is unique per occurrence. Use EntryID for the event
-    // id (uniqueness) and the UID for the series id (grouping).
+    // of a series. EntryID is unique per stored item, but Outlook returns the
+    // master's EntryID for ordinary occurrences (and for exceptions surfaced
+    // through folder enumeration), so EntryID cannot distinguish instances.
+    // Key occurrences/exceptions by series UID + occurrence start (UTC epoch ms):
+    // distinct per instance, stable across syncs, and for exceptions the start
+    // is the modified start, which is what the user sees. The master keeps its
+    // EntryID (unique to the master item, stable across series edits).
     const seriesId = toHexIdentity(event.GlobalAppointmentID)
-    const externalId = toHexIdentity(event.EntryID) ?? seriesId ?? crypto.randomUUID()
     const isRecurring = event.AppointmentRecurrenceState > 0 // 1=master, 2=occurrence, 3=exception
+
+    let externalId: string
+    if (isRecurring && event.AppointmentRecurrenceState > 1) {
+      // Occurrence or exception: EntryID is shared with the master.
+      externalId = toHexIdentity(`${seriesId}:${toEpochMs(event.Start)}`) ?? crypto.randomUUID()
+    } else {
+      // Non-recurring item, or the series master: EntryID is unique to the item.
+      externalId = toHexIdentity(event.EntryID) ?? seriesId ?? crypto.randomUUID()
+    }
 
     return {
       id: `local-outlook_${externalId}`,
