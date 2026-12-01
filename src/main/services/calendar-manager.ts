@@ -39,8 +39,16 @@ export class CalendarManager {
   private connecting = false
   private connectAttemptId = 0
   private syncing = false
-  private upcomingInFlight: Promise<CalendarEvent[]> | null = null
-  private recentInFlight: { key: number; promise: Promise<CalendarEvent[]> } | null = null
+  // Bumped whenever the set of connected accounts changes (initialize, connect,
+  // disconnect) so in-flight fetches are shared only between callers observing
+  // the same account set.
+  private accountRevision = 0
+  private upcomingInFlight: { revision: number; promise: Promise<CalendarEvent[]> } | null = null
+  private recentInFlight: {
+    revision: number
+    daysBack: number
+    promise: Promise<CalendarEvent[]>
+  } | null = null
 
   constructor() {
     this.providers = new Map<string, CalendarProvider>([
@@ -103,6 +111,7 @@ export class CalendarManager {
     )
     const hydratedAccounts = await this.refreshUnknownAccountEmails(validAccounts)
     this.accounts = await this.removeDuplicateAccounts(hydratedAccounts)
+    this.accountRevision++
 
     if (migratedAccountId || JSON.stringify(saved) !== JSON.stringify(this.accounts)) {
       this.saveAccounts()
@@ -149,6 +158,8 @@ export class CalendarManager {
       )
       this.accounts.push(account)
       this.saveAccounts()
+      // New account set: post-connect callers must not share the pre-connect fetch.
+      this.accountRevision++
       return account
     } finally {
       if (this.connectAttemptId === attemptId) {
@@ -172,6 +183,7 @@ export class CalendarManager {
 
     this.accounts = this.accounts.filter((a) => a.id !== accountId)
     this.saveAccounts()
+    this.accountRevision++
   }
 
   async fetchAllUpcomingEvents(): Promise<CalendarEvent[]> {
@@ -179,13 +191,18 @@ export class CalendarManager {
     // Upcoming fires calendar:get-events (twice under StrictMode), while manual
     // syncs, post-connect fetches, and the scheduled sync all add more calls.
     // Without sharing, each spawns its own provider fetch — a fresh PowerShell
-    // COM read for local Outlook. A caller arriving after a fetch completed
-    // still triggers a fresh fetch, so manual syncs stay up to date.
-    if (this.upcomingInFlight) return this.upcomingInFlight
-    this.upcomingInFlight = this.fetchAllUpcomingEventsUncached().finally(() => {
-      this.upcomingInFlight = null
+    // COM read for local Outlook. Sharing is keyed by the account revision so a
+    // connect/disconnect mid-flight never serves a caller the old account set's
+    // result, and the finally check is by promise identity so a stale fetch can
+    // never clear a replacement's slot. A caller arriving after a fetch
+    // completed still triggers a fresh fetch, so manual syncs stay up to date.
+    const revision = this.accountRevision
+    if (this.upcomingInFlight?.revision === revision) return this.upcomingInFlight.promise
+    const promise = this.fetchAllUpcomingEventsUncached().finally(() => {
+      if (this.upcomingInFlight?.promise === promise) this.upcomingInFlight = null
     })
-    return this.upcomingInFlight
+    this.upcomingInFlight = { revision, promise }
+    return promise
   }
 
   private async fetchAllUpcomingEventsUncached(): Promise<CalendarEvent[]> {
@@ -252,13 +269,16 @@ export class CalendarManager {
 
   async fetchAllRecentEvents(daysBack = 7): Promise<CalendarEvent[]> {
     // Same coalescing rationale as fetchAllUpcomingEvents: callers overlap in
-    // practice (Ask AI context loading alongside an Upcoming refresh).
-    const cacheKey = daysBack
-    if (this.recentInFlight?.key === cacheKey) return this.recentInFlight.promise
+    // practice (Ask AI context loading alongside an Upcoming refresh). Shared
+    // only when both the account revision and the window (daysBack) match.
+    const revision = this.accountRevision
+    if (this.recentInFlight?.revision === revision && this.recentInFlight.daysBack === daysBack) {
+      return this.recentInFlight.promise
+    }
     const promise = this.fetchAllRecentEventsUncached(daysBack).finally(() => {
       if (this.recentInFlight?.promise === promise) this.recentInFlight = null
     })
-    this.recentInFlight = { key: cacheKey, promise }
+    this.recentInFlight = { revision, daysBack, promise }
     return promise
   }
 
