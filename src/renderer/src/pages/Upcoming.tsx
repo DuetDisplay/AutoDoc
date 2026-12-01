@@ -88,7 +88,7 @@ export function Upcoming({
             if (cancelled) return
             setEvents(fetchedEvents)
           } finally {
-            if (!cancelled) setSyncing(false)
+            setSyncing(false)
           }
         }
       } catch (err) {
