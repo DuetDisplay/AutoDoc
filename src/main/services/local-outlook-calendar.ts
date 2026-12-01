@@ -127,7 +127,13 @@ function buildCalendarEventsScript(email: string, startIso: string, endIso: stri
     `  $start = ([DateTime]'${startIso}').ToLocalTime();`,
     `  $end = ([DateTime]'${endIso}').ToLocalTime();`,
     // Restrict's date format is locale-dependent: use the current culture's general short date/time pattern
-    "  $filter = \"[Start] >= '\" + $start.ToString('g') + \"' AND [End] <= '\" + $end.ToString('g') + \"'\";",
+    // Because in any time range startTime<=endTime, a filter with [Start]<=endTime and [End]>=startTime would captures:
+    //   - Appointments that start and end within the specified time range
+    //   - Appointments that start before the specified time range but end within the time range
+    //   - Appointments that start within the specified time range but end after the time range 
+    //   - Appointments that start before the specified time range and end after the time range
+    // See https://learn.microsoft.com/en-us/office/client-developer/outlook/pia/how-to-search-and-obtain-appointments-in-a-time-range
+    "  $filter = \"[Start] <= '\" + $end.ToString('g') + \"' AND [End] >= '\" + $start.ToString('g') + \"'\";",
     '  $restricted = $items.Restrict($filter);',
     '  $events = [System.Collections.Generic.List[object]]::new();',
     '  foreach ($appt in $restricted) {',
