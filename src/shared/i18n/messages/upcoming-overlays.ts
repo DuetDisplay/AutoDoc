@@ -22,7 +22,6 @@ const upcomingKeys = [
   'upcoming.googleCalendar',
   'upcoming.microsoftOutlook',
   'upcoming.localOutlook',
-  'upcoming.localOutlookUnavailable',
   'upcoming.recurring',
   'upcoming.autoRecording',
   'upcoming.autoRecordingSeries',
@@ -66,7 +65,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google 캘린더',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': '로컬 Outlook',
-    'upcoming.localOutlookUnavailable': '이 PC에 Outlook이 설치되어 있지 않아 로컬 일정을 연결할 수 없습니다.',
     'upcoming.recurring': '반복',
     'upcoming.autoRecording': '자동 녹음 중',
     'upcoming.autoRecordingSeries': '시리즈 자동 녹음 중',
@@ -106,8 +104,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google カレンダー',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'ローカル Outlook',
-    'upcoming.localOutlookUnavailable':
-      'この PC に Outlook がインストールされていないため、ローカルの予定表を接続できません。',
     'upcoming.recurring': '繰り返し',
     'upcoming.autoRecording': '自動録音中',
     'upcoming.autoRecordingSeries': 'シリーズを自動録音中',
@@ -147,7 +143,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google 日历',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': '本地 Outlook',
-    'upcoming.localOutlookUnavailable': '此电脑未安装 Outlook，无法连接本地日历。',
     'upcoming.recurring': '重复',
     'upcoming.autoRecording': '正在自动录制',
     'upcoming.autoRecordingSeries': '正在自动录制系列',
@@ -190,8 +185,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokales Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook ist auf diesem PC nicht installiert, daher gibt es keinen lokalen Kalender zum Verbinden.',
     'upcoming.recurring': 'Wiederkehrend',
     'upcoming.autoRecording': 'Auto-Aufnahme läuft',
     'upcoming.autoRecordingSeries': 'Serie wird automatisch aufgenommen',
@@ -234,8 +227,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Agenda',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook (classic) local',
-    'upcoming.localOutlookUnavailable':
-      'Outlook n’est pas installé sur ce PC : aucun agenda local à connecter.',
     'upcoming.recurring': 'Récurrente',
     'upcoming.autoRecording': 'Enregistrement auto',
     'upcoming.autoRecordingSeries': 'Série en enregistrement auto',
@@ -278,8 +269,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook local',
-    'upcoming.localOutlookUnavailable':
-      'Outlook no está instalado en este equipo, así que no hay un calendario local que conectar.',
     'upcoming.recurring': 'Periódica',
     'upcoming.autoRecording': 'Grabación automática',
     'upcoming.autoRecordingSeries': 'Grabando la serie automáticamente',
@@ -322,8 +311,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook locale',
-    'upcoming.localOutlookUnavailable':
-      'Outlook non è installato su questo PC, quindi non c’è un calendario locale da collegare.',
     'upcoming.recurring': 'Ricorrente',
     'upcoming.autoRecording': 'Registrazione automatica',
     'upcoming.autoRecordingSeries': 'Serie in registrazione automatica',
@@ -366,8 +353,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook local',
-    'upcoming.localOutlookUnavailable':
-      'O Outlook não está instalado neste PC, por isso não há um calendário local para ligar.',
     'upcoming.recurring': 'Recorrente',
     'upcoming.autoRecording': 'Gravação automática',
     'upcoming.autoRecordingSeries': 'A gravar a série automaticamente',
@@ -410,8 +395,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Agenda',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokaal Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook is niet op deze pc geïnstalleerd, dus er is geen lokale agenda om te verbinden.',
     'upcoming.recurring': 'Terugkerend',
     'upcoming.autoRecording': 'Automatisch opnemen',
     'upcoming.autoRecordingSeries': 'Serie automatisch opnemen',
@@ -454,8 +437,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalt Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook är inte installerat på den här datorn, så det finns ingen lokal kalender att ansluta.',
     'upcoming.recurring': 'Återkommande',
     'upcoming.autoRecording': 'Autoinspelning',
     'upcoming.autoRecordingSeries': 'Serien spelas in automatiskt',
@@ -498,8 +479,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokal Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook er ikke installeret på denne pc, så der er ingen lokal kalender at tilslutte.',
     'upcoming.recurring': 'Gentaget',
     'upcoming.autoRecording': 'Automatisk optagelse',
     'upcoming.autoRecordingSeries': 'Serien optages automatisk',
@@ -542,8 +521,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google-kalenteri',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Paikallinen Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlookia ei ole asennettu tälle tietokoneelle, joten paikallista kalenteria ei voi yhdistää.',
     'upcoming.recurring': 'Toistuva',
     'upcoming.autoRecording': 'Automaattinen nauhoitus',
     'upcoming.autoRecordingSeries': 'Sarjaa nauhoitetaan automaattisesti',
@@ -586,8 +563,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Kalendarz Google',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalny Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Program Outlook nie jest zainstalowany na tym komputerze, więc nie ma lokalnego kalendarza do połączenia.',
     'upcoming.recurring': 'Cykliczne',
     'upcoming.autoRecording': 'Autonagrywanie',
     'upcoming.autoRecordingSeries': 'Seria nagrywana automatycznie',
@@ -630,8 +605,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Календарь',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Локальный Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook не установлен на этом компьютере, поэтому нет локального календаря для подключения.',
     'upcoming.recurring': 'Повторяющаяся',
     'upcoming.autoRecording': 'Автозапись',
     'upcoming.autoRecordingSeries': 'Серия записывается автоматически',
@@ -674,8 +647,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Календар',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Локальний Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook не встановлено на цьому комп’ютері, тому немає локального календаря для підключення.',
     'upcoming.recurring': 'Повторювана',
     'upcoming.autoRecording': 'Автозапис',
     'upcoming.autoRecordingSeries': 'Серія записується автоматично',
@@ -718,8 +689,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Kalendář Google',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Místní Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook není na tomto počítači nainstalován, takže není k dispozici žádný místní kalendář k připojení.',
     'upcoming.recurring': 'Opakovaná',
     'upcoming.autoRecording': 'Automatický záznam',
     'upcoming.autoRecordingSeries': 'Série se nahrává automaticky',
@@ -762,8 +731,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Kalendár Google',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Miestny Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook nie je nainštalovaný na tomto počítači, takže neexistuje miestny kalendár na pripojenie.',
     'upcoming.recurring': 'Opakované',
     'upcoming.autoRecording': 'Automatický záznam',
     'upcoming.autoRecordingSeries': 'Séria sa nahráva automaticky',
@@ -806,8 +773,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Koledar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalni Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook ni nameščen na tem računalniku, zato ni lokalnega koledarja za povezavo.',
     'upcoming.recurring': 'Ponavljajoče',
     'upcoming.autoRecording': 'Samodejno snemanje',
     'upcoming.autoRecordingSeries': 'Serija se snema samodejno',
@@ -850,8 +815,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Kalendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalni Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook nije instaliran na ovom računalu, pa nema lokalnog kalendara za povezivanje.',
     'upcoming.recurring': 'Ponavljajući',
     'upcoming.autoRecording': 'Automatsko snimanje',
     'upcoming.autoRecordingSeries': 'Serija se snima automatski',
@@ -894,8 +857,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Календар',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Локален Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook не е инсталиран на този компютър, така че няма локален календар за свързване.',
     'upcoming.recurring': 'Повтаряща се',
     'upcoming.autoRecording': 'Автоматичен запис',
     'upcoming.autoRecordingSeries': 'Серията се записва автоматично',
@@ -938,8 +899,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook local',
-    'upcoming.localOutlookUnavailable':
-      'Outlook nu este instalat pe acest PC, deci nu există un calendar local de conectat.',
     'upcoming.recurring': 'Recurentă',
     'upcoming.autoRecording': 'Înregistrare automată',
     'upcoming.autoRecordingSeries': 'Seria se înregistrează automat',
@@ -982,8 +941,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Naptár',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Helyi Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Az Outlook nincs telepítve erre a gépre, ezért nincs csatlakoztatható helyi naptár.',
     'upcoming.recurring': 'Ismétlődő',
     'upcoming.autoRecording': 'Automatikus felvétel',
     'upcoming.autoRecordingSeries': 'A sorozat automatikusan rögzül',
@@ -1026,8 +983,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google Ημερολόγιο',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Τοπικό Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Το Outlook δεν είναι εγκατεστημένο σε αυτόν τον υπολογιστή, επομένως δεν υπάρχει τοπικό ημερολόγιο για σύνδεση.',
     'upcoming.recurring': 'Επαναλαμβανόμενη',
     'upcoming.autoRecording': 'Αυτόματη εγγραφή',
     'upcoming.autoRecordingSeries': 'Η σειρά εγγράφεται αυτόματα',
@@ -1070,8 +1025,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google’i kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Kohalik Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook pole selles arvutis installitud, seega pole ühendamiseks kohalikku kalendrit.',
     'upcoming.recurring': 'Korduv',
     'upcoming.autoRecording': 'Automaatne salvestus',
     'upcoming.autoRecordingSeries': 'Seeriat salvestatakse automaatselt',
@@ -1114,8 +1067,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': 'Google kalendārs',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokālais Outlook',
-    'upcoming.localOutlookUnavailable':
-      'Outlook nav instalēts šajā datorā, tāpēc nav lokālā kalendāra, ko pievienot.',
     'upcoming.recurring': 'Atkārtota',
     'upcoming.autoRecording': 'Automātiskā ierakstīšana',
     'upcoming.autoRecordingSeries': 'Sērija tiek ierakstīta automātiski',
@@ -1158,8 +1109,6 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.googleCalendar': '„Google“ kalendorius',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Vietinis „Outlook“',
-    'upcoming.localOutlookUnavailable':
-      '„Outlook“ neįdiegtas šiame kompiuteryje, todėl nėra vietinio kalendoriaus, kurį būtų galima prijungti.',
     'upcoming.recurring': 'Pasikartojantis',
     'upcoming.autoRecording': 'Automatinis įrašymas',
     'upcoming.autoRecordingSeries': 'Serija įrašoma automatiškai',

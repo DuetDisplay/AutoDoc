@@ -208,8 +208,6 @@ export const en = {
   'upcoming.googleCalendar': 'Google Calendar',
   'upcoming.microsoftOutlook': 'Microsoft Outlook',
   'upcoming.localOutlook': 'Local Outlook (classic)',
-  'upcoming.localOutlookUnavailable':
-    'Outlook is not installed on this PC, so there is no local calendar to connect.',
   'upcoming.recurring': 'Recurring',
   'upcoming.autoRecording': 'Auto-recording',
   'upcoming.autoRecordingSeries': 'Auto-recording series',
