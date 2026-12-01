@@ -53,9 +53,14 @@ export interface Segment {
 
 export type AutoRecordMode = 'off' | 'once' | 'series'
 
+export interface LocalOutlookAvailability {
+  platform: NodeJS.Platform
+  outlookInstalled: boolean
+}
+
 export interface CalendarAccount {
   id: string
-  provider: 'google' | 'microsoft'
+  provider: 'google' | 'microsoft' | 'local-outlook'
   email: string
   connectedAt: number
   syncIssue?: 'unsupported-mailbox' | 'reconnect-required' | null
@@ -65,7 +70,7 @@ export interface CalendarEvent {
   id: string // `{provider}_{externalId}` — unique across providers
   externalId: string // provider's native event ID
   accountId: string // which connected account owns this event
-  provider: 'google' | 'microsoft' // source provider
+  provider: 'google' | 'microsoft' | 'local-outlook' // source provider
   recurringEventId: string | null
   title: string
   startTime: number

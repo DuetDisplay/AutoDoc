@@ -1,16 +1,47 @@
+import { useEffect, useState } from 'react'
 import { useT } from '../services/i18n'
+import type { LocalOutlookAvailability } from '../../../shared/types'
 
 export const CALENDAR_CONNECT_BUTTON_CLASS =
   'i18n-btn inline-flex items-center gap-2 text-[12px] font-medium leading-snug text-on-ink bg-ink px-4 py-2 rounded-lg hover:bg-ink-secondary transition-colors disabled:opacity-50'
 
 interface ConnectCalendarProps {
   isConnecting: boolean
+  connectingProvider: 'google' | 'microsoft' | 'local-outlook' | null
   error?: string | null
-  onConnect: (provider: 'google' | 'microsoft') => void
+  onConnect: (provider: 'google' | 'microsoft' | 'local-outlook') => void
 }
 
-export function ConnectCalendar({ isConnecting, error, onConnect }: ConnectCalendarProps) {
+export function ConnectCalendar({
+  isConnecting,
+  connectingProvider,
+  error,
+  onConnect
+}: ConnectCalendarProps) {
   const t = useT()
+  const [localOutlookAvailability, setLocalOutlookAvailability] =
+    useState<LocalOutlookAvailability | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    window.electronAPI
+      .invoke('calendar:get-local-outlook-availability')
+      .then((availability) => {
+        if (cancelled || availability == null) return
+        setLocalOutlookAvailability(availability)
+      })
+      .catch(() => {
+        // Availability stays unknown; the button simply never appears.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const showLocalOutlook =
+    localOutlookAvailability !== null &&
+    localOutlookAvailability.platform === 'win32' &&
+    localOutlookAvailability.outlookInstalled
 
   return (
     <div className="flex-1 flex items-center justify-center p-6 min-w-0">
@@ -42,7 +73,7 @@ export function ConnectCalendar({ isConnecting, error, onConnect }: ConnectCalen
                 fill="#EA4335"
               />
             </svg>
-            {isConnecting ? t('settings.connecting') : t('upcoming.connectGoogle')}
+            {connectingProvider === 'google' ? t('settings.connecting') : t('upcoming.connectGoogle')}
           </button>
           <button
             onClick={() => onConnect('microsoft')}
@@ -55,8 +86,27 @@ export function ConnectCalendar({ isConnecting, error, onConnect }: ConnectCalen
               <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
               <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
             </svg>
-            {isConnecting ? t('settings.connecting') : t('upcoming.connectMicrosoft')}
+            {connectingProvider === 'microsoft'
+              ? t('settings.connecting')
+              : t('upcoming.connectMicrosoft')}
           </button>
+          {showLocalOutlook && (
+            <button
+              onClick={() => onConnect('local-outlook')}
+              disabled={isConnecting}
+              className={CALENDAR_CONNECT_BUTTON_CLASS}
+            >
+              <svg width="14" height="14" viewBox="0 0 23 23" fill="none" className="shrink-0">
+                <rect x="1" y="1" width="10" height="10" fill="#F25022" />
+                <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
+                <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
+                <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
+              </svg>
+              {connectingProvider === 'local-outlook'
+                ? t('settings.connecting')
+                : t('upcoming.connectLocalOutlook')}
+            </button>
+          )}
         </div>
         {error && (
           <div

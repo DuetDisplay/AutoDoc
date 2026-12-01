@@ -40,7 +40,7 @@ AutoDoc keeps the whole meeting workflow on your computer, from detection to rep
 - **Replay key moments.** Watch the recording in the Transcript tab, or click a note's timestamp to jump to that moment in the video.
 - **Editable notes.** Get a summary and conversation topics with supporting details, edit them, copy as plain text, or export to PDF, Word, or Markdown. Review generated notes before relying on them.
 - **Ask AI across meetings.** Get grounded answers drawn from your meetings, entirely on-device.
-- **Calendars and detection.** Connect Google and Microsoft calendars with Off / Once / Series auto-record per event. AutoDoc lives in your macOS menu bar or Windows tray and offers to record when a Zoom, Meet, Teams, Webex, or Slack meeting starts.
+- **Calendars and detection.** Connect Google and Microsoft calendars with Off / Once / Series auto-record per event. AutoDoc lives in your macOS menu bar or Windows tray and offers to record when a Zoom, Meet, Teams, Webex, or Slack meeting starts. On Windows, you can also connect directly your local Outlook (classic).
 - **Full-text search.** Search every transcript and note, with deep links straight to the moment.
 - **27 meeting languages** on supported hardware. See [System requirements](#system-requirements) for what each machine supports.
 - **Encrypted at rest.** AES-256-GCM protects recordings, transcripts, notes, and metadata. Electron `safeStorage` protects the key through macOS Keychain or Windows DPAPI when available; otherwise the key is stored locally without operating-system protection. Exported files are separate from this encrypted storage.

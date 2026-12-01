@@ -357,7 +357,7 @@ export default function App() {
     videoDisabled
   })
 
-  const { events, setAccounts, setEvents } = useCalendarStore()
+  const { events, setAccounts, setEvents, setSyncing } = useCalendarStore()
   const recordingPickerOpen = useRecordingPickerStore((state) => state.isOpen)
   const permissionToastVisible = useToastStore((state) => state.activeToast !== null)
   const transcriptionFailures = useRef<Record<string, string>>({})
@@ -474,10 +474,17 @@ export default function App() {
           setCalendarStateReady(true)
           return
         }
-
-        const events = await window.electronAPI.invoke('calendar:get-events')
-        if (cancelled || generation !== syncGeneration) return
-        setEvents(events)
+        // Startup restore reads the calendar (local Outlook goes through COM,
+        // which can take seconds). Drive the syncing flag so the Upcoming
+        // header shows "Syncing" instead of a non-disabled "Sync" button.
+        setSyncing(true)
+        try {
+          const events = await window.electronAPI.invoke('calendar:get-events')
+          if (cancelled || generation !== syncGeneration) return
+          setEvents(events)
+        } finally {
+          if (!cancelled) setSyncing(false)
+        }
         setCalendarStateReady(true)
       } catch (err) {
         console.error('Failed to sync calendar state:', err)
@@ -499,7 +506,7 @@ export default function App() {
       unsubscribeEvents()
       unsubscribeConnection()
     }
-  }, [setAccounts, setEvents])
+  }, [setAccounts, setEvents, setSyncing])
 
   useEffect(() => {
     const unsubscribe = window.electronAPI.on('feedback:critical-ui-changed', (visible) => {

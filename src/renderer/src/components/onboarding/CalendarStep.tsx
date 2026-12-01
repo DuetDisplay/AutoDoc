@@ -5,6 +5,7 @@ import { useT } from '../../services/i18n'
 export function CalendarStep({ onNext }: { onNext: () => void }) {
   const t = useT()
   const [connected, setConnected] = useState(false)
+  const [localOutlookAvailable, setLocalOutlookAvailable] = useState(false)
 
   const {
     connectingProvider,
@@ -15,7 +16,11 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     formatError: (provider) =>
       t('upcoming.connectFailed', {
         provider:
-          provider === 'google' ? t('upcoming.googleCalendar') : t('upcoming.microsoftOutlook')
+          provider === 'google'
+            ? t('upcoming.googleCalendar')
+            : provider === 'microsoft'
+              ? t('upcoming.microsoftOutlook')
+              : t('upcoming.localOutlook')
       })
   })
   const connecting = connectingProvider !== null
@@ -24,6 +29,24 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     window.electronAPI.invoke('calendar:get-accounts').then((accounts) => {
       if (accounts.length > 0) setConnected(true)
     })
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    window.electronAPI
+      .invoke('calendar:get-local-outlook-availability')
+      .then((availability) => {
+        if (cancelled || availability == null) return
+        setLocalOutlookAvailable(
+          availability.platform === 'win32' && availability.outlookInstalled
+        )
+      })
+      .catch(() => {
+        // Availability stays unknown; the button simply never appears.
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   return (
@@ -89,6 +112,21 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
               </svg>
               {connecting ? t('settings.connecting') : t('upcoming.connectMicrosoft')}
             </button>
+            {localOutlookAvailable && (
+              <button
+                onClick={() => handleConnect('local-outlook')}
+                disabled={connecting}
+                className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
+              >
+                <svg width="18" height="18" viewBox="0 0 23 23" fill="none">
+                  <rect x="1" y="1" width="10" height="10" fill="#F25022" />
+                  <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
+                  <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
+                  <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
+                </svg>
+                {connecting ? t('settings.connecting') : t('upcoming.connectLocalOutlook')}
+              </button>
+            )}
           </div>
           {connectError && (
             <div

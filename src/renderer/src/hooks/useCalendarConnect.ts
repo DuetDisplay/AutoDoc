@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CalendarAccount } from '../../../shared/types'
 import { recordPersistentDiagnosticAction } from '../services/diagnostic-trail'
 
-type CalendarProviderType = 'google' | 'microsoft'
+type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook'
 
 interface UseCalendarConnectOptions {
   /** Called after a connection completes and is still the active attempt. */
@@ -109,10 +109,14 @@ export function useCalendarConnect(
     error: errorProvider
       ? (options.formatError?.(errorProvider) ??
         t('upcoming.connectFailed', {
-          provider: t(
-            errorProvider === 'google' ? 'upcoming.googleCalendar' : 'upcoming.microsoftOutlook'
-          )
-        }))
+          provider:
+            errorProvider === 'google'
+              ? t('upcoming.googleCalendar')
+              : errorProvider === 'microsoft'
+                ? t('upcoming.microsoftOutlook')
+                : t('upcoming.localOutlook')
+        })
+      )
       : null,
     connect,
     clearError

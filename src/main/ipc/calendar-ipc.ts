@@ -11,6 +11,10 @@ import {
 import { logAutodocFailure } from '../services/autodoc-log'
 import { CALENDAR_CONNECTION_CANCELLED_MESSAGE } from '../services/calendar-error-classification'
 import { getConfiguredAuthWorkerUrl, isOfficialAutoDocBuild } from '../services/distribution-config'
+import {
+  isLocalOutlookSupportedPlatform,
+  isOutlookInstalled
+} from '../services/local-outlook-calendar'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
 
@@ -34,7 +38,9 @@ export function registerCalendarIpc(
     return enriched
   }
 
-  ipcMain.handle('calendar:connect', async (_event, providerType: 'google' | 'microsoft') => {
+  ipcMain.handle(
+    'calendar:connect',
+    async (_event, providerType: 'google' | 'microsoft' | 'local-outlook') => {
     if (isE2E) {
       const account = connectE2ECalendar(providerType)
       publishEvents(getE2ECalendarEvents())
@@ -126,6 +132,17 @@ export function registerCalendarIpc(
     }
 
     return calendarManager.getAccounts()
+  })
+
+  ipcMain.handle('calendar:get-local-outlook-availability', async () => {
+    if (isE2E) {
+      return { platform: 'win32' as const, outlookInstalled: true }
+    }
+
+    return {
+      platform: process.platform,
+      outlookInstalled: isLocalOutlookSupportedPlatform() ? await isOutlookInstalled() : false
+    }
   })
 
   ipcMain.handle('calendar:get-events', async () => {

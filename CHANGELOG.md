@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Connect Local Outlook (classic) on Windows**: when the classic Outlook desktop 
+  app is installed, Settings, the Upcoming view, and calendar onboarding now offer a
+  "Connect Local Outlook (classic)" option. It reads the main calendar directly 
+  from the logged-in Outlook profile over COM. Recurring events, Teams/Zoom meeting
+  links, and attendees are supported; requires Outlook once per session to read 
+  the account.
+
 ## [1.3.4] — 2026-11-17
 
 ### Added

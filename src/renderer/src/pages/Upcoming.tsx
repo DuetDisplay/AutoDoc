@@ -40,13 +40,25 @@ export function Upcoming({
     formatError: (provider) =>
       t('upcoming.connectFailed', {
         provider:
-          provider === 'google' ? t('upcoming.googleCalendar') : t('upcoming.microsoftOutlook')
+          provider === 'google'
+            ? t('upcoming.googleCalendar')
+            : provider === 'microsoft'
+              ? t('upcoming.microsoftOutlook')
+              : t('upcoming.localOutlook')
       }),
     onConnected: async (account, provider) => {
       addAccount(account)
       trackEvent('calendar_connected', { provider })
-      const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
-      setEvents(fetchedEvents)
+      // The first event fetch can take several seconds (local Outlook reads
+      // its calendar over COM). Show the header button in its syncing state
+      // instead of flashing "No meetings" while the fetch is in flight.
+      setSyncing(true)
+      try {
+        const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
+        setEvents(fetchedEvents)
+      } finally {
+        setSyncing(false)
+      }
     }
   })
   const isConnecting = connectingProvider !== null
@@ -65,9 +77,16 @@ export function Upcoming({
         setAccounts(accts)
 
         if (accts.length > 0) {
-          const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
-          if (cancelled) return
-          setEvents(fetchedEvents)
+          // Startup restore also goes through the COM read for local Outlook
+          // accounts; surface it through the header button like a manual sync.
+          setSyncing(true)
+          try {
+            const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
+            if (cancelled) return
+            setEvents(fetchedEvents)
+          } finally {
+            if (!cancelled) setSyncing(false)
+          }
         }
       } catch (err) {
         console.error('Failed to load calendar state:', err)
@@ -118,7 +137,7 @@ export function Upcoming({
     return () => window.clearTimeout(timer)
   }, [calendarEventsChecked])
 
-  const handleConnect = (provider: 'google' | 'microsoft') => {
+  const handleConnect = (provider: 'google' | 'microsoft' | 'local-outlook') => {
     recordDiagnosticAction({
       category: 'calendar',
       action: 'calendar_connect_requested',
@@ -249,13 +268,14 @@ export function Upcoming({
       {!isConnected ? (
         <ConnectCalendar
           isConnecting={isConnecting}
+          connectingProvider={connectingProvider}
           error={calendarConnectError}
           onConnect={handleConnect}
         />
       ) : events.length === 0 ? (
         <div className="flex-1 flex items-center justify-center p-6">
           <p className="text-ink-muted text-[13px] text-pretty [overflow-wrap:anywhere]">
-            {t('upcoming.noMeetings')}
+            {isSyncing ? t('upcoming.syncing') : t('upcoming.noMeetings')}
           </p>
         </div>
       ) : (

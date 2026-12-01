@@ -174,7 +174,8 @@ export interface IpcInvokeEvents {
   'feedback:record-action': [impressionId: string, action: FeedbackPromptAction]
   'qa:feedback-prompt:get-state': []
   'qa:feedback-prompt:set-scenario': [scenario: FeedbackPromptQAScenario]
-  'calendar:connect': [providerType: 'google' | 'microsoft']
+  'calendar:get-local-outlook-availability': []
+  'calendar:connect': [providerType: 'google' | 'microsoft' | 'local-outlook']
   'calendar:cancel-connect': []
   'calendar:disconnect': [accountId: string]
   'calendar:get-accounts': []
@@ -394,6 +395,7 @@ export interface IpcInvokeReturns {
   'calendar:get-events': CalendarEvent[]
   'calendar:sync': CalendarEvent[]
   'calendar:set-auto-record': void
+  'calendar:get-local-outlook-availability': LocalOutlookAvailability
   'permissions:check': { screen: boolean; microphone: boolean }
   'permissions:request-microphone-access': boolean
   'permissions:open-settings': void

@@ -2,6 +2,7 @@ import Store from 'electron-store'
 import { migrateLegacyTokens, hasTokensForAccount, loadTokensForAccount } from './token-store'
 import { GoogleCalendarProvider } from './calendar'
 import { MicrosoftCalendarProvider } from './microsoft-calendar'
+import { LocalOutlookCalendarProvider } from './local-outlook-calendar'
 import type { CalendarProvider } from './calendar-types'
 import {
   dedupeCalendarEvents,
@@ -42,7 +43,8 @@ export class CalendarManager {
   constructor() {
     this.providers = new Map<string, CalendarProvider>([
       ['google', new GoogleCalendarProvider()],
-      ['microsoft', new MicrosoftCalendarProvider()]
+      ['microsoft', new MicrosoftCalendarProvider()],
+      ['local-outlook', new LocalOutlookCalendarProvider()]
     ])
   }
 
@@ -57,6 +59,14 @@ export class CalendarManager {
   async initialize(): Promise<CalendarAccount[]> {
     // Step 1: Load saved accounts
     const saved = getAccountStore().get('accounts', []) as CalendarAccount[]
+    for (const account of saved) {
+      if (account.provider === 'local-outlook') {
+        ;(this.providers.get('local-outlook') as LocalOutlookCalendarProvider).restoreAccount(
+          account.id,
+          account.email
+        )
+      }
+    }
 
     // Step 2: Migrate legacy gcal_tokens if present (and no saved accounts yet)
     const migratedAccountId = migrateLegacyTokens()
@@ -83,7 +93,12 @@ export class CalendarManager {
     }
 
     // Step 3: Validate each has tokens, remove orphans, and collapse duplicate accounts.
-    const validAccounts = saved.filter((account) => hasTokensForAccount(account.id))
+    // Local Outlook accounts have no OAuth tokens — their persisted record IS the
+    // connection state, so requiring a token entry would drop them on every restart.
+    const validAccounts = saved.filter(
+      (account) =>
+        account.provider === 'local-outlook' || hasTokensForAccount(account.id)
+    )
     const hydratedAccounts = await this.refreshUnknownAccountEmails(validAccounts)
     this.accounts = await this.removeDuplicateAccounts(hydratedAccounts)
 
@@ -94,7 +109,10 @@ export class CalendarManager {
     return this.getAccounts()
   }
 
-  async connect(providerType: 'google' | 'microsoft'): Promise<CalendarAccount> {
+  async connect(providerType: 'google' | 'microsoft' | 'local-outlook'): Promise<CalendarAccount> {
+    if (providerType === 'local-outlook' && process.platform !== 'win32') {
+      throw new Error('The local Outlook calendar is only available on Windows.')
+    }
     // Supersede any in-flight attempt instead of rejecting. A previous attempt can
     // be left dangling when the user abandons the OAuth tab, and rejecting here
     // would wedge every later connection until it times out or the app restarts.
