@@ -451,7 +451,9 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     let externalId: string
     if (isRecurring && event.AppointmentRecurrenceState > 1) {
       // Occurrence or exception: EntryID is shared with the master.
-      externalId = toHexIdentity(`${seriesId}:${toEpochMs(event.Start)}`) ?? crypto.randomUUID()
+      // We use a composite key so mapping the same occurrence twice returns the same ID, 
+      // while different occurrence starts return different IDs
+      externalId = `${seriesId}:${toEpochMs(event.Start)}`
     } else {
       // Non-recurring item, or the series master: EntryID is unique to the item.
       externalId = toHexIdentity(event.EntryID) ?? seriesId ?? crypto.randomUUID()
