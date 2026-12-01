@@ -38,7 +38,6 @@ function iso(hoursFromNow: number): string {
   return new Date(NOW + hoursFromNow * 60 * 60 * 1000).toISOString()
 }
 
-
 const ACCOUNT_JSON = JSON.stringify({
   Email: 'user@corp.example',
   SmtpAddress: null,
@@ -157,9 +156,11 @@ describe('LocalOutlookCalendarProvider', () => {
           Start: iso(2),
           End: iso(3),
           AllDayEvent: false,
-          RequiredAttendees: 'Alice <alice@corp.example>; User <user@corp.example>',
-          CCAttendees: null,
-          OptionalAttendees: 'Bob <bob@corp.example>',
+          Attendees: [
+            { Name: 'Alice', Email: 'alice@corp.example' },
+            { Name: 'User', Email: 'user@corp.example' },
+            { Name: 'Bob', Email: 'bob@corp.example' }
+          ],
           Location: 'Zoom https://zoom.us/j/1234567890',
           Body: null,
           GlobalAppointmentID: '040000008200E000',
@@ -173,9 +174,7 @@ describe('LocalOutlookCalendarProvider', () => {
           Start: iso(6),
           End: iso(7),
           AllDayEvent: false,
-          RequiredAttendees: null,
-          CCAttendees: null,
-          OptionalAttendees: null,
+          Attendees: null,
           Location: null,
           Body: null,
           GlobalAppointmentID: '001122',
@@ -217,9 +216,7 @@ describe('LocalOutlookCalendarProvider', () => {
           Start: iso(-48),
           End: iso(-47),
           AllDayEvent: false,
-          RequiredAttendees: null,
-          CCAttendees: null,
-          OptionalAttendees: null,
+          Attendees: null,
           Location: null,
           Body: null,
           GlobalAppointmentID: 'AAAA00',
@@ -266,8 +263,6 @@ describe('LocalOutlookCalendarProvider', () => {
 
     // Events still fetch after the restart.
     respondToEventsWith({ Events: [], Truncated: false })
-    await expect(
-      second.fetchAllUpcomingEvents()
-    ).resolves.toEqual([])
+    await expect(second.fetchAllUpcomingEvents()).resolves.toEqual([])
   })
 })

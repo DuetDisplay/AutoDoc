@@ -37,15 +37,18 @@ interface ComOutlookAccount {
   UserName: string | null
 }
 
+interface ComRecipient {
+  Name: string | null
+  Email: string | null
+}
+
 interface ComAppointment {
   EntryID: string
   Subject: string | null
   Start: string
   End: string
   AllDayEvent: boolean
-  RequiredAttendees: string | null
-  CCAttendees: string | null
-  OptionalAttendees: string | null
+  Attendees: ComRecipient[] | null
   Location: string | null
   Body: string | null
   GlobalAppointmentID: string | null
@@ -118,6 +121,7 @@ function buildCalendarEventsScript(email: string, startIso: string, endIso: stri
     '  try { $smtp = $user.AddressEntry.GetExchangeUser().PrimarySmtpAddress } catch { $smtp = $null };',
     '  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };',
     '  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };',
+    '  $ownerName = $user.Name;',
     `  if ('${email}' -ne $smtp) { throw "Account mismatch - expected ${email}, got $smtp" };`,
     // 9 = OlDefaultFolders.olFolderCalendar
     '  $calendar = $ns.GetDefaultFolder(9);',
@@ -130,7 +134,7 @@ function buildCalendarEventsScript(email: string, startIso: string, endIso: stri
     // Because in any time range startTime<=endTime, a filter with [Start]<=endTime and [End]>=startTime would captures:
     //   - Appointments that start and end within the specified time range
     //   - Appointments that start before the specified time range but end within the time range
-    //   - Appointments that start within the specified time range but end after the time range 
+    //   - Appointments that start within the specified time range but end after the time range
     //   - Appointments that start before the specified time range and end after the time range
     // See https://learn.microsoft.com/en-us/office/client-developer/outlook/pia/how-to-search-and-obtain-appointments-in-a-time-range
     "  $filter = \"[Start] <= '\" + $end.ToString('g') + \"' AND [End] >= '\" + $start.ToString('g') + \"'\";",
@@ -145,15 +149,32 @@ function buildCalendarEventsScript(email: string, startIso: string, endIso: stri
     // Body is by far the most expensive COM read: fetch it only when we still need to look for a meeting URL.
     '      $body = $null;',
     '      if (-not $joinUrl) { try { $body = $appt.Body } catch { $body = $null } };',
+    // Resolve each recipient to an SMTP address inside COM: the Required/CC/Optional
+    // string properties are display-name blobs whose commas break naive parsing.
+    // PR_SMTP_ADDRESS (0x39FE001E) covers non-Exchange entries GetExchangeUser
+    // cannot resolve. The connected account's row is skipped here and re-checked
+    // against the stored account email in parseAttendees.
+    '      $recips = [System.Collections.Generic.List[object]]::new();',
+    '      foreach ($r in $appt.Recipients) {',
+    '        try {',
+    '          $entry = $r.AddressEntry;',
+    '          $addr = $null;',
+    '          try { $addr = $entry.GetExchangeUser().PrimarySmtpAddress } catch { $addr = $null };',
+    '          if (-not $addr) { try { $addr = $entry.PropertyAccessor.GetProperty("http://schemas.microsoft.com/mapi/proptag/0x39FE001E") } catch { $addr = $null } };',
+    '          if (-not $addr -and $entry.Type -eq "SMTP") { try { $addr = $entry.Address } catch { $addr = $null } };',
+    '          if ($addr -and $addr.Trim() -eq $smtp) { continue };',
+    '          if (-not $addr -and $ownerName -and $r.Name -eq $ownerName) { continue };',
+    '          if (-not $addr -and -not $r.Name) { continue };',
+    '          $recips.Add([PSCustomObject]@{ Name = [string]$r.Name; Email = $addr });',
+    '        } catch { continue };',
+    '      };',
     '      $events.Add([PSCustomObject]@{',
     '        EntryID = $appt.EntryID;',
     '        Subject = $appt.Subject;',
     '        Start = $appt.Start.ToUniversalTime().ToString("o");',
     '        End = $appt.End.ToUniversalTime().ToString("o");',
     '        AllDayEvent = $appt.AllDayEvent;',
-    '        RequiredAttendees = $appt.RequiredAttendees;',
-    '        CCAttendees = $appt.CCAttendees;',
-    '        OptionalAttendees = $appt.OptionalAttendees;',
+    '        Attendees = $recips.ToArray();',
     '        Location = $appt.Location;',
     '        Body = $body;',
     '        GlobalAppointmentID = $appt.GlobalAppointmentID;',
@@ -168,7 +189,7 @@ function buildCalendarEventsScript(email: string, startIso: string, endIso: stri
     '    }',
     '  };',
     `  $payload = [PSCustomObject]@{ Events = $events.ToArray(); Truncated = ($events.Count -ge ${MAX_EVENTS}) };`,
-    '  $payload | ConvertTo-Json -Compress -Depth 3;',
+    '  $payload | ConvertTo-Json -Compress -Depth 6;',
     '} finally {',
     '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($ns);',
     '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($calendar);',
@@ -191,16 +212,31 @@ function toEpochMs(value: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function parseAttendees(value: string | null | undefined): string[] {
-  if (!value) return []
-  return value
-    .split(/[;,]/)
-    .map((entry) => {
-      // Entries look like "Name <smtp@domain>" or a bare address.
-      const match = entry.trim().match(/^(.*?)\s*<([^>]+)>$/)
-      return (match?.[2] ?? match?.[1] ?? entry).trim()
-    })
-    .filter(Boolean)
+/**
+ * Recipients arrive from the COM script pre-resolved: each row is a structured
+ * { Name, Email } pair, so nothing is ever split on commas and a display name
+ * stands in only when the address book had no SMTP address. The connected
+ * account is skipped PowerShell-side; the stored account email is re-checked
+ * here so the owner can never leak back into the attendee list.
+ */
+function parseAttendees(
+  recipients: ComRecipient[] | null | undefined,
+  ownerEmail: string
+): string[] {
+  const owner = ownerEmail.toLowerCase()
+  const seen = new Set<string>()
+  const attendees: string[] = []
+  for (const recipient of recipients ?? []) {
+    const email = recipient.Email?.trim() || null
+    const name = recipient.Name?.trim() || null
+    const identity = email ?? name
+    if (!identity) continue
+    const key = identity.toLowerCase()
+    if (key === owner || seen.has(key)) continue
+    seen.add(key)
+    attendees.push(identity)
+  }
+  return attendees
 }
 
 function extractMeetingUrl(
@@ -224,7 +260,10 @@ function extractMeetingUrl(
  * - after: work around the known quirk where the last occurrence of a series
  *   can be missed when its start falls exactly at the boundary.
  */
-function padWindowForRecurrences(startMs: number, endMs: number): { startIso: string; endIso: string } {
+function padWindowForRecurrences(
+  startMs: number,
+  endMs: number
+): { startIso: string; endIso: string } {
   return {
     startIso: new Date(startMs - DAY_MS).toISOString(),
     endIso: new Date(endMs + DAY_MS).toISOString()
@@ -390,10 +429,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       startTime: toEpochMs(event.Start),
       endTime: toEpochMs(event.End),
       isAllDay: event.AllDayEvent === true,
-      attendees: parseAttendees(event.RequiredAttendees)
-        .concat(parseAttendees(event.CCAttendees))
-        .concat(parseAttendees(event.OptionalAttendees))
-        .filter((attendee) => attendee.toLowerCase() !== email.toLowerCase()),
+      attendees: parseAttendees(event.Attendees, email),
       meetingUrl: extractMeetingUrl(event),
       autoRecord: 'off',
       syncedAt: Date.now()
