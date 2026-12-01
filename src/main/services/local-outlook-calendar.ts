@@ -105,13 +105,20 @@ const COM_ACCOUNT_SCRIPT = [
   '}'
 ].join(' ')
 
-function buildCalendarEventsScript(startIso: string, endIso: string): string {
+function buildCalendarEventsScript(email: string, startIso: string, endIso: string): string {
   return [
     '$ErrorActionPreference = "Stop";',
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;',
     '$outlook = New-Object -ComObject Outlook.Application;',
     'try {',
     '  $ns = $outlook.Session;',
+    '  $user = $ns.CurrentUser;',
+    '  if ($null -eq $user) { throw "No default account in the local Outlook profile" };',
+    '  $smtp = $null;',
+    '  try { $smtp = $user.AddressEntry.GetExchangeUser().PrimarySmtpAddress } catch { $smtp = $null };',
+    '  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };',
+    '  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };',
+    `  if ('${email}' -ne $smtp) { throw "Account mismatch - expected ${email}, got $smtp" };`,
     // 9 = OlDefaultFolders.olFolderCalendar
     '  $calendar = $ns.GetDefaultFolder(9);',
     '  $items = $calendar.Items;',
@@ -328,7 +335,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     let payload: ComEventsPayload
     try {
       const stdout = await runPowerShell(
-        buildCalendarEventsScript(padded.startIso, padded.endIso)
+        buildCalendarEventsScript(email, padded.startIso, padded.endIso)
       )
       payload = JSON.parse(stdout) as ComEventsPayload
     } catch (error) {
