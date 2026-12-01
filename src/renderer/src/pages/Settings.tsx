@@ -129,7 +129,8 @@ export function Settings() {
     removeAccount,
     setConnecting,
     setEvents,
-    setSyncing
+    beginSync,
+    endSync
   } = useCalendarStore()
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
@@ -324,12 +325,15 @@ export function Settings() {
       trackEvent('calendar_connected', { provider: account.provider })
       // Mirror Upcoming: the first fetch (local Outlook over COM) can take
       // seconds; keep the calendar surfaced as syncing, not as "no events".
-      setSyncing(true)
+      // The fetch owns one sync token; the shared flag only clears when the
+      // last in-flight fetch releases.
+      const syncToken = {}
+      beginSync(syncToken)
       try {
         const events = await window.electronAPI.invoke('calendar:get-events')
         setEvents(events)
       } finally {
-        setSyncing(false)
+        endSync(syncToken)
       }
     }
   })

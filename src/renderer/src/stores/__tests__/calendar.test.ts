@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { useCalendarStore } from '../calendar'
+
+const resetStore = () =>
+  useCalendarStore.setState({
+    accounts: [],
+    isConnecting: false,
+    events: [],
+    isSyncing: false,
+    syncTokens: []
+  })
+
+describe('useCalendarStore syncing ownership', () => {
+  beforeEach(resetStore)
+
+  it('keeps isSyncing up until every in-flight fetch releases its token', () => {
+    const { beginSync, endSync } = useCalendarStore.getState()
+    const first = {}
+    const second = {}
+
+    beginSync(first)
+    expect(useCalendarStore.getState().isSyncing).toBe(true)
+
+    beginSync(second)
+    expect(useCalendarStore.getState().isSyncing).toBe(true)
+
+    endSync(first)
+    expect(useCalendarStore.getState().isSyncing).toBe(true)
+
+    endSync(second)
+    expect(useCalendarStore.getState().isSyncing).toBe(false)
+    expect(useCalendarStore.getState().syncTokens).toEqual([])
+  })
+
+  it("does not let a stale release clear a foreign fetch's flag", () => {
+    const { beginSync, endSync } = useCalendarStore.getState()
+    const owned = {}
+    const foreign = {}
+
+    beginSync(owned)
+
+    endSync(foreign) // never registered, must be a no-op
+    expect(useCalendarStore.getState().isSyncing).toBe(true)
+    expect(useCalendarStore.getState().syncTokens).toEqual([owned])
+
+    endSync(foreign) // repeated stale releases stay no-ops
+    expect(useCalendarStore.getState().isSyncing).toBe(true)
+  })
+
+  it('treats repeated begin/end with the same token as one owner', () => {
+    const { beginSync, endSync } = useCalendarStore.getState()
+    const token = {}
+
+    beginSync(token)
+    beginSync(token)
+    expect(useCalendarStore.getState().syncTokens).toEqual([token])
+
+    endSync(token)
+    expect(useCalendarStore.getState().isSyncing).toBe(false)
+    expect(useCalendarStore.getState().syncTokens).toEqual([])
+  })
+})

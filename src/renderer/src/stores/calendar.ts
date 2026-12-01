@@ -12,7 +12,10 @@ interface CalendarState {
   removeAccount: (accountId: string) => void
   setConnecting: (connecting: boolean) => void
   setEvents: (events: CalendarEvent[]) => void
-  setSyncing: (syncing: boolean) => void
+  /** Registers an in-flight calendar fetch under a caller-owned token; idempotent per token. */
+  beginSync: (token: object) => void
+  /** Releases one fetch's ownership; a no-op for tokens already released or stale. */
+  endSync: (token: object) => void
 }
 
 export const useCalendarStore = create<CalendarState>((set) => ({
@@ -20,6 +23,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
   isConnecting: false,
   events: [],
   isSyncing: false,
+  syncTokens: [],
 
   setAccounts: (accounts) => set({ accounts }),
   addAccount: (account) => set((state) => ({ accounts: [...state.accounts, account] })),
@@ -29,7 +33,18 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     })),
   setConnecting: (connecting) => set({ isConnecting: connecting }),
   setEvents: (events) => set({ events }),
-  setSyncing: (syncing) => set({ isSyncing: syncing })
+  beginSync: (token) =>
+    set((state) => {
+      if (state.syncTokens.includes(token)) return {}
+      const syncTokens = [...state.syncTokens, token]
+      return { syncTokens, isSyncing: true }
+    }),
+  endSync: (token) =>
+    set((state) => {
+      if (!state.syncTokens.includes(token)) return {}
+      const syncTokens = state.syncTokens.filter((t) => t !== token)
+      return { syncTokens, isSyncing: syncTokens.length > 0 }
+    })
 }))
 
 // Derived selector — use in components: const isConnected = useCalendarStore(selectIsConnected)

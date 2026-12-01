@@ -28,7 +28,7 @@ export function Upcoming({
   const [calendarChecked, setCalendarChecked] = useState(false)
   const [calendarEventsChecked, setCalendarEventsChecked] = useState(false)
   const [feedbackCalendarReady, setFeedbackCalendarReady] = useState(false)
-  const { events, isSyncing, setAccounts, addAccount, setConnecting, setEvents, setSyncing } =
+  const { events, isSyncing, setAccounts, addAccount, setConnecting, setEvents, beginSync, endSync } =
     useCalendarStore()
   const isConnected = useCalendarStore(selectIsConnected)
 
@@ -52,12 +52,15 @@ export function Upcoming({
       // The first event fetch can take several seconds (local Outlook reads
       // its calendar over COM). Show the header button in its syncing state
       // instead of flashing "No meetings" while the fetch is in flight.
-      setSyncing(true)
+      // The fetch owns one sync token; the shared flag only clears when the
+      // last in-flight fetch releases.
+      const syncToken = {}
+      beginSync(syncToken)
       try {
         const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
         setEvents(fetchedEvents)
       } finally {
-        setSyncing(false)
+        endSync(syncToken)
       }
     }
   })
@@ -76,19 +79,17 @@ export function Upcoming({
         if (cancelled) return
         setAccounts(accts)
 
-        if (accts.length > 0 && !useCalendarStore.getState().isSyncing) {
+        if (accts.length > 0) {
           // Startup restore also goes through the COM read for local Outlook
           // accounts; surface it through the header button like a manual sync.
-          // Skip the flip when App's startup restore is already syncing: the
-          // store flag is a shared boolean, and an unguarded here would clear
-          // it while the other fetch is still in flight.
-          setSyncing(true)
+          const syncToken = {}
+          beginSync(syncToken)
           try {
             const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
             if (cancelled) return
             setEvents(fetchedEvents)
           } finally {
-            setSyncing(false)
+            endSync(syncToken)
           }
         }
       } catch (err) {
@@ -109,7 +110,7 @@ export function Upcoming({
       cancelled = true
       unsubscribe()
     }
-  }, [setAccounts, setEvents])
+  }, [beginSync, endSync, setAccounts, setEvents])
 
   useEffect(() => {
     // Only show calendar toast after we've confirmed the connection status.
@@ -154,7 +155,8 @@ export function Upcoming({
     // surface (App startup restore, Settings, post-connect fetch) shares this
     // store's flag; never stack a second fetch on top of it.
     if (useCalendarStore.getState().isSyncing) return
-    setSyncing(true)
+    const syncToken = {}
+    beginSync(syncToken)
     recordDiagnosticAction({
       category: 'calendar',
       action: 'calendar_sync_requested'
@@ -170,7 +172,7 @@ export function Upcoming({
       })
       // Auth failure auto-disconnects via the connection-changed listener
     } finally {
-      setSyncing(false)
+      endSync(syncToken)
     }
   }
 
