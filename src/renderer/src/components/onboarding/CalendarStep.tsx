@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { useLocalOutlookAvailability } from '../../hooks/useLocalOutlookAvailability'
 import { useCalendarConnect } from '../../hooks/useCalendarConnect'
 import { useT } from '../../services/i18n'
 
 export function CalendarStep({ onNext }: { onNext: () => void }) {
   const t = useT()
   const [connected, setConnected] = useState(false)
-  const [localOutlookAvailable, setLocalOutlookAvailable] = useState(false)
+  const localOutlookAvailable = useLocalOutlookAvailability()
 
   const {
     connectingProvider,
@@ -24,30 +25,6 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
       })
   })
   const connecting = connectingProvider !== null
-
-  useEffect(() => {
-    window.electronAPI.invoke('calendar:get-accounts').then((accounts) => {
-      if (accounts.length > 0) setConnected(true)
-    })
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    window.electronAPI
-      .invoke('calendar:get-local-outlook-availability')
-      .then((availability) => {
-        if (cancelled || availability == null) return
-        setLocalOutlookAvailable(
-          availability.platform === 'win32' && availability.outlookInstalled
-        )
-      })
-      .catch(() => {
-        // Availability stays unknown; the button simply never appears.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   return (
     <div className="text-center">

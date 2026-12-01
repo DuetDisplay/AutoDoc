@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
 import { useT } from '../services/i18n'
-import type { LocalOutlookAvailability } from '../../../shared/types'
 
 export const CALENDAR_CONNECT_BUTTON_CLASS =
   'i18n-btn inline-flex items-center gap-2 text-[12px] font-medium leading-snug text-on-ink bg-ink px-4 py-2 rounded-lg hover:bg-ink-secondary transition-colors disabled:opacity-50'
@@ -19,29 +18,7 @@ export function ConnectCalendar({
   onConnect
 }: ConnectCalendarProps) {
   const t = useT()
-  const [localOutlookAvailability, setLocalOutlookAvailability] =
-    useState<LocalOutlookAvailability | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    window.electronAPI
-      .invoke('calendar:get-local-outlook-availability')
-      .then((availability) => {
-        if (cancelled || availability == null) return
-        setLocalOutlookAvailability(availability)
-      })
-      .catch(() => {
-        // Availability stays unknown; the button simply never appears.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const showLocalOutlook =
-    localOutlookAvailability !== null &&
-    localOutlookAvailability.platform === 'win32' &&
-    localOutlookAvailability.outlookInstalled
+  const showLocalOutlook = useLocalOutlookAvailability()
 
   return (
     <div className="flex-1 flex items-center justify-center p-6 min-w-0">

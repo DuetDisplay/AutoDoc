@@ -11,6 +11,7 @@ import { UiLanguagePicker } from '../components/UiLanguagePicker'
 import { useCalendarStore } from '../stores/calendar'
 import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
+import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
 import type { UpdateStatus } from '../../../preload/ipc.d'
 import type { AppRuntimeInfo, AppStorageInfo, CalendarAccount } from '../../../shared/types'
 import {
@@ -263,25 +264,7 @@ export function Settings() {
     window.electronAPI.invoke('calendar:get-accounts').then(setAccounts)
   }, [setAccounts])
 
-  const [localOutlookAvailable, setLocalOutlookAvailable] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    window.electronAPI
-      .invoke('calendar:get-local-outlook-availability')
-      .then((availability) => {
-        if (cancelled || availability == null) return
-        setLocalOutlookAvailable(
-          availability.platform === 'win32' && availability.outlookInstalled
-        )
-      })
-      .catch(() => {
-        // Availability stays unknown; the button simply never appears.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const localOutlookAvailable = useLocalOutlookAvailability()
 
   const { connectingProvider, connect } = useCalendarConnect({
     onConnected: async (account) => {
