@@ -115,13 +115,13 @@ function buildCalendarEventsScript(startIso: string, endIso: string): string {
     // 9 = OlDefaultFolders.olFolderCalendar
     '  $calendar = $ns.GetDefaultFolder(9);',
     '  $items = $calendar.Items;',
+    '  $items.Sort("[Start]", $true);',
     '  $items.IncludeRecurrences = $true;',
     `  $start = ([DateTime]'${startIso}').ToLocalTime();`,
     `  $end = ([DateTime]'${endIso}').ToLocalTime();`,
     // Restrict's date format is locale-dependent: use the current culture's general short date/time pattern
     "  $filter = \"[Start] >= '\" + $start.ToString('g') + \"' AND [End] <= '\" + $end.ToString('g') + \"'\";",
     '  $restricted = $items.Restrict($filter);',
-    '  $restricted.Sort("[Start]", $true);',
     '  $events = [System.Collections.Generic.List[object]]::new();',
     '  foreach ($appt in $restricted) {',
     '    try {',
