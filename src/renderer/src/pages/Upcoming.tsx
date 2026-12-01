@@ -76,9 +76,12 @@ export function Upcoming({
         if (cancelled) return
         setAccounts(accts)
 
-        if (accts.length > 0) {
+        if (accts.length > 0 && !useCalendarStore.getState().isSyncing) {
           // Startup restore also goes through the COM read for local Outlook
           // accounts; surface it through the header button like a manual sync.
+          // Skip the flip when App's startup restore is already syncing: the
+          // store flag is a shared boolean, and an unguarded here would clear
+          // it while the other fetch is still in flight.
           setSyncing(true)
           try {
             const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
@@ -147,6 +150,10 @@ export function Upcoming({
   }
 
   const handleSync = async () => {
+    // The button is disabled while syncing, but an in-flight sync from another
+    // surface (App startup restore, Settings, post-connect fetch) shares this
+    // store's flag; never stack a second fetch on top of it.
+    if (useCalendarStore.getState().isSyncing) return
     setSyncing(true)
     recordDiagnosticAction({
       category: 'calendar',

@@ -39,6 +39,8 @@ export class CalendarManager {
   private connecting = false
   private connectAttemptId = 0
   private syncing = false
+  private upcomingInFlight: Promise<CalendarEvent[]> | null = null
+  private recentInFlight: { key: number; promise: Promise<CalendarEvent[]> } | null = null
 
   constructor() {
     this.providers = new Map<string, CalendarProvider>([
@@ -173,6 +175,20 @@ export class CalendarManager {
   }
 
   async fetchAllUpcomingEvents(): Promise<CalendarEvent[]> {
+    // Coalesce concurrent callers onto the in-flight fetch. Every navigation to
+    // Upcoming fires calendar:get-events (twice under StrictMode), while manual
+    // syncs, post-connect fetches, and the scheduled sync all add more calls.
+    // Without sharing, each spawns its own provider fetch — a fresh PowerShell
+    // COM read for local Outlook. A caller arriving after a fetch completed
+    // still triggers a fresh fetch, so manual syncs stay up to date.
+    if (this.upcomingInFlight) return this.upcomingInFlight
+    this.upcomingInFlight = this.fetchAllUpcomingEventsUncached().finally(() => {
+      this.upcomingInFlight = null
+    })
+    return this.upcomingInFlight
+  }
+
+  private async fetchAllUpcomingEventsUncached(): Promise<CalendarEvent[]> {
     const syncableAccounts = this.accounts.filter((account) => account.syncIssue == null)
     if (syncableAccounts.length === 0) return []
 
@@ -235,6 +251,18 @@ export class CalendarManager {
   }
 
   async fetchAllRecentEvents(daysBack = 7): Promise<CalendarEvent[]> {
+    // Same coalescing rationale as fetchAllUpcomingEvents: callers overlap in
+    // practice (Ask AI context loading alongside an Upcoming refresh).
+    const cacheKey = daysBack
+    if (this.recentInFlight?.key === cacheKey) return this.recentInFlight.promise
+    const promise = this.fetchAllRecentEventsUncached(daysBack).finally(() => {
+      if (this.recentInFlight?.promise === promise) this.recentInFlight = null
+    })
+    this.recentInFlight = { key: cacheKey, promise }
+    return promise
+  }
+
+  private async fetchAllRecentEventsUncached(daysBack: number): Promise<CalendarEvent[]> {
     const syncableAccounts = this.accounts.filter((account) => account.syncIssue == null)
     if (syncableAccounts.length === 0) return []
 
