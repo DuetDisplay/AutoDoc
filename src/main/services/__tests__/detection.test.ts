@@ -1092,7 +1092,7 @@ describe('DetectionService', () => {
     )
   })
 
-  it('currently auto-stops on macOS when the captured meeting window disappears even if provider activity and mic activity continue', async () => {
+  it('does not auto-stop on macOS when the captured meeting window disappears while provider and mic activity continue', async () => {
     setPlatform('darwin')
 
     const webContentsSend = vi.fn()
@@ -1117,20 +1117,328 @@ describe('DetectionService', () => {
       () => []
     )
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 10; i += 1) {
       await (service as any).poll()
       await vi.advanceTimersByTimeAsync(3_000)
     }
 
-    expect(webContentsSend).toHaveBeenCalledWith(
-      'detection:auto-stop',
-      expect.objectContaining({
-        reason: 'window_closed',
-        sourceType: 'window',
-        providerDetected: true,
-        meetingWindowVisible: false
+    expect(webContentsSend).not.toHaveBeenCalledWith('detection:auto-stop', expect.anything())
+  })
+
+  describe('auto-stop while the meeting host still holds the mic', () => {
+    // macOS window titles carry no browser suffix, so a tab switch shares no words with the meeting title.
+    const MEET_TITLE = 'Meet - abc-defg-hij'
+
+    const pollMany = async (service: DetectionService, count: number): Promise<void> => {
+      for (let i = 0; i < count; i += 1) {
+        await (service as any).poll()
+        await vi.advanceTimersByTimeAsync(3_000)
+      }
+    }
+
+    const makeService = (state: Record<string, unknown>): DetectionService =>
+      new DetectionService({ getState: () => ({ isRecording: true, ...state }) } as never, () => [])
+
+    const meetWindowState = {
+      sourceId: 'window:1',
+      sourceName: MEET_TITLE,
+      trackedMeetingSourceId: 'window:1',
+      trackedMeetingSourceName: MEET_TITLE,
+      trackedMeetingProviderId: 'google_meet'
+    }
+
+    const meetScreenState = {
+      sourceId: 'screen:0:0',
+      sourceName: 'Entire screen',
+      trackedMeetingSourceId: 'window:1',
+      trackedMeetingSourceName: MEET_TITLE,
+      trackedMeetingProviderId: 'google_meet'
+    }
+
+    const chromeIds = [
+      'Google Chrome',
+      'com.google.Chrome',
+      'com.google.Chrome.helper',
+      'Google Chrome Helper (Aperitif)'
+    ]
+
+    let webContentsSend: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      webContentsSend = vi.fn()
+      mocks.getAllWindows.mockReturnValue([{ webContents: { send: webContentsSend } }] as any)
+      mocks.execFile.mockImplementation((_file, _args, _options, callback) => {
+        callback(null, 'audio-in', '')
       })
-    )
+    })
+
+    const autoStopCalls = (): unknown[][] =>
+      webContentsSend.mock.calls.filter(([channel]) => channel === 'detection:auto-stop')
+
+    it('keeps a macOS Zoom window recording when the window drops out of the source list while Zoom holds the mic, then returns', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(['us.zoom.xos'])
+      let sources: unknown[] = []
+      mocks.getSources.mockImplementation(async () => sources as any)
+
+      const service = makeService({
+        sourceId: 'window:1',
+        sourceName: 'Zoom Meeting',
+        trackedMeetingSourceId: 'window:1',
+        trackedMeetingSourceName: 'Zoom Meeting',
+        trackedMeetingProviderId: 'zoom'
+      })
+
+      await pollMany(service, 10)
+      expect(autoStopCalls()).toHaveLength(0)
+
+      sources = [{ id: 'window:1', name: 'Zoom Meeting' }]
+      await pollMany(service, 4)
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps the native signal for a macOS Teams recording whose meeting title reads like a browser name', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(['com.microsoft.teams2'])
+      mocks.getSources.mockResolvedValue([] as any)
+
+      const title = 'Edge team standup | Microsoft Teams'
+      const service = makeService({
+        sourceId: 'window:1',
+        sourceName: title,
+        trackedMeetingSourceId: 'window:1',
+        trackedMeetingSourceName: title,
+        trackedMeetingProviderId: 'teams'
+      })
+
+      await pollMany(service, 10)
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('auto-stops a macOS Zoom window recording with window_closed once the window is gone and Zoom drops the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue([])
+      mocks.getSources.mockResolvedValue([] as any)
+
+      const service = makeService({
+        sourceId: 'window:1',
+        sourceName: 'Zoom Meeting',
+        trackedMeetingSourceId: 'window:1',
+        trackedMeetingSourceName: 'Zoom Meeting',
+        trackedMeetingProviderId: 'zoom'
+      })
+
+      await pollMany(service, 8)
+
+      expect(webContentsSend).toHaveBeenCalledWith(
+        'detection:auto-stop',
+        expect.objectContaining({ reason: 'window_closed', providerDetected: false })
+      )
+    })
+
+    it('keeps a macOS Meet window recording when the Chrome tab title changes but Chrome still holds the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      mocks.getSources.mockResolvedValue([
+        { id: 'window:1', name: 'Inbox (3) - someone@example.com - Gmail' }
+      ] as any)
+
+      await pollMany(makeService(meetWindowState), 12)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps a macOS Meet recording after a brief unrelated native app on the mic, then a tab switch', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      mocks.getSources.mockResolvedValue([{ id: 'window:1', name: MEET_TITLE }] as any)
+      const service = makeService(meetWindowState)
+
+      await pollMany(service, 2)
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValueOnce([...chromeIds, 'us.zoom.xos'])
+      await pollMany(service, 2)
+      mocks.getSources.mockResolvedValue([
+        { id: 'window:1', name: 'Inbox (3) - someone@example.com - Gmail' }
+      ] as any)
+      await pollMany(service, 10)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps a macOS Meet window recording when Chrome is minimised while still holding the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      mocks.getSources.mockResolvedValue([] as any)
+
+      await pollMany(makeService(meetWindowState), 12)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps a macOS Meet screen recording when the tracked tab title changes but Chrome still holds the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      mocks.getSources.mockResolvedValue([{ id: 'window:1', name: 'Docs - Google Chrome' }] as any)
+
+      await pollMany(makeService(meetScreenState), 12)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('auto-stops a macOS Meet recording once Chrome releases the mic and the meeting window is gone', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue([])
+      mocks.getSources.mockResolvedValue([] as any)
+
+      await pollMany(makeService(meetWindowState), 8)
+
+      expect(webContentsSend).toHaveBeenCalledWith(
+        'detection:auto-stop',
+        expect.objectContaining({ providerDetected: false })
+      )
+      expect(autoStopCalls().length).toBeGreaterThan(0)
+    })
+
+    it('does not treat Chrome alone as a meeting provider when not recording', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      mocks.getSources.mockResolvedValue([{ id: 'window:1', name: MEET_TITLE }] as any)
+
+      const service = new DetectionService(
+        { getState: () => ({ isRecording: false }) } as never,
+        () => []
+      )
+      await pollMany(service, 4)
+
+      expect(mocks.showNotificationWindow).not.toHaveBeenCalled()
+      expect(autoStopCalls()).toHaveLength(0)
+      expect((await (service as any).getActiveProvider()).provider).toBeNull()
+    })
+
+    it('keeps a Windows Meet-in-Edge window recording while the window is missing and msedge.exe holds the mic, and stops once it drops', async () => {
+      setPlatform('win32')
+      const edgeTitle = 'Meet - abc-defg-hij - Microsoft Edge'
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['msedge.exe'])
+      let sources: unknown[] = []
+      mocks.getSources.mockImplementation(async () => sources as any)
+
+      const service = makeService({
+        sourceId: 'window:1',
+        sourceName: edgeTitle,
+        trackedMeetingSourceId: 'window:1',
+        trackedMeetingSourceName: edgeTitle,
+        trackedMeetingProviderId: 'google_meet'
+      })
+
+      await pollMany(service, 10)
+      expect(autoStopCalls()).toHaveLength(0)
+
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      sources = []
+      await pollMany(service, 8)
+      expect(autoStopCalls().length).toBeGreaterThan(0)
+    })
+
+    const zoomState = {
+      sourceId: 'window:1',
+      sourceName: 'Zoom Meeting',
+      trackedMeetingSourceId: 'window:1',
+      trackedMeetingSourceName: 'Zoom Meeting',
+      trackedMeetingProviderId: 'zoom'
+    }
+
+    it('stops a macOS Zoom recording with window_closed when Zoom drops the mic after the window was hidden for several polls', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(['us.zoom.xos'])
+      let sources: unknown[] = [{ id: 'window:1', name: 'Zoom Meeting' }]
+      mocks.getSources.mockImplementation(async () => sources as any)
+
+      const service = makeService(zoomState)
+      await pollMany(service, 3)
+      sources = []
+      await pollMany(service, 6)
+      expect(autoStopCalls()).toHaveLength(0)
+
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue([])
+      await pollMany(service, 6)
+      expect(webContentsSend).toHaveBeenCalledWith(
+        'detection:auto-stop',
+        expect.objectContaining({ reason: 'window_closed', providerDetected: false })
+      )
+    })
+
+    it('tolerates two consecutive empty helper polls while a hidden macOS Zoom window still holds the mic', async () => {
+      setPlatform('darwin')
+      mocks.getSources.mockResolvedValue([] as any)
+      const idsByPoll = [1, 1, 1, 0, 0, 1, 1, 1]
+      let poll = 0
+      mocks.getActiveCaptureProcessIdsMac.mockImplementation(async () =>
+        idsByPoll[poll++] ? ['us.zoom.xos'] : []
+      )
+
+      await pollMany(makeService(zoomState), idsByPoll.length)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps a macOS Teams-in-Chrome recording when the window is minimised or the tab switches while only Chrome holds the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      let sources: unknown[] = []
+      mocks.getSources.mockImplementation(async () => sources as any)
+
+      const title = 'Weekly sync | Microsoft Teams'
+      const service = makeService({
+        sourceId: 'window:1',
+        sourceName: title,
+        trackedMeetingSourceId: 'window:1',
+        trackedMeetingSourceName: title,
+        trackedMeetingProviderId: 'teams'
+      })
+
+      await pollMany(service, 8)
+      sources = [{ id: 'window:1', name: 'Inbox (3) - someone@example.com - Gmail' }]
+      await pollMany(service, 8)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps a macOS Meet recording in Chrome Beta when the window is minimised', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue([
+        'com.google.Chrome.beta',
+        'com.google.Chrome.beta.helper'
+      ])
+      mocks.getSources.mockResolvedValue([] as any)
+
+      await pollMany(makeService(meetWindowState), 10)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('keeps a macOS Meet recording in Safari when the window is minimised and the WebKit GPU process holds the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(['com.apple.WebKit.GPU'])
+      mocks.getSources.mockResolvedValue([] as any)
+
+      await pollMany(makeService(meetWindowState), 10)
+
+      expect(autoStopCalls()).toHaveLength(0)
+    })
+
+    it('stops a native Zoom recording once Zoom drops even if an unrelated browser holds the mic', async () => {
+      setPlatform('darwin')
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(['us.zoom.xos'])
+      mocks.getSources.mockResolvedValue([] as any)
+
+      const service = makeService(zoomState)
+      await pollMany(service, 3)
+      expect(autoStopCalls()).toHaveLength(0)
+
+      mocks.getActiveCaptureProcessIdsMac.mockResolvedValue(chromeIds)
+      await pollMany(service, 8)
+      expect(autoStopCalls().length).toBeGreaterThan(0)
+    })
   })
 
   it('still auto-stops on macOS when provider is gone and no meeting window remains', async () => {
