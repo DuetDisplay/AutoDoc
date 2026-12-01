@@ -472,6 +472,7 @@ export default function App() {
         if (accounts.length === 0) {
           setEvents([])
           setCalendarStateReady(true)
+          setSyncing(false)
           return
         }
         // Startup restore reads the calendar (local Outlook goes through COM,
@@ -483,7 +484,7 @@ export default function App() {
           if (cancelled || generation !== syncGeneration) return
           setEvents(events)
         } finally {
-          if (!cancelled && generation === syncGeneration) setSyncing(false)
+          if (generation === syncGeneration) setSyncing(false)
         }
         setCalendarStateReady(true)
       } catch (err) {
