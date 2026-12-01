@@ -60,14 +60,19 @@ export function useCalendarConnect(
 
   useEffect(() => {
     // Returning to the app while still "Connecting" means the user came back without
-    // finishing OAuth (a successful attempt would already have resolved). Drop the
-    // disabled state so they can retry. We only clear the display, NOT the attempt
+    // finishing OAuth (a successful attempt would already have resolved), except for
+    // Local Outlook which does not use OAUTH.
+    // Drop the disabled state so they can retry. We only clear the display, NOT the attempt
     // token: if the awaited IPC is about to resolve (they returned a beat early), the
     // success still surfaces. A re-press supersedes any genuinely abandoned flow.
-    const handleFocus = (): void => setConnectingProvider(null)
+    const handleFocus = (): void => {
+      if (connectingProvider !== 'local-outlook') { 
+        setConnectingProvider(null);
+      }
+    }
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
-  }, [])
+  }, [connectingProvider])
 
   const connect = useCallback(async (provider: CalendarProviderType): Promise<void> => {
     // A new attempt supersedes any previous one (the main process cancels the
