@@ -483,7 +483,7 @@ export default function App() {
           if (cancelled || generation !== syncGeneration) return
           setEvents(events)
         } finally {
-          if (!cancelled) setSyncing(false)
+          if (!cancelled && generation === syncGeneration) setSyncing(false)
         }
         setCalendarStateReady(true)
       } catch (err) {
