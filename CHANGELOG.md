@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the logged-in Outlook profile over COM. Recurring events, Teams/Zoom meeting
   links, and attendees are supported; requires Outlook once per session to read 
   the account.
+- A meeting's language can be changed after recording. Pick a language in the
+  meeting's Reprocess section, then reprocess the transcript: the transcript
+  and notes are redone in that language. The speech model is checked and
+  downloaded when the language is picked, and the meeting keeps its previous
+  language if the new transcript fails.
 
 ## [1.3.4] — 2026-11-17
 
