@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalOutlookCalendarProvider } from '../local-outlook-calendar'
 import type { CalendarEvent } from '../../../shared/types'
 
@@ -100,6 +100,8 @@ describe('LocalOutlookCalendarProvider', () => {
   beforeEach(() => {
     responses.length = 0
     vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
     installResponseQueue()
     if (realPlatform) {
       Object.defineProperty(process, 'platform', {
@@ -107,6 +109,10 @@ describe('LocalOutlookCalendarProvider', () => {
         configurable: true
       })
     }
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('connects by reading the local profile SMTP address over COM', async () => {
