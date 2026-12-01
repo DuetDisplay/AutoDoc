@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalOutlookCalendarProvider } from '../local-outlook-calendar'
 import type { CalendarEvent } from '../../../shared/types'
+import { CALENDAR_CONNECTION_CANCELLED_MESSAGE } from '../calendar-error-classification'
 
 const { savedStore } = vi.hoisted(() => ({ savedStore: new Map<string, unknown>() }))
 
@@ -48,6 +49,8 @@ interface QueuedResponse {
   matches: (file: string, args: string[]) => boolean
   stdout: string
   error?: Error
+  /** Hold the spawn's completion back until the test resolves it. */
+  gate?: Promise<void>
 }
 
 const responses: QueuedResponse[] = []
@@ -83,7 +86,13 @@ function installResponseQueue(): void {
         callback?.(new Error('Unexpected process spawn in test'))
         return undefined
       }
-      callback?.(response.error ?? null, { stdout: response.stdout })
+      if (response.gate) {
+        void response.gate.then(() => {
+          callback?.(response.error ?? null, { stdout: response.stdout })
+        })
+      } else {
+        callback?.(response.error ?? null, { stdout: response.stdout })
+      }
       return undefined
     }
   )
@@ -142,6 +151,26 @@ describe('LocalOutlookCalendarProvider', () => {
     usePlatform('darwin')
     const provider = new LocalOutlookCalendarProvider()
     await expect(provider.connect()).rejects.toThrow(/only available on Windows/)
+  })
+
+  it('rejects a cancelled connect after the COM read lands and stays usable', async () => {
+    usePlatform('win32')
+    const { promise: gate, resolve: releaseRead } = Promise.withResolvers<void>()
+    responses.push({ matches: () => true, stdout: ACCOUNT_JSON, gate })
+
+    const provider = new LocalOutlookCalendarProvider()
+    const connectPromise = provider.connect()
+    await provider.cancelConnect()
+    releaseRead()
+
+    await expect(connectPromise).rejects.toThrow(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+    expect(provider.isConnected('any-account')).toBe(false)
+
+    // The cancelled attempt left nothing wedged: a superseding connect succeeds.
+    respondToAccountWith(ACCOUNT_JSON)
+    const account = await provider.connect()
+    expect(account.email).toBe('user@corp.example')
+    expect(provider.isConnected(account.id)).toBe(true)
   })
 
   it('maps COM appointments into calendar events and drops the own attendee', async () => {

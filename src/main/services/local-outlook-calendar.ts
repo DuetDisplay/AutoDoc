@@ -4,6 +4,7 @@ import { access } from 'node:fs/promises'
 import type { CalendarAccount, CalendarEvent } from '../../shared/types'
 import type { CalendarProvider } from './calendar-types'
 import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
@@ -291,10 +292,18 @@ export async function isOutlookInstalled(): Promise<boolean> {
 export class LocalOutlookCalendarProvider implements CalendarProvider {
   readonly providerType = 'local-outlook' as const
 
+  private pendingConnect: { cancelled: boolean } | null = null
+
   private accounts = new Map<string, string>()
 
   isConnected(accountId: string): boolean {
     return this.accounts.has(accountId)
+  }
+
+  async cancelConnect(): Promise<void> {
+    const pending = this.pendingConnect
+    if (!pending) return
+    pending.cancelled = true
   }
 
   async connect(): Promise<CalendarAccount> {
@@ -304,33 +313,48 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       )
     }
 
-    let raw: ComOutlookAccount
+    const attempt = { cancelled: false }
+    this.pendingConnect = attempt
     try {
-      raw = JSON.parse(await runPowerShell(COM_ACCOUNT_SCRIPT)) as ComOutlookAccount
-    } catch (error) {
-      const detail = firstStderrLine(error)
-      throw new CalendarTransientError(
-        detail
-          ? `Could not read the local Outlook profile: ${detail}`
-          : 'Could not read the local Outlook profile. Make sure Outlook is installed and open it once.',
-        { cause: error }
-      )
-    }
+      let raw: ComOutlookAccount
+      try {
+        raw = JSON.parse(await runPowerShell(COM_ACCOUNT_SCRIPT)) as ComOutlookAccount
+      } catch (error) {
+        const detail = firstStderrLine(error)
+        throw new CalendarTransientError(
+          detail
+            ? `Could not read the local Outlook profile: ${detail}`
+            : 'Could not read the local Outlook profile. Make sure Outlook is installed and open it once.',
+          { cause: error }
+        )
+      }
 
-    const email = (raw.Email ?? raw.SmtpAddress ?? raw.UserName ?? '').trim()
-    if (!email) {
-      throw new CalendarTransientError(
-        'Could not read the local Outlook account email. Open Outlook once and try again.'
-      )
-    }
+      // Cancellation is only honoured once the COM read has finished: the
+      // superseding attempt rebinds nothing, so there is nothing to tear down
+      // first, and accounts must never be updated for a cancelled attempt.
+      if (attempt.cancelled) {
+        throw new Error(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+      }
 
-    const accountId = crypto.randomUUID()
-    this.accounts.set(accountId, email)
-    return {
-      id: accountId,
-      provider: 'local-outlook',
-      email,
-      connectedAt: Date.now()
+      const email = (raw.Email ?? raw.SmtpAddress ?? raw.UserName ?? '').trim()
+      if (!email) {
+        throw new CalendarTransientError(
+          'Could not read the local Outlook account email. Open Outlook once and try again.'
+        )
+      }
+
+      const accountId = crypto.randomUUID()
+      this.accounts.set(accountId, email)
+      return {
+        id: accountId,
+        provider: 'local-outlook',
+        email,
+        connectedAt: Date.now()
+      }
+    } finally {
+      if (this.pendingConnect === attempt) {
+        this.pendingConnect = null
+      }
     }
   }
 
