@@ -110,6 +110,7 @@ const COM_ACCOUNT_SCRIPT = [
 ].join(' ')
 
 function buildCalendarEventsScript(email: string, startIso: string, endIso: string): string {
+  const escapedQuotesEmail = email.replaceAll('"', '`"')
   return [
     '$ErrorActionPreference = "Stop";',
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;',
@@ -123,7 +124,7 @@ function buildCalendarEventsScript(email: string, startIso: string, endIso: stri
     '  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };',
     '  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };',
     '  $ownerName = $user.Name;',
-    `  if ('${email}' -ne $smtp) { throw "Account mismatch - expected ${email}, got $smtp" };`,
+    `  if ("${escapedQuotesEmail}" -ne $smtp) { throw "Account mismatch - expected ${escapedQuotesEmail}, got $smtp" };`,
     // 9 = OlDefaultFolders.olFolderCalendar
     '  $calendar = $ns.GetDefaultFolder(9);',
     '  $items = $calendar.Items;',
