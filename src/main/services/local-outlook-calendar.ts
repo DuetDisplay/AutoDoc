@@ -6,6 +6,7 @@ import type { CalendarProvider } from './calendar-types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
+  ReconnectRequiredCalendarAuthError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
 
@@ -15,10 +16,8 @@ const COM_TIMEOUT_MS = 30_000
 const COM_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const MAX_EVENTS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
-const EVENT_URL_PATTERN =
-  /https?:\/\/[^\s<"']*(zoom\.us\/j|teams\.microsoft\.com\/l\/meetup-join|meet\.google\.com|webex\.com\/meet)[^\s<"']*/i
-const ONLINE_MEETING_JOIN_URL_PROPERTY =
-  'http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/8240001F'
+
+const ACCOUNT_MISMATCH_ERROR = "ACCOUNT_MISMATCH_ERROR"
 
 const OUTLOOK_PATHS = [
   // Click-to-Run — 64-bit (Microsoft 365, Office 2021, Office 2024)
@@ -50,11 +49,8 @@ interface ComAppointment {
   End: string
   AllDayEvent: boolean
   Attendees: ComRecipient[] | null
-  Location: string | null
-  Body: string | null
   GlobalAppointmentID: string | null
   AppointmentRecurrenceState: number
-  HasOnlineMeeting: boolean
   JoinUrl: string | null
 }
 
@@ -63,7 +59,7 @@ interface ComEventsPayload {
   Truncated: boolean
 }
 
-async function runPowerShell(script: string): Promise<string> {
+async function runPowerShell(script: string, env: NodeJS.ProcessEnv | undefined = undefined): Promise<string> {
   // -EncodedCommand takes base64 UTF-16LE: argv quoting can never mangle the script.
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   const result = await execFileAsync(
@@ -73,134 +69,161 @@ async function runPowerShell(script: string): Promise<string> {
       encoding: 'utf8',
       timeout: COM_TIMEOUT_MS,
       maxBuffer: COM_MAX_BUFFER_BYTES,
-      windowsHide: true
+      windowsHide: true,
+      env: { ...process.env, ...env }
     }
   )
   return result.stdout
 }
 
-function firstStderrLine(error: unknown): string | null {
+function getStdErrMessage(error: unknown): string | null {
   const stderr = (error as { stderr?: string } | null)?.stderr
   if (!stderr) return null
-  const line = stderr
-    .split(/\r?\n/)
+  const lines = stderr.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.trim() === '#< CLIXML') + 1
+  const end = lines.findIndex((line) => line.trim().startsWith('<Objs'))
+  const message = lines
+    .slice(start, end === -1 ? undefined : end)
     .map((s) => s.trim())
-    .find(Boolean)
-  return line && line.length <= 300 ? line : null
+    .filter(Boolean)
+    .join('\n')
+  return message
 }
 
 const COM_ACCOUNT_SCRIPT = [
-  '$ErrorActionPreference = "Stop";',
-  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;',
-  '$outlook = New-Object -ComObject Outlook.Application;',
-  'try {',
-  '  $ns = $outlook.Session;',
-  '  $user = $ns.CurrentUser;',
-  '  if ($null -eq $user) { throw "No default account in the local Outlook profile" };',
-  '  $smtp = $null;',
-  '  try { $smtp = $user.AddressEntry.GetExchangeUser().PrimarySmtpAddress } catch { $smtp = $null };',
-  '  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };',
-  '  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };',
-  '  [PSCustomObject]@{ Email = $smtp; SmtpAddress = $smtp; UserName = $user.Name } | ConvertTo-Json -Compress;',
-  '} finally {',
-  '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($ns);',
-  '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($user);',
-  '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($outlook);',
-  '}'
+  `try {`,
+  `  $ErrorActionPreference = "Stop";`,
+  `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
+  `  $outlook = New-Object -ComObject Outlook.Application;`,
+  `  $ns = $outlook.Session;`,
+  `  $user = $ns.CurrentUser;`,
+  `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
+  `  $smtp = $null;`,
+  `  try { $smtp = $user.AddressEntry.GetExchangeUser().PrimarySmtpAddress } catch { $smtp = $null };`,
+  `  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };`,
+  `  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };`,
+  `  [PSCustomObject]@{ Email = $smtp; SmtpAddress = $smtp; UserName = $user.Name } | ConvertTo-Json -Compress;`,
+  `} catch {`,
+  // Write error message to stderr properly as plain text instead of an XML object representation
+  `  [Console]::Error.WriteLine($_.Exception.Message);`,
+  `  exit 1;`,
+  `}`
+  // Final note : no COM cleanup (ReleaseComObject) is done on purpose as the process will end after running
 ].join(' ')
 
-function buildCalendarEventsScript(email: string, startIso: string, endIso: string): string {
-  const escapedQuotesEmail = email.replaceAll('"', '`"')
-  return [
-    '$ErrorActionPreference = "Stop";',
-    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;',
-    '$outlook = New-Object -ComObject Outlook.Application;',
-    'try {',
-    '  $ns = $outlook.Session;',
-    '  $user = $ns.CurrentUser;',
-    '  if ($null -eq $user) { throw "No default account in the local Outlook profile" };',
-    '  $smtp = $null;',
-    '  try { $smtp = $user.AddressEntry.GetExchangeUser().PrimarySmtpAddress } catch { $smtp = $null };',
-    '  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };',
-    '  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };',
-    '  $ownerName = $user.Name;',
-    `  if ("${escapedQuotesEmail}" -ne $smtp) { throw "Account mismatch - expected ${escapedQuotesEmail}, got $smtp" };`,
-    // 9 = OlDefaultFolders.olFolderCalendar
-    '  $calendar = $ns.GetDefaultFolder(9);',
-    '  $items = $calendar.Items;',
-    '  $items.Sort("[Start]", $true);',
-    '  $items.IncludeRecurrences = $true;',
-    `  $start = ([DateTime]'${startIso}').ToLocalTime();`,
-    `  $end = ([DateTime]'${endIso}').ToLocalTime();`,
-    // Restrict's date format is locale-dependent: use the current culture's general short date/time pattern
-    // Because in any time range startTime<=endTime, a filter with [Start]<=endTime and [End]>=startTime would captures:
-    //   - Appointments that start and end within the specified time range
-    //   - Appointments that start before the specified time range but end within the time range
-    //   - Appointments that start within the specified time range but end after the time range
-    //   - Appointments that start before the specified time range and end after the time range
-    // See https://learn.microsoft.com/en-us/office/client-developer/outlook/pia/how-to-search-and-obtain-appointments-in-a-time-range
-    "  $filter = \"[Start] <= '\" + $end.ToString('g') + \"' AND [End] >= '\" + $start.ToString('g') + \"'\";",
-    '  $restricted = $items.Restrict($filter);',
-    '  $events = [System.Collections.Generic.List[object]]::new();',
-    '  foreach ($appt in $restricted) {',
-    '    try {',
-    //     26 = OlObjectClass.olAppointment
-    '      if ($appt.Class -ne 26) { continue };',
-    '      $joinUrl = $null;',
-    `      try { $joinUrl = $appt.PropertyAccessor.GetProperty("${ONLINE_MEETING_JOIN_URL_PROPERTY}") } catch { $joinUrl = $null }`,
-    // Body is by far the most expensive COM read: fetch it only when we still need to look for a meeting URL.
-    '      $body = $null;',
-    '      if (-not $joinUrl) { try { $body = $appt.Body } catch { $body = $null } };',
-    // Resolve each recipient to an SMTP address inside COM: the Required/CC/Optional
-    // string properties are display-name blobs whose commas break naive parsing.
-    // PR_SMTP_ADDRESS (0x39FE001E) covers non-Exchange entries GetExchangeUser
-    // cannot resolve. The connected account's row is skipped here and re-checked
-    // against the stored account email in parseAttendees.
-    '      $recips = [System.Collections.Generic.List[object]]::new();',
-    '      foreach ($r in $appt.Recipients) {',
-    '        try {',
-    '          $entry = $r.AddressEntry;',
-    '          $addr = $null;',
-    '          try { $addr = $entry.GetExchangeUser().PrimarySmtpAddress } catch { $addr = $null };',
-    '          if (-not $addr) { try { $addr = $entry.PropertyAccessor.GetProperty("http://schemas.microsoft.com/mapi/proptag/0x39FE001E") } catch { $addr = $null } };',
-    '          if (-not $addr -and $entry.Type -eq "SMTP") { try { $addr = $entry.Address } catch { $addr = $null } };',
-    '          if ($addr -and $addr.Trim() -eq $smtp) { continue };',
-    '          if (-not $addr -and $ownerName -and $r.Name -eq $ownerName) { continue };',
-    '          if (-not $addr -and -not $r.Name) { continue };',
-    '          $recips.Add([PSCustomObject]@{ Name = [string]$r.Name; Email = $addr });',
-    '        } catch { continue };',
-    '      };',
-    '      $events.Add([PSCustomObject]@{',
-    '        EntryID = $appt.EntryID;',
-    '        Subject = $appt.Subject;',
-    '        Start = $appt.Start.ToUniversalTime().ToString("o");',
-    '        End = $appt.End.ToUniversalTime().ToString("o");',
-    '        AllDayEvent = $appt.AllDayEvent;',
-    '        Attendees = $recips.ToArray();',
-    '        Location = $appt.Location;',
-    '        Body = $body;',
-    '        GlobalAppointmentID = $appt.GlobalAppointmentID;',
-    '        AppointmentRecurrenceState = [int]$appt.RecurrenceState;',
-    '        HasOnlineMeeting = ($null -ne $joinUrl);',
-    '        JoinUrl = $joinUrl;',
-    '      });',
-    `      if ($events.Count -ge ${MAX_EVENTS}) { break };`,
-    '    } catch {',
-    //     Skip items that fail to read (corrupt, protected, odd types)
-    '      continue;',
-    '    }',
-    '  };',
-    `  $payload = [PSCustomObject]@{ Events = $events.ToArray(); Truncated = ($events.Count -ge ${MAX_EVENTS}) };`,
-    '  $payload | ConvertTo-Json -Compress -Depth 6;',
-    '} finally {',
-    '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($ns);',
-    '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($calendar);',
-    '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($items);',
-    '  if ($null -ne $restricted) { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($restricted) };',
-    '  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($outlook);',
-    '}'
-  ].join(' ')
-}
+const COM_CALENDAR_EVENTS_SCRIPT = [
+  `try {`,
+  `  $ErrorActionPreference = "Stop";`,
+  `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
+  `  $outlook = New-Object -ComObject Outlook.Application;`,
+  `  $ns = $outlook.Session;`,
+  `  $user = $ns.CurrentUser;`,
+  `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
+  `  $smtp = $null;`,
+  `  try { $smtp = $user.AddressEntry.GetExchangeUser().PrimarySmtpAddress } catch { $smtp = $null };`,
+  `  if (-not $smtp) { try { $smtp = $user.Address } catch { $smtp = $null } };`,
+  `  if (-not $smtp) { throw "No SMTP address on the local Outlook profile" };`,
+  `  $ownerName = $user.Name;`,
+  `  if ($env:AUTODOC_OUTLOOK_EMAIL -ne $smtp) { throw $env:AUTODOC_ACCOUNT_MISMATCH_ERROR };`,
+  // 9 = OlDefaultFolders.olFolderCalendar
+  `  $calendar = $ns.GetDefaultFolder(9);`,
+  `  $items = $calendar.Items;`,
+  // Sort ascending so recurrences are expanded (see https://learn.microsoft.com/en-us/office/vba/api/outlook.items.includerecurrences)
+  `  $items.Sort("[Start]", $false);`,
+  `  $items.IncludeRecurrences = $true;`,
+  `  $start = ([DateTime]$env:AUTODOC_START_ISO).ToLocalTime();`,
+  `  $end = ([DateTime]$env:AUTODOC_END_ISO).ToLocalTime();`,
+  // Restrict's date format is locale-dependent: use the current culture's general short date/time pattern
+  // Because in any time range startTime<=endTime, a filter with [Start]<=endTime and [End]>=startTime would captures:
+  //   - Appointments that start and end within the specified time range
+  //   - Appointments that start before the specified time range but end within the time range
+  //   - Appointments that start within the specified time range but end after the time range
+  //   - Appointments that start before the specified time range and end after the time range
+  // See https://learn.microsoft.com/en-us/office/client-developer/outlook/pia/how-to-search-and-obtain-appointments-in-a-time-range
+  `  $filter = "[Start] <= '" + $end.ToString('g') + "' AND [End] >= '" + $start.ToString('g') + "'";`,
+  `  $restricted = $items.Restrict($filter);`,
+  `  $events = [System.Collections.Generic.List[object]]::new();`,
+  `  foreach ($appt in $restricted) {`,
+  `    try {`,
+  //     26 = OlObjectClass.olAppointment
+  `      if ($appt.Class -ne 26) { continue };`,
+  `      $joinUrl = $null;`,
+  //     Identity URL from special meeting property
+  `      $propNames = @(`,
+  `        'http://schemas.microsoft.com/mapi/string/{00020329-0000-0000-C000-000000000046}/OnlineMeetingExternalLink',`,
+  `        'http://schemas.microsoft.com/mapi/string/{00020329-0000-0000-C000-000000000046}/SkypeTeamsMeetingUrl',`,
+  `        'http://schemas.microsoft.com/mapi/id/{00062002-0000-0000-C000-000000000046}/00008036',`,
+  `        'http://schemas.microsoft.com/mapi/id/{00062008-0000-0000-C000-000000000046}/8240001F'`,
+  `      );`,
+  `      foreach ($propName in $propNames) {`,
+  `        try {`,
+  `          $joinUrl = $appt.PropertyAccessor.GetProperty($propName);`,
+  `          if ($joinUrl) { break; }`,
+  `        }`,
+  `        catch {}`,
+  `      };`,
+  //     Identify URL from location
+  `      $eventUrlPattern = 'https?://[^\\s<"'']*(zoom\\.us/j|teams\\.microsoft\\.com/l/meetup-join|meet\\.google\\.com|webex\\.com/meet)[^\\s<"'']*';`,
+  `      if (-not $joinUrl) {`,
+  `        if ($appt.Location -match $eventUrlPattern) {`,
+  `          $joinUrl = $Matches[0]; `,
+  `        }`,
+  `      }`,
+  //     Body is by far the most expensive COM read: fetch it only when we still need to look for a meeting URL.
+  `      if (-not $joinUrl) {`,
+  `        try {`,
+  `          $body = $appt.Body;`,
+  `          if ($body -match $eventUrlPattern) {`,
+  `            $joinUrl = $Matches[0]; `,
+  `          }`,
+  `        }`,
+  `        catch {}`,
+  `      };`,
+  //     Resolve each recipient to an SMTP address inside COM: the Required/CC/Optional
+  //     string properties are display-name blobs whose commas break naive parsing.
+  //     PR_SMTP_ADDRESS (0x39FE001E) covers non-Exchange entries GetExchangeUser
+  //     cannot resolve. The connected account's row is skipped here and re-checked
+  //     against the stored account email in parseAttendees.
+  `      $recips = [System.Collections.Generic.List[object]]::new();`,
+  `      foreach ($r in $appt.Recipients) {`,
+  `        try {`,
+  `          $entry = $r.AddressEntry;`,
+  `          $addr = $null;`,
+  `          try { $addr = $entry.GetExchangeUser().PrimarySmtpAddress } catch { $addr = $null };`,
+  `          if (-not $addr) { try { $addr = $entry.PropertyAccessor.GetProperty("http://schemas.microsoft.com/mapi/proptag/0x39FE001E") } catch { $addr = $null } };`,
+  `          if (-not $addr -and $entry.Type -eq "SMTP") { try { $addr = $entry.Address } catch { $addr = $null } };`,
+  `          if ($addr -and $addr.Trim() -eq $smtp) { continue };`,
+  `          if (-not $addr -and $ownerName -and $r.Name -eq $ownerName) { continue };`,
+  `          if (-not $addr -and -not $r.Name) { continue };`,
+  `          $recips.Add([PSCustomObject]@{ Name = [string]$r.Name; Email = $addr });`,
+  `        } catch { continue };`,
+  `      };`,
+  `      $events.Add([PSCustomObject]@{`,
+  `        EntryID = $appt.EntryID;`,
+  `        Subject = $appt.Subject;`,
+  `        Start = $appt.Start.ToUniversalTime().ToString("o");`,
+  `        End = $appt.End.ToUniversalTime().ToString("o");`,
+  `        AllDayEvent = $appt.AllDayEvent;`,
+  `        Attendees = $recips.ToArray();`,
+  `        GlobalAppointmentID = $appt.GlobalAppointmentID;`,
+  `        AppointmentRecurrenceState = [int]$appt.RecurrenceState;`,
+  `        JoinUrl = $joinUrl;`,
+  `      });`,
+  `      if ($events.Count -ge [int]$env:AUTODOC_MAX_EVENTS) { break };`,
+  `    } catch {`,
+  //     Skip items that fail to read (corrupt, protected, odd types)
+  `      continue;`,
+  `    }`,
+  `  };`,
+  `  $payload = [PSCustomObject]@{ Events = $events.ToArray(); Truncated = ($events.Count -ge [int]$env:AUTODOC_MAX_EVENTS) };`,
+  `  $payload | ConvertTo-Json -Compress -Depth 6;`,
+  `} catch {`,
+  // Write error message to stderr properly as plain text instead of an XML object representation
+  `  [Console]::Error.WriteLine($_.Exception.Message);`,
+  `  exit 1;`,
+  `}`
+  // Final note : no COM cleanup (ReleaseComObject) is done on purpose as the process will end after running
+].join(' ')
 
 function toHexIdentity(value: string | null | undefined): string | null {
   const trimmed = value?.trim()
@@ -239,19 +262,6 @@ function parseAttendees(
     attendees.push(identity)
   }
   return attendees
-}
-
-function extractMeetingUrl(
-  event: Pick<ComAppointment, 'HasOnlineMeeting' | 'JoinUrl' | 'Location' | 'Body'>
-): string | null {
-  if (event.HasOnlineMeeting && event.JoinUrl) return event.JoinUrl
-
-  for (const text of [event.Location ?? '', event.Body ?? '']) {
-    const match = text.match(EVENT_URL_PATTERN)
-    if (match) return match[0].replace(/[.,;:!?)\]}]+$/, '')
-  }
-
-  return null
 }
 
 /**
@@ -321,7 +331,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       try {
         raw = JSON.parse(await runPowerShell(COM_ACCOUNT_SCRIPT)) as ComOutlookAccount
       } catch (error) {
-        const detail = firstStderrLine(error)
+        const detail = getStdErrMessage(error)
         throw new CalendarTransientError(
           detail
             ? `Could not read the local Outlook profile: ${detail}`
@@ -405,17 +415,31 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     let payload: ComEventsPayload
     try {
       const stdout = await runPowerShell(
-        buildCalendarEventsScript(email, padded.startIso, padded.endIso)
+        COM_CALENDAR_EVENTS_SCRIPT,
+        { 
+          AUTODOC_OUTLOOK_EMAIL: email,
+          AUTODOC_START_ISO: padded.startIso,
+          AUTODOC_END_ISO: padded.endIso,
+          AUTODOC_MAX_EVENTS: MAX_EVENTS.toString(),
+          AUTODOC_ACCOUNT_MISMATCH_ERROR: ACCOUNT_MISMATCH_ERROR
+        }
       )
       payload = JSON.parse(stdout) as ComEventsPayload
     } catch (error) {
-      const detail = firstStderrLine(error)
-      throw new CalendarTransientError(
-        detail
-          ? `Could not read events from the local Outlook calendar: ${detail}`
-          : 'Could not read events from the local Outlook calendar.',
-        { cause: error }
-      )
+      const detail = getStdErrMessage(error)
+
+      if (detail?.includes(ACCOUNT_MISMATCH_ERROR)) {
+        throw new ReconnectRequiredCalendarAuthError(
+          'Local Outlook (classic) needs to be reconnected to resume calendar sync.'
+        )
+      } else {
+        throw new CalendarTransientError(
+          detail
+            ? `Could not read events from the local Outlook calendar: ${detail}`
+            : 'Could not read events from the local Outlook calendar.',
+          { cause: error }
+        )
+      }
     }
 
     if (payload.Truncated) {
@@ -470,7 +494,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       endTime: toEpochMs(event.End),
       isAllDay: event.AllDayEvent === true,
       attendees: parseAttendees(event.Attendees, email),
-      meetingUrl: extractMeetingUrl(event),
+      meetingUrl: event.JoinUrl,
       autoRecord: 'off',
       syncedAt: Date.now()
     }

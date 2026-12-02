@@ -46,7 +46,7 @@ const ACCOUNT_JSON = JSON.stringify({
 })
 
 interface QueuedResponse {
-  matches: (file: string, args: string[]) => boolean
+  matches: (file: string, args: string[], options?: Record<string, unknown>) => boolean
   stdout: string
   error?: Error
   /** Hold the spawn's completion back until the test resolves it. */
@@ -57,20 +57,33 @@ const responses: QueuedResponse[] = []
 
 function respondToAccountWith(stdout: string): void {
   responses.push({
-    matches: (file, args) => file === 'powershell.exe' && !args.join(' ').includes('-Command'),
+    matches: (file, args) => file === 'powershell.exe' && args.includes('-EncodedCommand'),
     stdout
   })
 }
 
 function respondToEventsWith(payload: unknown): void {
   responses.push({
-    matches: (file, args) => file === 'powershell.exe' && !args.join(' ').includes('-Command'),
+    matches: (file, args) => file === 'powershell.exe' && args.includes('-EncodedCommand'),
     stdout: JSON.stringify(payload)
   })
 }
 
 function respondWithError(message: string): void {
   responses.push({ matches: () => true, stdout: '', error: new Error(message) })
+}
+
+/** Decode the last spawned PowerShell script + its env */
+function lastSpawnedScript(): { script: string; env: Record<string, unknown> } {
+  const [, args, options] = execFileMock.mock.calls.at(-1) as [
+    string,
+    string[],
+    { env?: Record<string, unknown> } | undefined
+  ]
+  return {
+    script: Buffer.from(args.at(-1) ?? '', 'base64').toString('utf16le'),
+    env: options?.env ?? {}
+  }
 }
 
 function installResponseQueue(): void {
@@ -80,12 +93,14 @@ function installResponseQueue(): void {
         typeof optionsOrCallback === 'function'
           ? (optionsOrCallback as ExecFileCallback)
           : (maybeCallback as ExecFileCallback)
-      const index = responses.findIndex((response) => response.matches(file, args))
-      const response = responses.splice(index === -1 ? 0 : index, 1)[0]
-      if (!response) {
-        callback?.(new Error('Unexpected process spawn in test'))
-        return undefined
+      const options =
+        typeof optionsOrCallback === 'function' ? undefined : (optionsOrCallback as Record<string, unknown>)
+
+      const index = responses.findIndex((response) => response.matches(file, args, options))
+      if (index === -1) {
+        throw new Error(`No queued response matched the spawn: ${file} ${args.join(' ')}`)
       }
+      const [response] = responses.splice(index, 1)
       if (response.gate) {
         void response.gate.then(() => {
           callback?.(response.error ?? null, { stdout: response.stdout })
@@ -190,11 +205,8 @@ describe('LocalOutlookCalendarProvider', () => {
             { Name: 'User', Email: 'user@corp.example' },
             { Name: 'Bob', Email: 'bob@corp.example' }
           ],
-          Location: 'Zoom https://zoom.us/j/1234567890',
-          Body: null,
           GlobalAppointmentID: '040000008200E000',
           AppointmentRecurrenceState: 0,
-          HasOnlineMeeting: false,
           JoinUrl: null
         },
         {
@@ -204,11 +216,8 @@ describe('LocalOutlookCalendarProvider', () => {
           End: iso(7),
           AllDayEvent: false,
           Attendees: null,
-          Location: null,
-          Body: null,
           GlobalAppointmentID: '001122',
           AppointmentRecurrenceState: 1,
-          HasOnlineMeeting: true,
           JoinUrl: 'https://teams.microsoft.com/l/meetup-join/x'
         }
       ],
@@ -216,6 +225,25 @@ describe('LocalOutlookCalendarProvider', () => {
     })
     const account = await provider.connect()
     const events: CalendarEvent[] = await provider.fetchUpcomingEvents(account.id)
+    
+    // Check script contract
+    const { script, env } = lastSpawnedScript()
+    // Verify that the script references all AUTODOC_ env variable
+    const autodocEnvs = Object.keys(env).filter((k) => k.startsWith('AUTODOC_'))
+    for (const autodocEnv of autodocEnvs) {
+      expect(script).toContain(`$env:${autodocEnv}`)
+    }
+    // Verify that every AUTODOC_ env variable referenced in the script is set
+    const autodocEnvRefs = script.match(/\$env:(AUTODOC_[A-Z0-9_]+)/g) ?? []
+    const missingAutodocEnvs = [...new Set(
+      autodocEnvRefs.map((ref) => ref.slice('$env:'.length))
+    )].filter((name) => !(name in env))
+    expect(missingAutodocEnvs, `Missing AUTODOC_ env variables: ${missingAutodocEnvs.join(', ')}`).toEqual([])
+    // Verify that the sorting order is ascending and that IncludeRecurrences is set after Sort
+    const sortIdx = script.indexOf('Sort("[Start]", $false)')
+    const recurrencesIdx = script.indexOf('IncludeRecurrences = $true')
+    expect(sortIdx).toBeGreaterThan(0)
+    expect(recurrencesIdx).toBeGreaterThan(sortIdx)
 
     expect(events).toHaveLength(2)
 
@@ -224,7 +252,6 @@ describe('LocalOutlookCalendarProvider', () => {
     expect(sync.externalId).toBe('aabbcc')
     expect(sync.recurringEventId).toBeNull()
     expect(sync.attendees).toEqual(['alice@corp.example', 'bob@corp.example'])
-    expect(sync.meetingUrl).toBe('https://zoom.us/j/1234567890')
     expect(sync.title).toBe('Roadmap Sync')
 
     expect(weekly.recurringEventId).toBe('001122')
@@ -246,11 +273,8 @@ describe('LocalOutlookCalendarProvider', () => {
           End: iso(-47),
           AllDayEvent: false,
           Attendees: null,
-          Location: null,
-          Body: null,
           GlobalAppointmentID: 'AAAA00',
           AppointmentRecurrenceState: 0,
-          HasOnlineMeeting: false,
           JoinUrl: null
         }
       ],
