@@ -6,6 +6,7 @@ interface CalendarState {
   isConnecting: boolean
   events: CalendarEvent[]
   isSyncing: boolean
+  syncTokens: object[]
 
   setAccounts: (accounts: CalendarAccount[]) => void
   addAccount: (account: CalendarAccount) => void
