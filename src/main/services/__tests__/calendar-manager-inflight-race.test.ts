@@ -118,10 +118,19 @@ function makeEvent(id: string): CalendarEvent {
     // Sharing the pre-connect fetch would have left the count at 1.
     expect(fetchUpcoming).toHaveBeenCalledTimes(3)
     expect(fetchUpcoming).toHaveBeenCalledWith('a2')
+    // Settle the stale pre-connect fetch first, while the replacement is pending.
+    upcomingDeferreds[0].resolve([])
+    await before
+    // Its cleanup must not evict the replacement's slot: a matching caller
+    // shares it instead of spawning a 4th provider call.
+    expect(internals(cm).upcomingInFlight).not.toBeNull()
+    const shared = cm.fetchAllUpcomingEvents()
+    expect(fetchUpcoming).toHaveBeenCalledTimes(3)
+    // Resolve the replacement fetch afterward (its allSettled spans both
+    // accounts, so both per-account deferreds must settle).
     upcomingDeferreds[1].resolve([])
     upcomingDeferreds[2].resolve([])
-    upcomingDeferreds[0].resolve([])
-    await Promise.all([before, after])
+    await Promise.all([before, after, shared])
   })
 
   it('stale upcoming fetch cannot clear the replacement slot (promise-identity cleanup)', async () => {
@@ -130,10 +139,18 @@ function makeEvent(id: string): CalendarEvent {
     await cm.disconnect('a1') // revision bump -> #1 stale
     const fresh = cm.fetchAllUpcomingEvents() // fetch #2 replaces the slot
     expect(fetchUpcoming).toHaveBeenCalledTimes(2)
-    upcomingDeferreds[1].resolve([]) // fresh settles first
-    upcomingDeferreds[0].resolve([]) // stale settles late
-    await Promise.all([old, fresh])
-    // Late-settling stale fetch must not leave its (cleared) slot behind.
+    // Settle the stale fetch first, while the replacement stays pending.
+    upcomingDeferreds[0].resolve([])
+    await old
+    // Its cleanup must not clear the replacement's slot, so a matching
+    // caller shares it instead of spawning fetch #3.
+    expect(internals(cm).upcomingInFlight).not.toBeNull()
+    const shared = cm.fetchAllUpcomingEvents()
+    expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+    // Resolve the replacement fetch afterward.
+    upcomingDeferreds[1].resolve([])
+    await Promise.all([fresh, shared])
+    // Replacement's own cleanup still clears the slot once it settles.
     expect(internals(cm).upcomingInFlight).toBeNull()
   })
 
@@ -145,10 +162,19 @@ function makeEvent(id: string): CalendarEvent {
     // 2 calls for the stale fetch (a1, a2) + 1 for the fresh fetch (a1 only).
     // Sharing the stale fetch would have left the count at 2.
     expect(fetchRecent).toHaveBeenCalledTimes(3)
-    recentDeferreds[2].resolve([]) // fresh settles first
-    recentDeferreds[0].resolve([]) // stale settles late
+    // Settle the stale fetch first, while the replacement stays pending.
+    recentDeferreds[0].resolve([])
     recentDeferreds[1].resolve([])
-    await Promise.all([old, fresh])
+    await old
+    // Its cleanup must not clear the replacement's slot, so a matching
+    // caller shares it instead of spawning fetch #4.
+    expect(internals(cm).recentInFlight).not.toBeNull()
+    const shared = cm.fetchAllRecentEvents(7)
+    expect(fetchRecent).toHaveBeenCalledTimes(3)
+    // Resolve the replacement fetch afterward.
+    recentDeferreds[2].resolve([])
+    await Promise.all([fresh, shared])
+    // Replacement's own cleanup still clears the slot once it settles.
     expect(internals(cm).recentInFlight).toBeNull()
   })
 })
