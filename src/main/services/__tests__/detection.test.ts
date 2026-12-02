@@ -1339,6 +1339,140 @@ describe('DetectionService', () => {
       expect(autoStopCalls().length).toBeGreaterThan(0)
     })
 
+    describe('Windows Chrome Meet tab closed while Chrome stays open', () => {
+      const chromeMeetTitle = 'Meet - abc-defg-hij - Google Chrome'
+      const chromeWindowId = 'window:1510778:0'
+
+      const runScenario = async (state: Record<string, unknown>): Promise<{ polls: number }> => {
+        setPlatform('win32')
+        mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['chrome.exe'])
+        let sources: unknown[] = [{ id: chromeWindowId, name: chromeMeetTitle }]
+        mocks.getSources.mockImplementation(async () => sources as any)
+
+        const service = makeService(state)
+        await pollMany(service, 5)
+        expect(autoStopCalls()).toHaveLength(0)
+
+        sources = [
+          { id: chromeWindowId, name: 'Inbox (3) - someone@example.com - Gmail - Google Chrome' }
+        ]
+        await pollMany(service, 8)
+        expect(autoStopCalls()).toHaveLength(0)
+
+        mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['autodoc.exe'])
+        sources = [{ id: chromeWindowId, name: 'Google - Google Chrome' }]
+        let polls = 0
+        while (polls < 20 && autoStopCalls().length === 0) {
+          await pollMany(service, 1)
+          polls += 1
+        }
+        expect(webContentsSend).toHaveBeenCalledWith(
+          'detection:auto-stop',
+          expect.objectContaining({ reason: 'provider_gone' })
+        )
+        return { polls }
+      }
+
+      it('stops a Windows Chrome window recording with provider_gone once the Meet tab closes', async () => {
+        const { polls } = await runScenario({
+          sourceId: chromeWindowId,
+          sourceName: chromeMeetTitle,
+          trackedMeetingSourceId: chromeWindowId,
+          trackedMeetingSourceName: chromeMeetTitle,
+          trackedMeetingProviderId: 'google_meet'
+        })
+        expect(polls).toBeLessThan(7)
+      })
+
+      it('stops a Windows Entire screen recording tracking a Chrome Meet window with provider_gone once the Meet tab closes', async () => {
+        const { polls } = await runScenario({
+          sourceId: 'screen:0:0',
+          sourceName: 'Entire screen',
+          trackedMeetingSourceId: chromeWindowId,
+          trackedMeetingSourceName: chromeMeetTitle,
+          trackedMeetingProviderId: 'google_meet'
+        })
+        expect(polls).toBeLessThan(7)
+      })
+
+      it('keeps recording when the title still matches the meeting pattern but the browser is off the mic', async () => {
+        setPlatform('win32')
+        mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['autodoc.exe'])
+        mocks.getSources.mockResolvedValue([
+          { id: chromeWindowId, name: 'Meet - abc-defg-hij - Work - Google Chrome' }
+        ] as any)
+
+        await pollMany(
+          makeService({
+            sourceId: chromeWindowId,
+            sourceName: chromeMeetTitle,
+            trackedMeetingSourceId: chromeWindowId,
+            trackedMeetingSourceName: chromeMeetTitle,
+            trackedMeetingProviderId: 'google_meet'
+          }),
+          10
+        )
+
+        expect(autoStopCalls()).toHaveLength(0)
+      })
+
+      it('stops with provider_gone when the tab switches to a non-meeting title and the browser is not seen on the mic (parity with macOS)', async () => {
+        setPlatform('win32')
+        mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['chrome.exe'])
+        let sources: unknown[] = [{ id: chromeWindowId, name: chromeMeetTitle }]
+        mocks.getSources.mockImplementation(async () => sources as any)
+
+        const service = makeService({
+          sourceId: chromeWindowId,
+          sourceName: chromeMeetTitle,
+          trackedMeetingSourceId: chromeWindowId,
+          trackedMeetingSourceName: chromeMeetTitle,
+          trackedMeetingProviderId: 'google_meet'
+        })
+        await pollMany(service, 5)
+        expect(autoStopCalls()).toHaveLength(0)
+
+        mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['autodoc.exe'])
+        sources = [
+          { id: chromeWindowId, name: 'Inbox (3) - someone@example.com - Gmail - Google Chrome' }
+        ]
+        let polls = 0
+        while (polls < 20 && autoStopCalls().length === 0) {
+          await pollMany(service, 1)
+          polls += 1
+        }
+        expect(webContentsSend).toHaveBeenCalledWith(
+          'detection:auto-stop',
+          expect.objectContaining({ reason: 'provider_gone' })
+        )
+        expect(polls).toBeLessThan(7)
+      })
+    })
+
+    it('stops a Windows native Zoom recording with provider_gone when retitled Zoom Workplace with Zoom off the mic (unchanged behaviour)', async () => {
+      setPlatform('win32')
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['autodoc.exe'])
+      mocks.getSources.mockResolvedValue([{ id: 'window:1', name: 'Zoom Workplace' }] as any)
+
+      await pollMany(
+        makeService({
+          sourceId: 'window:1',
+          sourceName: 'Zoom Meeting',
+          trackedMeetingSourceId: 'window:1',
+          trackedMeetingSourceName: 'Zoom Meeting',
+          trackedMeetingProviderId: 'zoom'
+        }),
+        10
+      )
+
+      // Same outcome before and after the title-continuity change: the native Zoom title is not a
+      // browser title, so the window is simply not a visible meeting window and provider_gone fires.
+      expect(webContentsSend).toHaveBeenCalledWith(
+        'detection:auto-stop',
+        expect.objectContaining({ reason: 'provider_gone' })
+      )
+    })
+
     const zoomState = {
       sourceId: 'window:1',
       sourceName: 'Zoom Meeting',

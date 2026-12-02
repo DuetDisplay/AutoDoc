@@ -209,6 +209,17 @@ function hasTrackedMeetingTitleContinuity(
     return true
   }
 
+  // A browser window keeps its browser name after the meeting tab closes; the meeting title pattern is what identifies it.
+  const trackedMeetingPatterns = MEETING_APP_PATTERNS.filter(({ pattern }) =>
+    pattern.test(trackedName)
+  )
+  if (
+    trackedMeetingPatterns.length > 0 &&
+    !trackedMeetingPatterns.some(({ pattern }) => pattern.test(currentName))
+  ) {
+    return false
+  }
+
   const trackedWasGeneric = isGenericProviderWindowTitle(trackedName, providerId)
   const currentIsGeneric = isGenericProviderWindowTitle(currentName, providerId)
   if (!trackedWasGeneric && currentIsGeneric) {
