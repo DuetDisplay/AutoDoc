@@ -47,6 +47,7 @@ import { APPEARANCE_MODES } from '../../../shared/appearance'
 import { UI_LANGUAGE_NATIVE_LABELS } from '../../../shared/ui-language'
 import { useI18n } from '../services/i18n'
 import { useAppearance } from '../services/theme'
+import { OutlookClassicIcon } from '../components/OutlookClassicIcon'
 
 const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
   ? lazy(() =>
@@ -527,13 +528,15 @@ export function Settings() {
                             fill="#EA4335"
                           />
                         </svg>
-                      ) : (
-                        <svg width="14" height="14" viewBox="0 0 23 23" fill="none">
-                          <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-                          <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
-                          <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
-                          <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
-                        </svg>
+                      ) : (account.provider === 'microsoft' ? (
+                            <svg width="14" height="14" viewBox="0 0 23 23" fill="none">
+                              <rect x="1" y="1" width="10" height="10" fill="#F25022" />
+                              <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
+                              <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
+                              <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
+                            </svg>
+                          ) : (account.provider === 'local-outlook' ? <OutlookClassicIcon /> : <></>
+                        )
                       )}
                       <span className="min-w-0 flex-1 text-[12px] text-ink-muted [overflow-wrap:anywhere]">
                         {getCalendarAccountLabel(account, t)}
@@ -604,12 +607,7 @@ export function Settings() {
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
-                  <svg width="14" height="14" viewBox="0 0 23 23" fill="none">
-                    <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-                    <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
-                    <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
-                    <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
-                  </svg>
+                  <OutlookClassicIcon />
                   {connectingProvider === 'local-outlook'
                     ? t('settings.connecting')
                     : t('settings.addLocalOutlook')}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocalOutlookAvailability } from '../../hooks/useLocalOutlookAvailability'
 import { useCalendarConnect } from '../../hooks/useCalendarConnect'
 import { useT } from '../../services/i18n'
+import { OutlookClassicIcon } from '../OutlookClassicIcon'
 
 export function CalendarStep({ onNext }: { onNext: () => void }) {
   const t = useT()
@@ -95,12 +96,7 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
                 disabled={connecting}
                 className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
               >
-                <svg width="18" height="18" viewBox="0 0 23 23" fill="none">
-                  <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-                  <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
-                  <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
-                  <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
-                </svg>
+                <OutlookClassicIcon />
                 {connecting ? t('settings.connecting') : t('upcoming.connectLocalOutlook')}
               </button>
             )}
