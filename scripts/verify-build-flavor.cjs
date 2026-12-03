@@ -10,7 +10,11 @@ const MARKERS = [
   'qa:feedback-prompt:get-state',
   'qa:feedback-prompt:set-scenario'
 ]
-const QA_ISOLATION_MARKERS = ['127.0.0.1:11436', 'autodoc-qa-']
+// The QA Ollama port is compiled as a bare number; the host string is assembled at runtime.
+const QA_ISOLATION_MARKERS = [
+  { label: 'QA Ollama port 11436', pattern: /\b11436\b/ },
+  { label: 'autodoc-qa-', pattern: /autodoc-qa-/ }
+]
 
 function listBuildFiles(rootPath) {
   if (!existsSync(rootPath)) return []
@@ -51,15 +55,20 @@ function verifyCompiledFlavor(outPath, expectedFlavor) {
   }
 
   const output = readCompiledBuild(outPath)
-  const presentIsolationMarkers = QA_ISOLATION_MARKERS.filter((marker) => output.includes(marker))
+  const presentIsolationMarkers = QA_ISOLATION_MARKERS.filter((marker) =>
+    marker.pattern.test(output)
+  )
   if (expectedFlavor === 'qa' && presentIsolationMarkers.length !== QA_ISOLATION_MARKERS.length) {
+    const missing = QA_ISOLATION_MARKERS.filter(
+      (marker) => !presentIsolationMarkers.includes(marker)
+    )
     throw new Error(
-      `QA output is missing runtime-isolation markers: ${QA_ISOLATION_MARKERS.filter((marker) => !presentIsolationMarkers.includes(marker)).join(', ')}`
+      `QA output is missing runtime-isolation markers: ${missing.map((marker) => marker.label).join(', ')}`
     )
   }
   if (expectedFlavor === 'production' && presentIsolationMarkers.length > 0) {
     throw new Error(
-      `Production output contains QA runtime-isolation markers: ${presentIsolationMarkers.join(', ')}`
+      `Production output contains QA runtime-isolation markers: ${presentIsolationMarkers.map((marker) => marker.label).join(', ')}`
     )
   }
   console.log(`[build-flavor] Verified ${expectedFlavor} compiled output`)
