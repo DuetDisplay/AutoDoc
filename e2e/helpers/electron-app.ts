@@ -2,7 +2,12 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import os from 'node:os'
-import { expect, type Page, _electron as electron } from '@playwright/test'
+import {
+  expect,
+  type ElectronApplication,
+  type Page,
+  _electron as electron
+} from '@playwright/test'
 import type { E2EDetectionState, E2EScenario } from '../../src/shared/e2e'
 import type { OllamaSetupStatus, WhisperSetupStatus } from '../../src/shared/types'
 
@@ -514,6 +519,26 @@ export async function completeOnboarding(page: Page): Promise<void> {
     await window.electronAPI.invoke('prefs:set-onboarding-complete')
   })
   await page.reload()
+}
+
+/**
+ * On macOS the app deliberately hides an unfocused main window once a notification
+ * banner (for example the auto-record "AI Notes Started" notice) is dismissed, and a
+ * hidden window never paints, so page.screenshot() hangs. Bring it forward first.
+ */
+export async function bringMainWindowForward(
+  electronApp: ElectronApplication,
+  page: Page
+): Promise<void> {
+  await electronApp.evaluate(async ({ app, BrowserWindow }) => {
+    if (process.platform === 'darwin') app.focus({ steal: true })
+    const main = BrowserWindow.getAllWindows().find((window) => window.isFocusable())
+    if (!main) return
+    if (main.isMinimized()) main.restore()
+    main.show()
+    main.focus()
+  })
+  await page.bringToFront()
 }
 
 export async function installStableScreenshotBackground(page: Page): Promise<void> {

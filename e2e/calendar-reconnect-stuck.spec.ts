@@ -85,6 +85,15 @@ async function expectCalendarConnectPending(page: Page): Promise<void> {
   await expect(connectingButtons.nth(1)).toBeDisabled()
 }
 
+// Onboarding now opens on "Choose your language"; the AutoDoc welcome step follows it.
+async function passLanguageStep(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Choose your language' })).toBeVisible({
+    timeout: 30_000
+  })
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'AutoDoc' })).toBeVisible()
+}
+
 test.describe('Calendar reconnect recovers after the OAuth tab is closed', () => {
   test('AD-79 a new connect supersedes an abandoned attempt instead of getting stuck', async ({}, testInfo) => {
     test.setTimeout(120_000)
@@ -98,7 +107,7 @@ test.describe('Calendar reconnect recovers after the OAuth tab is closed', () =>
 
     try {
       const page: Page = await electronApp.firstWindow()
-      await expect(page.getByRole('heading', { name: 'AutoDoc' })).toBeVisible({ timeout: 30_000 })
+      await passLanguageStep(page)
 
       await stubOpenExternal(electronApp)
 
@@ -163,7 +172,7 @@ test.describe('Calendar reconnect recovers after the OAuth tab is closed', () =>
 
     try {
       const page: Page = await electronApp.firstWindow()
-      await expect(page.getByRole('heading', { name: 'AutoDoc' })).toBeVisible({ timeout: 30_000 })
+      await passLanguageStep(page)
 
       await stubOpenExternal(electronApp)
       await completeOnboarding(page)
