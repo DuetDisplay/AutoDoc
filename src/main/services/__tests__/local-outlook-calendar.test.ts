@@ -233,8 +233,11 @@ describe('LocalOutlookCalendarProvider', () => {
 
     // Check script contract
     const { script, env } = lastSpawnedScript()
-    // Verify that the script references all AUTODOC_ env variable
-    const autodocEnvs = Object.keys(env).filter((k) => k.startsWith('AUTODOC_'))
+    // Verify that the script references every AUTODOC_ env variable the provider sets.
+    // Variables inherited unchanged from process.env (e.g. AUTODOC_SENTRY_DSN) are ignored.
+    const autodocEnvs = Object.keys(env).filter(
+      (k) => k.startsWith('AUTODOC_') && env[k] !== process.env[k]
+    )
     for (const autodocEnv of autodocEnvs) {
       expect(script).toContain(`$env:${autodocEnv}`)
     }
