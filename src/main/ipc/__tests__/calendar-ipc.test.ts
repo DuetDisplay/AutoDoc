@@ -3,6 +3,7 @@ import { registerCalendarIpc } from '../calendar-ipc'
 import { setAutoRecord } from '../../services/auto-record-store'
 import type { CalendarEvent, AutoRecordMode } from '../../../shared/types'
 import type { CalendarManager } from '../../services/calendar-manager'
+import { OutlookNotRunningError } from '../../services/calendar-error-classification'
 
 const { handle, send, logAutodocFailure, saved } = vi.hoisted(() => ({
   saved: new Map<string, unknown>(),
@@ -56,6 +57,27 @@ describe('calendar IPC', () => {
     )?.[1] as ((_event: unknown, provider: 'google' | 'microsoft') => Promise<unknown>) | undefined
 
     await expect(connectHandler?.({}, 'google')).rejects.toThrow('Calendar connection cancelled')
+
+    expect(logAutodocFailure).not.toHaveBeenCalled()
+  })
+
+  it('does not report Outlook not running as a calendar connection failure', async () => {
+    const manager = {
+      connect: vi.fn().mockRejectedValue(new OutlookNotRunningError('Outlook is not running')),
+      fetchAllUpcomingEvents: vi.fn(),
+      getAccounts: vi.fn(() => []),
+      startSync: vi.fn()
+    } as unknown as CalendarManager
+
+    registerCalendarIpc(manager)
+
+    const connectHandler = handle.mock.calls.find(
+      ([channel]) => channel === 'calendar:connect'
+    )?.[1] as ((_event: unknown, provider: 'local-outlook') => Promise<unknown>) | undefined
+
+    await expect(connectHandler?.({}, 'local-outlook')).rejects.toBeInstanceOf(
+      OutlookNotRunningError
+    )
 
     expect(logAutodocFailure).not.toHaveBeenCalled()
   })

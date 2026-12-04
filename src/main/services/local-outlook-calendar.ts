@@ -6,6 +6,7 @@ import type { CalendarProvider } from './calendar-types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
+  OutlookNotRunningError,
   ReconnectRequiredCalendarAuthError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
@@ -18,6 +19,7 @@ const MAX_EVENTS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const ACCOUNT_MISMATCH_ERROR = 'ACCOUNT_MISMATCH_ERROR'
+const OUTLOOK_NOT_RUNNING_ERROR = 'OUTLOOK_NOT_RUNNING_ERROR'
 
 const OUTLOOK_PATHS = [
   // Click-to-Run — 64-bit (Microsoft 365, Office 2021, Office 2024)
@@ -90,11 +92,15 @@ function getStdErrMessage(error: unknown): string | null {
   return message || null
 }
 
+// Attach to a running Outlook instead of creating one: New-Object -ComObject launches a hidden
+// OUTLOOK.EXE -Embedding when Outlook is closed, which blocked the user from opening Outlook.
 const COM_ACCOUNT_SCRIPT = [
   `try {`,
   `  $ErrorActionPreference = "Stop";`,
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
-  `  $outlook = New-Object -ComObject Outlook.Application;`,
+  `  $outlook = $null;`,
+  `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
+  `  if ($null -eq $outlook) { throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -115,7 +121,9 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `try {`,
   `  $ErrorActionPreference = "Stop";`,
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
-  `  $outlook = New-Object -ComObject Outlook.Application;`,
+  `  $outlook = $null;`,
+  `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
+  `  if ($null -eq $outlook) { throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -306,6 +314,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
   private pendingConnect: { cancelled: boolean } | null = null
 
   private accounts = new Map<string, string>()
+  private lastUpcomingEvents = new Map<string, CalendarEvent[]>()
 
   isConnected(accountId: string): boolean {
     return this.accounts.has(accountId)
@@ -329,13 +338,23 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     try {
       let raw: ComOutlookAccount
       try {
-        raw = JSON.parse(await runPowerShell(COM_ACCOUNT_SCRIPT)) as ComOutlookAccount
+        raw = JSON.parse(
+          await runPowerShell(COM_ACCOUNT_SCRIPT, {
+            AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR
+          })
+        ) as ComOutlookAccount
       } catch (error) {
         const detail = getStdErrMessage(error)
+        if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
+          throw new OutlookNotRunningError(
+            'Outlook (classic) is not running. Open Outlook, then connect again.',
+            { cause: error }
+          )
+        }
         throw new CalendarTransientError(
           detail
             ? `Could not read the local Outlook profile: ${detail}`
-            : 'Could not read the local Outlook profile. Make sure Outlook is installed and open it once.',
+            : 'Could not read the local Outlook profile. Make sure classic Outlook is open, then try again.',
           { cause: error }
         )
       }
@@ -376,6 +395,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
 
   async disconnect(accountId: string): Promise<void> {
     this.accounts.delete(accountId)
+    this.lastUpcomingEvents.delete(accountId)
   }
 
   async fetchAccountEmail(accountId: string): Promise<string | null> {
@@ -386,7 +406,20 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     const now = Date.now()
     const startIso = new Date(now).toISOString()
     const endIso = new Date(now + 7 * DAY_MS).toISOString()
-    return this.fetchEvents(accountId, startIso, endIso)
+    try {
+      const events = await this.fetchEvents(accountId, startIso, endIso)
+      this.lastUpcomingEvents.set(accountId, events)
+      return events
+    } catch (error) {
+      const cached = this.lastUpcomingEvents.get(accountId)
+      if (error instanceof OutlookNotRunningError && cached) {
+        console.warn(
+          '[LocalOutlookCalendarProvider] Outlook is not running; serving last known upcoming events'
+        )
+        return cached.filter((event) => event.endTime > Date.now())
+      }
+      throw error
+    }
   }
 
   async fetchRecentEvents(accountId: string, daysBack = 7): Promise<CalendarEvent[]> {
@@ -419,7 +452,8 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
         AUTODOC_START_ISO: padded.startIso,
         AUTODOC_END_ISO: padded.endIso,
         AUTODOC_MAX_EVENTS: MAX_EVENTS.toString(),
-        AUTODOC_ACCOUNT_MISMATCH_ERROR: ACCOUNT_MISMATCH_ERROR
+        AUTODOC_ACCOUNT_MISMATCH_ERROR: ACCOUNT_MISMATCH_ERROR,
+        AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR
       })
       payload = JSON.parse(stdout) as ComEventsPayload
     } catch (error) {
@@ -428,6 +462,11 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       if (detail?.includes(ACCOUNT_MISMATCH_ERROR)) {
         throw new ReconnectRequiredCalendarAuthError(
           'Local Outlook (classic) needs to be reconnected to resume calendar sync.'
+        )
+      } else if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
+        throw new OutlookNotRunningError(
+          'Outlook (classic) is not running. Open Outlook to sync the local calendar.',
+          { cause: error }
         )
       } else {
         throw new CalendarTransientError(

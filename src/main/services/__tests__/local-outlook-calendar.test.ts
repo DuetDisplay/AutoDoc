@@ -3,6 +3,8 @@ import { LocalOutlookCalendarProvider } from '../local-outlook-calendar'
 import type { CalendarEvent } from '../../../shared/types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
+  CalendarTransientError,
+  OutlookNotRunningError,
   ReconnectRequiredCalendarAuthError
 } from '../calendar-error-classification'
 
@@ -89,6 +91,42 @@ function lastSpawnedScript(): { script: string; env: Record<string, unknown> } {
   }
 }
 
+function expectEnvContract(script: string, env: Record<string, unknown>): void {
+  // Variables inherited unchanged from process.env (e.g. AUTODOC_SENTRY_DSN) are ignored.
+  const autodocEnvs = Object.keys(env).filter(
+    (k) => k.startsWith('AUTODOC_') && env[k] !== process.env[k]
+  )
+  for (const autodocEnv of autodocEnvs) {
+    expect(script).toContain(`$env:${autodocEnv}`)
+  }
+  const autodocEnvRefs = script.match(/\$env:(AUTODOC_[A-Z0-9_]+)/g) ?? []
+  const missingAutodocEnvs = [
+    ...new Set(autodocEnvRefs.map((ref) => ref.slice('$env:'.length)))
+  ].filter((name) => !(name in env))
+  expect(
+    missingAutodocEnvs,
+    `Missing AUTODOC_ env variables: ${missingAutodocEnvs.join(', ')}`
+  ).toEqual([])
+}
+
+function expectAttachOnly(script: string): void {
+  expect(script).not.toMatch(/New-Object[^;]*-Com|CreateInstance|Start-Process|GetObject\(/i)
+  expect(script).toContain("GetActiveObject('Outlook.Application')")
+  // Only MK_E_UNAVAILABLE (0x800401E3) means "not running"; other COM errors must surface.
+  expect(script).toContain('HResult -ne -2147221021')
+  const notRunningIdx = script.indexOf('throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR')
+  expect(notRunningIdx).toBeGreaterThan(0)
+  expect(notRunningIdx).toBeLessThan(script.indexOf('$outlook.Session'))
+}
+
+const CLIXML_PREFIX =
+  '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="progress">x</S></Objs>\r\n'
+
+function respondWithStderr(stderr: string): void {
+  const error = Object.assign(new Error('Command failed'), { stderr })
+  responses.push({ matches: () => true, stdout: '', error })
+}
+
 function installResponseQueue(): void {
   execFileMock.mockImplementation(
     (file: string, args: string[], optionsOrCallback: unknown, maybeCallback?: unknown) => {
@@ -157,6 +195,137 @@ describe('LocalOutlookCalendarProvider', () => {
     expect(file).toBe('powershell.exe')
     expect(args).toContain('-EncodedCommand')
     expect(options).toMatchObject({ encoding: 'utf8' })
+    const { script, env } = lastSpawnedScript()
+    expectAttachOnly(script)
+    expectEnvContract(script, env)
+  })
+
+  it.each([
+    ['plain stderr', 'OUTLOOK_NOT_RUNNING_ERROR\r\n'],
+    ['CLIXML-wrapped stderr', `${CLIXML_PREFIX}OUTLOOK_NOT_RUNNING_ERROR\r\n`]
+  ])('connect reports Outlook not running (%s) without adding an account', async (_n, stderr) => {
+    usePlatform('win32')
+    respondWithStderr(stderr)
+    const provider = new LocalOutlookCalendarProvider()
+    const result = provider.connect()
+    await expect(result).rejects.toBeInstanceOf(OutlookNotRunningError)
+    await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
+    await expect(result).rejects.toThrow(/Outlook \(classic\) is not running/)
+
+    // Nothing leaked: the next successful connect registers exactly one fresh account.
+    respondToAccountWith(ACCOUNT_JSON)
+    const account = await provider.connect()
+    expect(await provider.fetchAccountEmail(account.id)).toBe('user@corp.example')
+  })
+
+  it.each([
+    ['plain stderr', 'OUTLOOK_NOT_RUNNING_ERROR\r\n'],
+    ['CLIXML-wrapped stderr', `${CLIXML_PREFIX}OUTLOOK_NOT_RUNNING_ERROR\r\n`]
+  ])('fetch reports Outlook not running (%s) as transient, not reconnect', async (_n, stderr) => {
+    usePlatform('win32')
+    const provider = new LocalOutlookCalendarProvider()
+    respondToAccountWith(ACCOUNT_JSON)
+    const account = await provider.connect()
+    respondWithStderr(stderr)
+    const result = provider.fetchUpcomingEvents(account.id)
+    await expect(result).rejects.toBeInstanceOf(OutlookNotRunningError)
+    await expect(result).rejects.not.toBeInstanceOf(ReconnectRequiredCalendarAuthError)
+    await expect(result).rejects.toThrow(/Outlook \(classic\) is not running/)
+  })
+
+  describe('last known events while Outlook is closed', () => {
+    const appointment = (id: string, startH: number, endH: number) => ({
+      EntryID: id,
+      Subject: id,
+      Start: iso(startH),
+      End: iso(endH),
+      AllDayEvent: false,
+      Attendees: null,
+      GlobalAppointmentID: id,
+      AppointmentRecurrenceState: 0,
+      JoinUrl: null
+    })
+    const NOT_RUNNING = 'OUTLOOK_NOT_RUNNING_ERROR\r\n'
+
+    async function connectAndFetch(provider: LocalOutlookCalendarProvider) {
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      respondToEventsWith({
+        Events: [appointment('AAA111', 1, 2), appointment('BBB222', 5, 6)],
+        Truncated: false
+      })
+      const fresh = await provider.fetchUpcomingEvents(account.id)
+      expect(fresh).toHaveLength(2)
+      return account
+    }
+
+    it('serves cached events that have not ended when Outlook is not running', async () => {
+      usePlatform('win32')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const provider = new LocalOutlookCalendarProvider()
+      const account = await connectAndFetch(provider)
+
+      vi.setSystemTime(NOW + 3 * 60 * 60 * 1000)
+      respondWithStderr(NOT_RUNNING)
+      const events = await provider.fetchUpcomingEvents(account.id)
+
+      expect(events.map((e) => e.externalId)).toEqual(['bbb222'])
+      expect(warn).toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it('rejects when Outlook is not running and nothing was fetched before', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      respondWithStderr(NOT_RUNNING)
+      await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
+        OutlookNotRunningError
+      )
+    })
+
+    it('does not serve stale events after disconnect and reconnect', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      const first = await connectAndFetch(provider)
+      await provider.disconnect(first.id)
+      provider.restoreAccount(first.id, 'user@corp.example')
+      respondWithStderr(NOT_RUNNING)
+      await expect(provider.fetchUpcomingEvents(first.id)).rejects.toBeInstanceOf(
+        OutlookNotRunningError
+      )
+    })
+
+    it('does not serve the cache for fetchRecentEvents', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      const account = await connectAndFetch(provider)
+      respondWithStderr(NOT_RUNNING)
+      await expect(provider.fetchRecentEvents(account.id)).rejects.toBeInstanceOf(
+        OutlookNotRunningError
+      )
+    })
+
+    it('does not serve the cache on an account mismatch', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      const account = await connectAndFetch(provider)
+      respondWithStderr('ACCOUNT_MISMATCH_ERROR\r\n')
+      await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
+        ReconnectRequiredCalendarAuthError
+      )
+    })
+
+    it('does not serve the cache for generic transient failures', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      const account = await connectAndFetch(provider)
+      respondWithStderr('COM exploded\r\n')
+      const result = provider.fetchUpcomingEvents(account.id)
+      await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
+      await expect(result).rejects.not.toBeInstanceOf(OutlookNotRunningError)
+    })
   })
 
   it('surfaces a transient error when the COM profile read fails', async () => {
@@ -233,23 +402,8 @@ describe('LocalOutlookCalendarProvider', () => {
 
     // Check script contract
     const { script, env } = lastSpawnedScript()
-    // Verify that the script references every AUTODOC_ env variable the provider sets.
-    // Variables inherited unchanged from process.env (e.g. AUTODOC_SENTRY_DSN) are ignored.
-    const autodocEnvs = Object.keys(env).filter(
-      (k) => k.startsWith('AUTODOC_') && env[k] !== process.env[k]
-    )
-    for (const autodocEnv of autodocEnvs) {
-      expect(script).toContain(`$env:${autodocEnv}`)
-    }
-    // Verify that every AUTODOC_ env variable referenced in the script is set
-    const autodocEnvRefs = script.match(/\$env:(AUTODOC_[A-Z0-9_]+)/g) ?? []
-    const missingAutodocEnvs = [
-      ...new Set(autodocEnvRefs.map((ref) => ref.slice('$env:'.length)))
-    ].filter((name) => !(name in env))
-    expect(
-      missingAutodocEnvs,
-      `Missing AUTODOC_ env variables: ${missingAutodocEnvs.join(', ')}`
-    ).toEqual([])
+    expectEnvContract(script, env)
+    expectAttachOnly(script)
     // Verify that the sorting order is ascending and that IncludeRecurrences is set after Sort
     const sortIdx = script.indexOf('Sort("[Start]", $false)')
     const recurrencesIdx = script.indexOf('IncludeRecurrences = $true')

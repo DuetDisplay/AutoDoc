@@ -9,7 +9,10 @@ import {
   getE2ECalendarEvents
 } from '../services/e2e-fixtures'
 import { logAutodocFailure } from '../services/autodoc-log'
-import { CALENDAR_CONNECTION_CANCELLED_MESSAGE } from '../services/calendar-error-classification'
+import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
+  OutlookNotRunningError
+} from '../services/calendar-error-classification'
 import { getConfiguredAuthWorkerUrl, isOfficialAutoDocBuild } from '../services/distribution-config'
 import {
   isLocalOutlookSupportedPlatform,
@@ -83,6 +86,7 @@ export function registerCalendarIpc(
         return account
       } catch (err) {
         if (err instanceof Error && err.message === CALENDAR_CONNECTION_CANCELLED_MESSAGE) throw err
+        if (err instanceof OutlookNotRunningError) throw err
         logAutodocFailure({
           area: 'calendar',
           message: 'Calendar connection failed',
