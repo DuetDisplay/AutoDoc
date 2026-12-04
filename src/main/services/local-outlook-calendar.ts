@@ -79,15 +79,12 @@ async function runPowerShell(script: string, env: NodeJS.ProcessEnv | undefined 
 function getStdErrMessage(error: unknown): string | null {
   const stderr = (error as { stderr?: string } | null)?.stderr
   if (!stderr) return null
-  const lines = stderr.split(/\r?\n/)
-  const start = lines.findIndex((line) => line.trim() === '#< CLIXML') + 1
-  const end = lines.findIndex((line) => line.trim().startsWith('<Objs'))
-  const message = lines
-    .slice(start, end === -1 ? undefined : end)
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const message = stderr
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#< CLIXML') && !line.startsWith('<Objs'))
     .join('\n')
-  return message
+  return message || null
 }
 
 const COM_ACCOUNT_SCRIPT = [
@@ -166,7 +163,7 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `      $eventUrlPattern = 'https?://[^\\s<"'']*(zoom\\.us/j|teams\\.microsoft\\.com/l/meetup-join|meet\\.google\\.com|webex\\.com/meet)[^\\s<"'']*';`,
   `      if (-not $joinUrl) {`,
   `        if ($appt.Location -match $eventUrlPattern) {`,
-  `          $joinUrl = $Matches[0]; `,
+  `          $joinUrl = $Matches[0].TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}'); `,
   `        }`,
   `      }`,
   //     Body is by far the most expensive COM read: fetch it only when we still need to look for a meeting URL.
@@ -174,7 +171,7 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `        try {`,
   `          $body = $appt.Body;`,
   `          if ($body -match $eventUrlPattern) {`,
-  `            $joinUrl = $Matches[0]; `,
+  `            $joinUrl = $Matches[0].TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}'); `,
   `          }`,
   `        }`,
   `        catch {}`,
@@ -475,9 +472,10 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     let externalId: string
     if (isRecurring && event.AppointmentRecurrenceState > 1) {
       // Occurrence or exception: EntryID is shared with the master.
-      // We use a composite key so mapping the same occurrence twice returns the same ID, 
-      // while different occurrence starts return different IDs
-      externalId = `${seriesId}:${toEpochMs(event.Start)}`
+      // We use a composite key so mapping the same occurrence twice returns the same ID,
+      // while different occurrence starts return different IDs.
+      // Falls back to EntryID, then 'unknown', when GlobalAppointmentID is missing or non-hex.
+      externalId = `${seriesId ?? toHexIdentity(event.EntryID) ?? 'unknown'}:${toEpochMs(event.Start)}`
     } else {
       // Non-recurring item, or the series master: EntryID is unique to the item.
       externalId = toHexIdentity(event.EntryID) ?? seriesId ?? crypto.randomUUID()

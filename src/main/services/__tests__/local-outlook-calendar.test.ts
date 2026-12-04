@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalOutlookCalendarProvider } from '../local-outlook-calendar'
 import type { CalendarEvent } from '../../../shared/types'
-import { CALENDAR_CONNECTION_CANCELLED_MESSAGE } from '../calendar-error-classification'
+import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
+  ReconnectRequiredCalendarAuthError
+} from '../calendar-error-classification'
 
 const { savedStore } = vi.hoisted(() => ({ savedStore: new Map<string, unknown>() }))
 
@@ -294,6 +297,57 @@ describe('LocalOutlookCalendarProvider', () => {
     await expect(provider.fetchUpcomingEvents(account.id)).rejects.toThrow(
       /Could not read events from the local Outlook calendar/
     )
+  })
+
+  it('falls back to the EntryID for occurrence IDs when GlobalAppointmentID is missing', async () => {
+    usePlatform('win32')
+    const provider = new LocalOutlookCalendarProvider()
+    respondToAccountWith(ACCOUNT_JSON)
+    const occurrence = {
+      EntryID: 'AABB11',
+      Subject: 'Standup',
+      Start: iso(4),
+      End: iso(5),
+      AllDayEvent: false,
+      Attendees: null,
+      GlobalAppointmentID: null,
+      AppointmentRecurrenceState: 2,
+      JoinUrl: null
+    }
+    const account = await provider.connect()
+    respondToEventsWith({ Events: [occurrence], Truncated: false })
+    const [first] = await provider.fetchUpcomingEvents(account.id)
+    respondToEventsWith({ Events: [occurrence], Truncated: false })
+    const [second] = await provider.fetchUpcomingEvents(account.id)
+
+    expect(first.id.startsWith('local-outlook_null:')).toBe(false)
+    expect(first.id).toBe(second.id)
+  })
+
+  it('reads the account mismatch marker from CLIXML-wrapped stderr', async () => {
+    usePlatform('win32')
+    const provider = new LocalOutlookCalendarProvider()
+    respondToAccountWith(ACCOUNT_JSON)
+    const account = await provider.connect()
+    const error = Object.assign(new Error('Command failed'), {
+      stderr:
+        '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="progress">x</S></Objs>\r\nACCOUNT_MISMATCH_ERROR\r\n'
+    })
+    responses.push({ matches: () => true, stdout: '', error })
+    await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
+      ReconnectRequiredCalendarAuthError
+    )
+  })
+
+  it('trims trailing punctuation from regex-matched meeting links only', async () => {
+    usePlatform('win32')
+    const provider = new LocalOutlookCalendarProvider()
+    respondToAccountWith(ACCOUNT_JSON)
+    const account = await provider.connect()
+    respondToEventsWith({ Events: [], Truncated: false })
+    await provider.fetchUpcomingEvents(account.id)
+    const { script } = lastSpawnedScript()
+    expect(script.split(".TrimEnd('.'")).toHaveLength(3)
   })
 
   it('survives an app restart without token-store entries', async () => {

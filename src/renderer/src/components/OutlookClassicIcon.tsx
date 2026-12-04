@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react'
 
 // Simplified SVG inspired by the Outlook (classic) icon (blue calendar grid and envelope behind a dark blue tile with a white "O")
-export function OutlookClassicIcon(): ReactElement {
+export function OutlookClassicIcon({ size = 14 }: { size?: number }): ReactElement {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" className="shrink-0">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="shrink-0">
       {/* Back panel: calendar grid */}
       <rect x="8" y="3" width="15" height="18" rx="1.5" fill="#0364B8" />
       <rect x="13" y="3" width="5" height="5" fill="#0078D4" />

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useLocalOutlookAvailability } from '../../hooks/useLocalOutlookAvailability'
 import { useCalendarConnect } from '../../hooks/useCalendarConnect'
 import { useT } from '../../services/i18n'
@@ -26,6 +26,12 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
       })
   })
   const connecting = connectingProvider !== null
+
+  useEffect(() => {
+    window.electronAPI.invoke('calendar:get-accounts').then((accounts) => {
+      if (accounts.length > 0) setConnected(true)
+    })
+  }, [])
 
   return (
     <div className="text-center">
@@ -96,7 +102,7 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
                 disabled={connecting}
                 className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
               >
-                <OutlookClassicIcon />
+                <OutlookClassicIcon size={18} />
                 {connecting ? t('settings.connecting') : t('upcoming.connectLocalOutlook')}
               </button>
             )}
