@@ -17,18 +17,18 @@ const COM_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const MAX_EVENTS = 100
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const ACCOUNT_MISMATCH_ERROR = "ACCOUNT_MISMATCH_ERROR"
+const ACCOUNT_MISMATCH_ERROR = 'ACCOUNT_MISMATCH_ERROR'
 
 const OUTLOOK_PATHS = [
   // Click-to-Run — 64-bit (Microsoft 365, Office 2021, Office 2024)
-  "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE",
+  'C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE',
 
   // Click-to-Run — 32-bit Office on Windows x64
-  "C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE",
+  'C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE',
 
   // Legacy MSI install
-  "C:\\Program Files\\Microsoft Office\\Office16\\OUTLOOK.EXE",
-  "C:\\Program Files (x86)\\Microsoft Office\\Office16\\OUTLOOK.EXE",
+  'C:\\Program Files\\Microsoft Office\\Office16\\OUTLOOK.EXE',
+  'C:\\Program Files (x86)\\Microsoft Office\\Office16\\OUTLOOK.EXE'
 ]
 
 interface ComOutlookAccount {
@@ -59,7 +59,10 @@ interface ComEventsPayload {
   Truncated: boolean
 }
 
-async function runPowerShell(script: string, env: NodeJS.ProcessEnv | undefined = undefined): Promise<string> {
+async function runPowerShell(
+  script: string,
+  env: NodeJS.ProcessEnv | undefined = undefined
+): Promise<string> {
   // -EncodedCommand takes base64 UTF-16LE: argv quoting can never mangle the script.
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   const result = await execFileAsync(
@@ -411,16 +414,13 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
 
     let payload: ComEventsPayload
     try {
-      const stdout = await runPowerShell(
-        COM_CALENDAR_EVENTS_SCRIPT,
-        { 
-          AUTODOC_OUTLOOK_EMAIL: email,
-          AUTODOC_START_ISO: padded.startIso,
-          AUTODOC_END_ISO: padded.endIso,
-          AUTODOC_MAX_EVENTS: MAX_EVENTS.toString(),
-          AUTODOC_ACCOUNT_MISMATCH_ERROR: ACCOUNT_MISMATCH_ERROR
-        }
-      )
+      const stdout = await runPowerShell(COM_CALENDAR_EVENTS_SCRIPT, {
+        AUTODOC_OUTLOOK_EMAIL: email,
+        AUTODOC_START_ISO: padded.startIso,
+        AUTODOC_END_ISO: padded.endIso,
+        AUTODOC_MAX_EVENTS: MAX_EVENTS.toString(),
+        AUTODOC_ACCOUNT_MISMATCH_ERROR: ACCOUNT_MISMATCH_ERROR
+      })
       payload = JSON.parse(stdout) as ComEventsPayload
     } catch (error) {
       const detail = getStdErrMessage(error)

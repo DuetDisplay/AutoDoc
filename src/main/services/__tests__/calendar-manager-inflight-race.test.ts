@@ -5,9 +5,15 @@ import type { CalendarAccount, CalendarEvent } from '../../../shared/types'
 vi.mock('electron-store', () => ({
   default: class {
     private data: Record<string, unknown> = {}
-    get(k: string, d?: unknown) { return (this.data[k] as never) ?? d }
-    set(k: string, v: unknown) { this.data[k] = v }
-    delete(k: string) { delete this.data[k] }
+    get(k: string, d?: unknown) {
+      return (this.data[k] as never) ?? d
+    }
+    set(k: string, v: unknown) {
+      this.data[k] = v
+    }
+    delete(k: string) {
+      delete this.data[k]
+    }
   }
 }))
 vi.mock('../../services/token-store', () => ({
@@ -19,7 +25,12 @@ vi.mock('../../services/sentry-reporter', () => ({ captureMessage: vi.fn() }))
 vi.mock('../../services/autodoc-log', () => ({ logAutodocFailure: vi.fn() }))
 
 function acct(id: string): CalendarAccount {
-  return { id, provider: 'google', email: `${id}@x.test`, connectedAt: Date.now() } as CalendarAccount
+  return {
+    id,
+    provider: 'google',
+    email: `${id}@x.test`,
+    connectedAt: Date.now()
+  } as CalendarAccount
 }
 
 interface Deferred {
@@ -72,23 +83,23 @@ describe('CalendarManager in-flight sharing keys by account revision + window', 
     internals(cm).accounts = [acct('a1')]
   })
 
-// Minimal event accepted by dedupeCalendarEvents (title/externalId non-empty).
-function makeEvent(id: string): CalendarEvent {
-  return {
-    id,
-    externalId: id,
-    accountId: 'a1',
-    provider: 'google',
-    recurringEventId: null,
-    title: 'Event',
-    startTime: Date.parse('2026-12-01T10:00:00Z'),
-    endTime: Date.parse('2026-12-01T11:00:00Z'),
-    attendees: [],
-    meetingUrl: null,
-    autoRecord: 'off',
-    syncedAt: Date.now()
+  // Minimal event accepted by dedupeCalendarEvents (title/externalId non-empty).
+  function makeEvent(id: string): CalendarEvent {
+    return {
+      id,
+      externalId: id,
+      accountId: 'a1',
+      provider: 'google',
+      recurringEventId: null,
+      title: 'Event',
+      startTime: Date.parse('2026-12-01T10:00:00Z'),
+      endTime: Date.parse('2026-12-01T11:00:00Z'),
+      attendees: [],
+      meetingUrl: null,
+      autoRecord: 'off',
+      syncedAt: Date.now()
+    }
   }
-}
   afterEach(() => {
     cm.stopSync()
     upcomingDeferreds.forEach((d) => d.resolve([]))

@@ -106,8 +106,7 @@ export class CalendarManager {
     // Local Outlook accounts have no OAuth tokens — their persisted record IS the
     // connection state, so requiring a token entry would drop them on every restart.
     const validAccounts = saved.filter(
-      (account) =>
-        account.provider === 'local-outlook' || hasTokensForAccount(account.id)
+      (account) => account.provider === 'local-outlook' || hasTokensForAccount(account.id)
     )
     const hydratedAccounts = await this.refreshUnknownAccountEmails(validAccounts)
     this.accounts = await this.removeDuplicateAccounts(hydratedAccounts)

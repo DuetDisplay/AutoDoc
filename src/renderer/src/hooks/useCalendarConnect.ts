@@ -66,8 +66,8 @@ export function useCalendarConnect(
     // token: if the awaited IPC is about to resolve (they returned a beat early), the
     // success still surfaces. A re-press supersedes any genuinely abandoned flow.
     const handleFocus = (): void => {
-      if (connectingProvider !== 'local-outlook') { 
-        setConnectingProvider(null);
+      if (connectingProvider !== 'local-outlook') {
+        setConnectingProvider(null)
       }
     }
     window.addEventListener('focus', handleFocus)
@@ -120,8 +120,7 @@ export function useCalendarConnect(
               : errorProvider === 'microsoft'
                 ? t('upcoming.microsoftOutlook')
                 : t('upcoming.localOutlook')
-        })
-      )
+        }))
       : null,
     connect,
     clearError

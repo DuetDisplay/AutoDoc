@@ -97,7 +97,9 @@ function installResponseQueue(): void {
           ? (optionsOrCallback as ExecFileCallback)
           : (maybeCallback as ExecFileCallback)
       const options =
-        typeof optionsOrCallback === 'function' ? undefined : (optionsOrCallback as Record<string, unknown>)
+        typeof optionsOrCallback === 'function'
+          ? undefined
+          : (optionsOrCallback as Record<string, unknown>)
 
       const index = responses.findIndex((response) => response.matches(file, args, options))
       if (index === -1) {
@@ -228,7 +230,7 @@ describe('LocalOutlookCalendarProvider', () => {
     })
     const account = await provider.connect()
     const events: CalendarEvent[] = await provider.fetchUpcomingEvents(account.id)
-    
+
     // Check script contract
     const { script, env } = lastSpawnedScript()
     // Verify that the script references all AUTODOC_ env variable
@@ -238,10 +240,13 @@ describe('LocalOutlookCalendarProvider', () => {
     }
     // Verify that every AUTODOC_ env variable referenced in the script is set
     const autodocEnvRefs = script.match(/\$env:(AUTODOC_[A-Z0-9_]+)/g) ?? []
-    const missingAutodocEnvs = [...new Set(
-      autodocEnvRefs.map((ref) => ref.slice('$env:'.length))
-    )].filter((name) => !(name in env))
-    expect(missingAutodocEnvs, `Missing AUTODOC_ env variables: ${missingAutodocEnvs.join(', ')}`).toEqual([])
+    const missingAutodocEnvs = [
+      ...new Set(autodocEnvRefs.map((ref) => ref.slice('$env:'.length)))
+    ].filter((name) => !(name in env))
+    expect(
+      missingAutodocEnvs,
+      `Missing AUTODOC_ env variables: ${missingAutodocEnvs.join(', ')}`
+    ).toEqual([])
     // Verify that the sorting order is ascending and that IncludeRecurrences is set after Sort
     const sortIdx = script.indexOf('Sort("[Start]", $false)')
     const recurrencesIdx = script.indexOf('IncludeRecurrences = $true')

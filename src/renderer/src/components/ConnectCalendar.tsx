@@ -51,7 +51,9 @@ export function ConnectCalendar({
                 fill="#EA4335"
               />
             </svg>
-            {connectingProvider === 'google' ? t('settings.connecting') : t('upcoming.connectGoogle')}
+            {connectingProvider === 'google'
+              ? t('settings.connecting')
+              : t('upcoming.connectGoogle')}
           </button>
           <button
             onClick={() => onConnect('microsoft')}

@@ -28,8 +28,16 @@ export function Upcoming({
   const [calendarChecked, setCalendarChecked] = useState(false)
   const [calendarEventsChecked, setCalendarEventsChecked] = useState(false)
   const [feedbackCalendarReady, setFeedbackCalendarReady] = useState(false)
-  const { events, isSyncing, setAccounts, addAccount, setConnecting, setEvents, beginSync, endSync } =
-    useCalendarStore()
+  const {
+    events,
+    isSyncing,
+    setAccounts,
+    addAccount,
+    setConnecting,
+    setEvents,
+    beginSync,
+    endSync
+  } = useCalendarStore()
   const isConnected = useCalendarStore(selectIsConnected)
 
   const {
