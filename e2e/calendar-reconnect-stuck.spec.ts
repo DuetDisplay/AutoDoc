@@ -77,12 +77,14 @@ const CONNECT_BUTTON = {
   microsoft: /connect microsoft outlook/i
 } as const
 
+// Only the clicked provider reads "Connecting"; the other providers keep their
+// labels but are disabled until the attempt settles.
 async function expectCalendarConnectPending(page: Page): Promise<void> {
-  const connectingButtons = page.getByRole('button', { name: /connecting/i })
-  await expect(connectingButtons).toHaveCount(2)
-  await expect(connectingButtons.first()).toBeVisible()
-  await expect(connectingButtons.first()).toBeDisabled()
-  await expect(connectingButtons.nth(1)).toBeDisabled()
+  const connectingButton = page.getByRole('button', { name: /connecting/i })
+  await expect(connectingButton).toHaveCount(1)
+  await expect(connectingButton).toBeVisible()
+  await expect(connectingButton).toBeDisabled()
+  await expect(page.getByRole('button', { name: CONNECT_BUTTON.microsoft })).toBeDisabled()
 }
 
 // Onboarding now opens on "Choose your language"; the AutoDoc welcome step follows it.
