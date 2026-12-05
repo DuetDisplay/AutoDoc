@@ -113,7 +113,9 @@ export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
           )}
         </div>
         <div className="text-[11.5px] text-ink-faint mt-0.5 text-pretty [overflow-wrap:anywhere]">
-          {formatTime(event.startTime, dateLocale)} - {formatTime(event.endTime, dateLocale)}
+          {event.isAllDay
+            ? t('upcoming.allDay')
+            : `${formatTime(event.startTime, dateLocale)} - ${formatTime(event.endTime, dateLocale)}`}
           {platform && <span> · {platform}</span>}
           {event.attendees.length > 0 && (
             <span> · {translatePlural(language, 'attendees', event.attendees.length)}</span>

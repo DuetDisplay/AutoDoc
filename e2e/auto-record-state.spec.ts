@@ -12,6 +12,7 @@ import {
 import os from 'node:os'
 import path from 'node:path'
 import {
+  bringMainWindowForward,
   completeOnboarding,
   installFakeCaptureDevices,
   launchIsolatedExternalE2EApp,
@@ -162,6 +163,7 @@ CalendarManager.prototype.startSync = function(callback) {
         visibleSeries: 3,
         capture: 'synthetic media devices'
       }
+      await bringMainWindowForward(session.electronApp, page)
       await page.screenshot({ path: path.join(output, '04-recording-with-correct-status.png') })
       writeFileSync(path.join(output, 'evidence.json'), JSON.stringify(evidence, null, 2))
       console.log(JSON.stringify(evidence))

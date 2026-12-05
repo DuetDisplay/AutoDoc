@@ -15,6 +15,13 @@ export class CalendarTransientError extends Error {
   }
 }
 
+export class OutlookNotRunningError extends CalendarTransientError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'OutlookNotRunningError'
+  }
+}
+
 export class UnsupportedCalendarAccountError extends Error {
   readonly reason: 'unsupported-mailbox'
 

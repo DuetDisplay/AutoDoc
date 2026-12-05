@@ -1,22 +1,20 @@
 import { useState, useEffect } from 'react'
+import { useLocalOutlookAvailability } from '../../hooks/useLocalOutlookAvailability'
 import { useCalendarConnect } from '../../hooks/useCalendarConnect'
 import { useT } from '../../services/i18n'
+import { OutlookClassicIcon } from '../OutlookClassicIcon'
 
 export function CalendarStep({ onNext }: { onNext: () => void }) {
   const t = useT()
   const [connected, setConnected] = useState(false)
+  const localOutlookAvailable = useLocalOutlookAvailability()
 
   const {
     connectingProvider,
     error: connectError,
     connect: handleConnect
   } = useCalendarConnect({
-    onConnected: () => setConnected(true),
-    formatError: (provider) =>
-      t('upcoming.connectFailed', {
-        provider:
-          provider === 'google' ? t('upcoming.googleCalendar') : t('upcoming.microsoftOutlook')
-      })
+    onConnected: () => setConnected(true)
   })
   const connecting = connectingProvider !== null
 
@@ -89,6 +87,16 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
               </svg>
               {connecting ? t('settings.connecting') : t('upcoming.connectMicrosoft')}
             </button>
+            {localOutlookAvailable && (
+              <button
+                onClick={() => handleConnect('local-outlook')}
+                disabled={connecting}
+                className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
+              >
+                <OutlookClassicIcon size={18} />
+                {connecting ? t('settings.connecting') : t('upcoming.connectLocalOutlook')}
+              </button>
+            )}
           </div>
           {connectError && (
             <div

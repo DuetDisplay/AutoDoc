@@ -2,6 +2,7 @@ import Store from 'electron-store'
 import { migrateLegacyTokens, hasTokensForAccount, loadTokensForAccount } from './token-store'
 import { GoogleCalendarProvider } from './calendar'
 import { MicrosoftCalendarProvider } from './microsoft-calendar'
+import { LocalOutlookCalendarProvider } from './local-outlook-calendar'
 import type { CalendarProvider } from './calendar-types'
 import {
   dedupeCalendarEvents,
@@ -38,11 +39,22 @@ export class CalendarManager {
   private connecting = false
   private connectAttemptId = 0
   private syncing = false
+  // Bumped whenever the set of connected accounts changes (initialize, connect,
+  // disconnect) so in-flight fetches are shared only between callers observing
+  // the same account set.
+  private accountRevision = 0
+  private upcomingInFlight: { revision: number; promise: Promise<CalendarEvent[]> } | null = null
+  private recentInFlight: {
+    revision: number
+    daysBack: number
+    promise: Promise<CalendarEvent[]>
+  } | null = null
 
   constructor() {
     this.providers = new Map<string, CalendarProvider>([
       ['google', new GoogleCalendarProvider()],
-      ['microsoft', new MicrosoftCalendarProvider()]
+      ['microsoft', new MicrosoftCalendarProvider()],
+      ['local-outlook', new LocalOutlookCalendarProvider()]
     ])
   }
 
@@ -57,6 +69,14 @@ export class CalendarManager {
   async initialize(): Promise<CalendarAccount[]> {
     // Step 1: Load saved accounts
     const saved = getAccountStore().get('accounts', []) as CalendarAccount[]
+    for (const account of saved) {
+      if (account.provider === 'local-outlook') {
+        ;(this.providers.get('local-outlook') as LocalOutlookCalendarProvider).restoreAccount(
+          account.id,
+          account.email
+        )
+      }
+    }
 
     // Step 2: Migrate legacy gcal_tokens if present (and no saved accounts yet)
     const migratedAccountId = migrateLegacyTokens()
@@ -83,9 +103,14 @@ export class CalendarManager {
     }
 
     // Step 3: Validate each has tokens, remove orphans, and collapse duplicate accounts.
-    const validAccounts = saved.filter((account) => hasTokensForAccount(account.id))
+    // Local Outlook accounts have no OAuth tokens — their persisted record IS the
+    // connection state, so requiring a token entry would drop them on every restart.
+    const validAccounts = saved.filter(
+      (account) => account.provider === 'local-outlook' || hasTokensForAccount(account.id)
+    )
     const hydratedAccounts = await this.refreshUnknownAccountEmails(validAccounts)
     this.accounts = await this.removeDuplicateAccounts(hydratedAccounts)
+    this.accountRevision++
 
     if (migratedAccountId || JSON.stringify(saved) !== JSON.stringify(this.accounts)) {
       this.saveAccounts()
@@ -94,7 +119,10 @@ export class CalendarManager {
     return this.getAccounts()
   }
 
-  async connect(providerType: 'google' | 'microsoft'): Promise<CalendarAccount> {
+  async connect(providerType: 'google' | 'microsoft' | 'local-outlook'): Promise<CalendarAccount> {
+    if (providerType === 'local-outlook' && process.platform !== 'win32') {
+      throw new Error('The local Outlook calendar is only available on Windows.')
+    }
     // Supersede any in-flight attempt instead of rejecting. A previous attempt can
     // be left dangling when the user abandons the OAuth tab, and rejecting here
     // would wedge every later connection until it times out or the app restarts.
@@ -129,6 +157,8 @@ export class CalendarManager {
       )
       this.accounts.push(account)
       this.saveAccounts()
+      // New account set: post-connect callers must not share the pre-connect fetch.
+      this.accountRevision++
       return account
     } finally {
       if (this.connectAttemptId === attemptId) {
@@ -152,9 +182,29 @@ export class CalendarManager {
 
     this.accounts = this.accounts.filter((a) => a.id !== accountId)
     this.saveAccounts()
+    this.accountRevision++
   }
 
   async fetchAllUpcomingEvents(): Promise<CalendarEvent[]> {
+    // Coalesce concurrent callers onto the in-flight fetch. Every navigation to
+    // Upcoming fires calendar:get-events (twice under StrictMode), while manual
+    // syncs, post-connect fetches, and the scheduled sync all add more calls.
+    // Without sharing, each spawns its own provider fetch — a fresh PowerShell
+    // COM read for local Outlook. Sharing is keyed by the account revision so a
+    // connect/disconnect mid-flight never serves a caller the old account set's
+    // result, and the finally check is by promise identity so a stale fetch can
+    // never clear a replacement's slot. A caller arriving after a fetch
+    // completed still triggers a fresh fetch, so manual syncs stay up to date.
+    const revision = this.accountRevision
+    if (this.upcomingInFlight?.revision === revision) return this.upcomingInFlight.promise
+    const promise = this.fetchAllUpcomingEventsUncached().finally(() => {
+      if (this.upcomingInFlight?.promise === promise) this.upcomingInFlight = null
+    })
+    this.upcomingInFlight = { revision, promise }
+    return promise
+  }
+
+  private async fetchAllUpcomingEventsUncached(): Promise<CalendarEvent[]> {
     const syncableAccounts = this.accounts.filter((account) => account.syncIssue == null)
     if (syncableAccounts.length === 0) return []
 
@@ -217,6 +267,21 @@ export class CalendarManager {
   }
 
   async fetchAllRecentEvents(daysBack = 7): Promise<CalendarEvent[]> {
+    // Same coalescing rationale as fetchAllUpcomingEvents: callers overlap in
+    // practice (Ask AI context loading alongside an Upcoming refresh). Shared
+    // only when both the account revision and the window (daysBack) match.
+    const revision = this.accountRevision
+    if (this.recentInFlight?.revision === revision && this.recentInFlight.daysBack === daysBack) {
+      return this.recentInFlight.promise
+    }
+    const promise = this.fetchAllRecentEventsUncached(daysBack).finally(() => {
+      if (this.recentInFlight?.promise === promise) this.recentInFlight = null
+    })
+    this.recentInFlight = { revision, daysBack, promise }
+    return promise
+  }
+
+  private async fetchAllRecentEventsUncached(daysBack: number): Promise<CalendarEvent[]> {
     const syncableAccounts = this.accounts.filter((account) => account.syncIssue == null)
     if (syncableAccounts.length === 0) return []
 

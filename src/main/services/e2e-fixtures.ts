@@ -136,7 +136,9 @@ export function getE2ECalendarAccounts(): CalendarAccount[] {
   return clone(calendarAccounts)
 }
 
-export function connectE2ECalendar(provider: 'google' | 'microsoft'): CalendarAccount {
+export function connectE2ECalendar(
+  provider: 'google' | 'microsoft' | 'local-outlook'
+): CalendarAccount {
   if (scenario.calendar?.connectSucceeds === false) {
     throw new Error(`E2E calendar connect failed for ${provider}`)
   }

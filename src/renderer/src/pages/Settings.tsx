@@ -11,6 +11,7 @@ import { UiLanguagePicker } from '../components/UiLanguagePicker'
 import { useCalendarStore } from '../stores/calendar'
 import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
+import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
 import type { UpdateStatus } from '../../../preload/ipc.d'
 import type { AppRuntimeInfo, AppStorageInfo, CalendarAccount } from '../../../shared/types'
 import {
@@ -46,6 +47,7 @@ import { APPEARANCE_MODES } from '../../../shared/appearance'
 import { UI_LANGUAGE_NATIVE_LABELS } from '../../../shared/ui-language'
 import { useI18n } from '../services/i18n'
 import { useAppearance } from '../services/theme'
+import { OutlookClassicIcon } from '../components/OutlookClassicIcon'
 
 const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
   ? lazy(() =>
@@ -57,16 +59,22 @@ const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
 
 function getCalendarAccountLabel(
   account: CalendarAccount,
-  t: (key: 'settings.googleAccount' | 'settings.microsoftAccount') => string
+  t: (
+    key: 'settings.googleAccount' | 'settings.microsoftAccount' | 'settings.localOutlookAccount'
+  ) => string
 ): string {
   const email = account.email.trim()
   if (email) {
     return email
   }
 
-  return account.provider === 'google'
-    ? t('settings.googleAccount')
-    : t('settings.microsoftAccount')
+  if (account.provider === 'google') {
+    return t('settings.googleAccount')
+  }
+  if (account.provider === 'local-outlook') {
+    return t('settings.localOutlookAccount')
+  }
+  return t('settings.microsoftAccount')
 }
 
 function getCalendarSyncIssueMessage(
@@ -116,8 +124,16 @@ export function Settings() {
     return () => window.removeEventListener('hashchange', focusLanguage)
   }, [])
   const online = useOnlineStatus()
-  const { accounts, setAccounts, addAccount, removeAccount, setConnecting, setEvents } =
-    useCalendarStore()
+  const {
+    accounts,
+    setAccounts,
+    addAccount,
+    removeAccount,
+    setConnecting,
+    setEvents,
+    beginSync,
+    endSync
+  } = useCalendarStore()
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -249,12 +265,24 @@ export function Settings() {
     window.electronAPI.invoke('calendar:get-accounts').then(setAccounts)
   }, [setAccounts])
 
+  const localOutlookAvailable = useLocalOutlookAvailability()
+
   const { connectingProvider, connect } = useCalendarConnect({
     onConnected: async (account) => {
       addAccount(account)
       trackEvent('calendar_connected', { provider: account.provider })
-      const events = await window.electronAPI.invoke('calendar:get-events')
-      setEvents(events)
+      // Mirror Upcoming: the first fetch (local Outlook over COM) can take
+      // seconds; keep the calendar surfaced as syncing, not as "no events".
+      // The fetch owns one sync token; the shared flag only clears when the
+      // last in-flight fetch releases.
+      const syncToken = {}
+      beginSync(syncToken)
+      try {
+        const events = await window.electronAPI.invoke('calendar:get-events')
+        setEvents(events)
+      } finally {
+        endSync(syncToken)
+      }
     }
   })
 
@@ -262,7 +290,7 @@ export function Settings() {
     setConnecting(connectingProvider !== null)
   }, [connectingProvider, setConnecting])
 
-  const handleConnect = (provider: 'google' | 'microsoft') => {
+  const handleConnect = (provider: 'google' | 'microsoft' | 'local-outlook') => {
     recordDiagnosticAction({
       category: 'settings',
       action: 'calendar_connect_requested',
@@ -500,13 +528,17 @@ export function Settings() {
                             fill="#EA4335"
                           />
                         </svg>
-                      ) : (
+                      ) : account.provider === 'microsoft' ? (
                         <svg width="14" height="14" viewBox="0 0 23 23" fill="none">
                           <rect x="1" y="1" width="10" height="10" fill="#F25022" />
                           <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
                           <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
                           <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
                         </svg>
+                      ) : account.provider === 'local-outlook' ? (
+                        <OutlookClassicIcon />
+                      ) : (
+                        <></>
                       )}
                       <span className="min-w-0 flex-1 text-[12px] text-ink-muted [overflow-wrap:anywhere]">
                         {getCalendarAccountLabel(account, t)}
@@ -571,6 +603,18 @@ export function Settings() {
                   ? t('settings.connecting')
                   : t('settings.addMicrosoft')}
               </button>
+              {localOutlookAvailable && (
+                <button
+                  onClick={() => handleConnect('local-outlook')}
+                  disabled={connectingProvider !== null}
+                  className={CALENDAR_CONNECT_BUTTON_CLASS}
+                >
+                  <OutlookClassicIcon />
+                  {connectingProvider === 'local-outlook'
+                    ? t('settings.connecting')
+                    : t('settings.addLocalOutlook')}
+                </button>
+              )}
             </div>
           </div>
           <div

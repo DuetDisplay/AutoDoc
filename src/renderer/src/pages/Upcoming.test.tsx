@@ -102,6 +102,59 @@ describe('Upcoming', () => {
     expect(screen.getByRole('button', { name: /connect microsoft outlook/i })).toBeEnabled()
   })
 
+  it('shows an open-Outlook message when local Outlook fails to connect', async () => {
+    installMockElectronApi({
+      'calendar:get-accounts': () => [],
+      'calendar:get-events': () => [],
+      'calendar:get-local-outlook-availability': () => ({
+        platform: 'win32',
+        outlookInstalled: true
+      }),
+      'calendar:connect': () => {
+        throw new Error('Outlook (classic) is not running')
+      }
+    })
+
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/open classic outlook, then try again/i)
+    expect(alert).not.toHaveTextContent(/permission/i)
+  })
+
+  it('renders "All day" instead of a midnight time range for all-day events', async () => {
+    const day = new Date()
+    day.setHours(0, 0, 0, 0)
+    installMockElectronApi({
+      'calendar:get-accounts': () => [createCalendarAccount()],
+      'calendar:get-events': () => [
+        createCalendarEvent({
+          title: 'Company Holiday',
+          startTime: day.getTime(),
+          endTime: day.getTime() + 24 * 60 * 60_000,
+          isAllDay: true
+        })
+      ]
+    })
+
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('Company Holiday')).toBeInTheDocument()
+    expect(screen.getByText(/^All day/)).toBeInTheDocument()
+    expect(screen.queryByText(/12:00/)).not.toBeInTheDocument()
+  })
+
   it('refreshes the visible meetings when the user syncs again', async () => {
     const account = createCalendarAccount()
     const state = {

@@ -335,6 +335,41 @@ describe('Calendar sync hardening', () => {
       expect(logAutodocFailure).toHaveBeenCalledTimes(2)
     }
   )
+
+  it.each(fetchScenarios)(
+    'shares one in-flight fetch between concurrent callers while fetching $label',
+    async ({ invoke }) => {
+      const manager = new CalendarManager()
+      const deferred = createDeferred<never[]>()
+      const fetchSpy = vi.fn(() => deferred.promise)
+      const provider = createProvider({
+        fetchUpcomingEvents: fetchSpy,
+        fetchRecentEvents: fetchSpy
+      })
+      ;(manager as any).accounts = [
+        {
+          id: 'google-account-1',
+          provider: 'google',
+          email: 'user@gmail.com',
+          connectedAt: Date.now()
+        }
+      ]
+      ;(manager as any).providers = new Map([['google', provider]])
+
+      const first = invoke(manager)
+      const second = invoke(manager)
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+      deferred.resolve([])
+      await expect(first).resolves.toEqual([])
+      await expect(second).resolves.toEqual([])
+
+      // A caller arriving after the fetch settled starts a fresh fetch.
+      deferred.promise.catch(() => {}) // avoid unhandled rejection from the old deferred
+      await expect(invoke(manager)).resolves.toEqual([])
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+    }
+  )
 })
 
 function gaxiosLikeError(

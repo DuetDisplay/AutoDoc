@@ -1,7 +1,7 @@
 import type { CalendarAccount, CalendarEvent } from '../../shared/types'
 
 export interface CalendarProvider {
-  readonly providerType: 'google' | 'microsoft'
+  readonly providerType: 'google' | 'microsoft' | 'local-outlook'
 
   connect(): Promise<CalendarAccount>
   cancelConnect?(): void | Promise<void>
