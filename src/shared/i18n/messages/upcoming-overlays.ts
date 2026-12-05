@@ -19,6 +19,8 @@ const upcomingKeys = [
   'upcoming.connectMicrosoft',
   'upcoming.connectLocalOutlook',
   'upcoming.connectFailed',
+  'upcoming.connectLocalOutlookFailed',
+  'upcoming.allDay',
   'upcoming.googleCalendar',
   'upcoming.microsoftOutlook',
   'upcoming.localOutlook',
@@ -54,14 +56,19 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.tomorrow': '내일',
     'upcoming.meetingCountOne': '회의 1개',
     'upcoming.meetingCountOther': '회의 {count}개',
-    'upcoming.connectToast': '캘린더를 연결하면 예정된 회의를 보고 녹음 이름을 자동으로 지정할 수 있습니다.',
+    'upcoming.connectToast':
+      '캘린더를 연결하면 예정된 회의를 보고 녹음 이름을 자동으로 지정할 수 있습니다.',
     'upcoming.openSettings': '설정 열기',
     'upcoming.autoRecordSaveFailed': '자동 녹음 설정을 저장하지 못했습니다. 다시 시도하세요.',
     'upcoming.connectPrompt': '캘린더를 연결하여 예정된 회의를 보세요',
     'upcoming.connectGoogle': 'Google 캘린더 연결',
     'upcoming.connectMicrosoft': 'Microsoft Outlook 연결',
     'upcoming.connectLocalOutlook': '로컬 Outlook 연결',
-    'upcoming.connectFailed': '{provider}에 연결하지 못했습니다. 권한 메시지를 확인한 뒤 다시 시도하세요.',
+    'upcoming.connectFailed':
+      '{provider}에 연결하지 못했습니다. 권한 메시지를 확인한 뒤 다시 시도하세요.',
+    'upcoming.connectLocalOutlookFailed':
+      '로컬 Outlook(클래식)에 연결하지 못했습니다. 클래식 Outlook을 연 다음 다시 시도하세요.',
+    'upcoming.allDay': '종일',
     'upcoming.googleCalendar': 'Google 캘린더',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': '로컬 Outlook',
@@ -93,14 +100,20 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.tomorrow': '明日',
     'upcoming.meetingCountOne': '会議 1 件',
     'upcoming.meetingCountOther': '会議 {count} 件',
-    'upcoming.connectToast': 'カレンダーを接続すると、今後の会議を表示し、録音名を自動で付けられます。',
+    'upcoming.connectToast':
+      'カレンダーを接続すると、今後の会議を表示し、録音名を自動で付けられます。',
     'upcoming.openSettings': '設定を開く',
-    'upcoming.autoRecordSaveFailed': '自動録音の設定を保存できませんでした。もう一度お試しください。',
+    'upcoming.autoRecordSaveFailed':
+      '自動録音の設定を保存できませんでした。もう一度お試しください。',
     'upcoming.connectPrompt': 'カレンダーを接続して今後の会議を表示',
     'upcoming.connectGoogle': 'Google カレンダーを接続',
     'upcoming.connectMicrosoft': 'Microsoft Outlook を接続',
     'upcoming.connectLocalOutlook': 'ローカル Outlook を接続',
-    'upcoming.connectFailed': '{provider} に接続できませんでした。許可の案内を確認してもう一度お試しください。',
+    'upcoming.connectFailed':
+      '{provider} に接続できませんでした。許可の案内を確認してもう一度お試しください。',
+    'upcoming.connectLocalOutlookFailed':
+      'ローカル Outlook (classic) に接続できませんでした。classic Outlook を開いてから、もう一度お試しください。',
+    'upcoming.allDay': '終日',
     'upcoming.googleCalendar': 'Google カレンダー',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'ローカル Outlook',
@@ -140,6 +153,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectMicrosoft': '连接 Microsoft Outlook',
     'upcoming.connectLocalOutlook': '连接本地 Outlook',
     'upcoming.connectFailed': '无法连接 {provider}。请检查权限提示后重试。',
+    'upcoming.connectLocalOutlookFailed':
+      '无法连接本地 Outlook（经典版）。请先打开经典版 Outlook，然后重试。',
+    'upcoming.allDay': '全天',
     'upcoming.googleCalendar': 'Google 日历',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': '本地 Outlook',
@@ -182,6 +198,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Lokales Outlook verbinden',
     'upcoming.connectFailed':
       '{provider} konnte nicht verbunden werden. Prüfen Sie die Berechtigung und versuchen Sie es erneut.',
+    'upcoming.connectLocalOutlookFailed':
+      'Lokales Outlook (Classic) konnte nicht verbunden werden. Öffnen Sie Classic Outlook und versuchen Sie es erneut.',
+    'upcoming.allDay': 'Ganztägig',
     'upcoming.googleCalendar': 'Google Kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokales Outlook',
@@ -201,7 +220,8 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.attendeeOther': '{count} Teilnehmer',
     'recording.stopRecording': 'Aufnahme beenden',
     'recording.selectWindowToRecord': 'Fenster zum Aufnehmen wählen',
-    'recording.highlightedWindow': 'AutoDoc hat das wahrscheinlichste Besprechungsfenster markiert.',
+    'recording.highlightedWindow':
+      'AutoDoc hat das wahrscheinlichste Besprechungsfenster markiert.',
     'recording.detectedMeeting': 'Erkannte Besprechung',
     'recording.suggestedWindow': 'Vorgeschlagenes Fenster'
   },
@@ -224,6 +244,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Connecter Outlook (classic) local',
     'upcoming.connectFailed':
       'Impossible de connecter {provider}. Vérifiez l’autorisation, puis réessayez.',
+    'upcoming.connectLocalOutlookFailed':
+      'Impossible de connecter Outlook local (classique). Ouvrez Outlook classique, puis réessayez.',
+    'upcoming.allDay': 'Toute la journée',
     'upcoming.googleCalendar': 'Google Agenda',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook (classic) local',
@@ -266,6 +289,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Conectar Outlook local',
     'upcoming.connectFailed':
       'No pudimos conectar {provider}. Revisa el permiso e inténtalo de nuevo.',
+    'upcoming.connectLocalOutlookFailed':
+      'No pudimos conectar Outlook local (clásico). Abre Outlook clásico y vuelve a intentarlo.',
+    'upcoming.allDay': 'Todo el día',
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook local',
@@ -308,6 +334,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Collega Outlook locale',
     'upcoming.connectFailed':
       'Impossibile collegare {provider}. Controlla l’autorizzazione e riprova.',
+    'upcoming.connectLocalOutlookFailed':
+      'Impossibile connettere Outlook locale (classico). Apri Outlook classico, quindi riprova.',
+    'upcoming.allDay': 'Tutto il giorno',
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook locale',
@@ -350,6 +379,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Ligar Outlook local',
     'upcoming.connectFailed':
       'Não foi possível ligar {provider}. Verifique a permissão e tente novamente.',
+    'upcoming.connectLocalOutlookFailed':
+      'Não foi possível ligar o Outlook local (clássico). Abra o Outlook clássico e tente novamente.',
+    'upcoming.allDay': 'Dia inteiro',
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook local',
@@ -392,6 +424,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Lokaal Outlook verbinden',
     'upcoming.connectFailed':
       'We konden {provider} niet verbinden. Controleer de toestemming en probeer het opnieuw.',
+    'upcoming.connectLocalOutlookFailed':
+      'Lokale Outlook (klassiek) kon niet worden verbonden. Open klassieke Outlook en probeer het opnieuw.',
+    'upcoming.allDay': 'Hele dag',
     'upcoming.googleCalendar': 'Google Agenda',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokaal Outlook',
@@ -411,7 +446,8 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.attendeeOther': '{count} deelnemers',
     'recording.stopRecording': 'Opname stoppen',
     'recording.selectWindowToRecord': 'Kies een venster om op te nemen',
-    'recording.highlightedWindow': 'AutoDoc heeft het meest waarschijnlijke vergadervenster gemarkeerd.',
+    'recording.highlightedWindow':
+      'AutoDoc heeft het meest waarschijnlijke vergadervenster gemarkeerd.',
     'recording.detectedMeeting': 'Gedetecteerde vergadering',
     'recording.suggestedWindow': 'Voorgesteld venster'
   },
@@ -434,6 +470,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Anslut lokalt Outlook',
     'upcoming.connectFailed':
       'Det gick inte att ansluta {provider}. Kontrollera behörigheten och försök igen.',
+    'upcoming.connectLocalOutlookFailed':
+      'Det gick inte att ansluta lokala Outlook (klassisk). Öppna klassiska Outlook och försök igen.',
+    'upcoming.allDay': 'Heldag',
     'upcoming.googleCalendar': 'Google Kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalt Outlook',
@@ -474,8 +513,10 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectGoogle': 'Tilslut Google Kalender',
     'upcoming.connectMicrosoft': 'Tilslut Microsoft Outlook',
     'upcoming.connectLocalOutlook': 'Tilslut lokal Outlook',
-    'upcoming.connectFailed':
-      'Vi kunne ikke tilslutte {provider}. Tjek tilladelsen, og prøv igen.',
+    'upcoming.connectFailed': 'Vi kunne ikke tilslutte {provider}. Tjek tilladelsen, og prøv igen.',
+    'upcoming.connectLocalOutlookFailed':
+      'Lokal Outlook (klassisk) kunne ikke forbindes. Åbn klassisk Outlook, og prøv igen.',
+    'upcoming.allDay': 'Hele dagen',
     'upcoming.googleCalendar': 'Google Kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokal Outlook',
@@ -518,6 +559,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Yhdistä paikallinen Outlook',
     'upcoming.connectFailed':
       '{provider}-yhteyttä ei voitu muodostaa. Tarkista käyttöoikeus ja yritä uudelleen.',
+    'upcoming.connectLocalOutlookFailed':
+      'Paikallista Outlookia (perinteinen) ei voitu yhdistää. Avaa perinteinen Outlook ja yritä uudelleen.',
+    'upcoming.allDay': 'Koko päivä',
     'upcoming.googleCalendar': 'Google-kalenteri',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Paikallinen Outlook',
@@ -560,6 +604,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Połącz lokalny Outlook',
     'upcoming.connectFailed':
       'Nie udało się połączyć {provider}. Sprawdź uprawnienie i spróbuj ponownie.',
+    'upcoming.connectLocalOutlookFailed':
+      'Nie udało się połączyć z lokalnym programem Outlook (klasycznym). Otwórz klasyczny program Outlook i spróbuj ponownie.',
+    'upcoming.allDay': 'Cały dzień',
     'upcoming.googleCalendar': 'Kalendarz Google',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalny Outlook',
@@ -602,6 +649,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Подключить локальный Outlook',
     'upcoming.connectFailed':
       'Не удалось подключить {provider}. Проверьте разрешение и попробуйте снова.',
+    'upcoming.connectLocalOutlookFailed':
+      'Не удалось подключить локальный Outlook (классический). Откройте классический Outlook и повторите попытку.',
+    'upcoming.allDay': 'Весь день',
     'upcoming.googleCalendar': 'Google Календарь',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Локальный Outlook',
@@ -644,6 +694,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Підключити локальний Outlook',
     'upcoming.connectFailed':
       'Не вдалося підключити {provider}. Перевірте дозвіл і спробуйте знову.',
+    'upcoming.connectLocalOutlookFailed':
+      'Не вдалося підключити локальний Outlook (класичний). Відкрийте класичний Outlook і повторіть спробу.',
+    'upcoming.allDay': 'Весь день',
     'upcoming.googleCalendar': 'Google Календар',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Локальний Outlook',
@@ -686,6 +739,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Připojit místní Outlook',
     'upcoming.connectFailed':
       '{provider} se nepodařilo připojit. Zkontrolujte oprávnění a zkuste to znovu.',
+    'upcoming.connectLocalOutlookFailed':
+      'Nepodařilo se připojit místní Outlook (klasický). Otevřete klasický Outlook a zkuste to znovu.',
+    'upcoming.allDay': 'Celý den',
     'upcoming.googleCalendar': 'Kalendář Google',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Místní Outlook',
@@ -728,6 +784,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Pripojiť miestny Outlook',
     'upcoming.connectFailed':
       '{provider} sa nepodarilo pripojiť. Skontrolujte povolenie a skúste to znova.',
+    'upcoming.connectLocalOutlookFailed':
+      'Nepodarilo sa pripojiť miestny Outlook (klasický). Otvorte klasický Outlook a skúste to znova.',
+    'upcoming.allDay': 'Celý deň',
     'upcoming.googleCalendar': 'Kalendár Google',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Miestny Outlook',
@@ -770,6 +829,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Poveži lokalni Outlook',
     'upcoming.connectFailed':
       '{provider} ni bilo mogoče povezati. Preverite dovoljenje in poskusite znova.',
+    'upcoming.connectLocalOutlookFailed':
+      'Povezava z lokalnim Outlookom (klasičnim) ni uspela. Odprite klasični Outlook in poskusite znova.',
+    'upcoming.allDay': 'Ves dan',
     'upcoming.googleCalendar': 'Google Koledar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalni Outlook',
@@ -812,6 +874,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Poveži lokalni Outlook',
     'upcoming.connectFailed':
       'Nismo mogli povezati {provider}. Provjerite dopuštenje i pokušajte ponovno.',
+    'upcoming.connectLocalOutlookFailed':
+      'Povezivanje s lokalnim Outlookom (klasičnim) nije uspjelo. Otvorite klasični Outlook i pokušajte ponovno.',
+    'upcoming.allDay': 'Cijeli dan',
     'upcoming.googleCalendar': 'Google Kalendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokalni Outlook',
@@ -854,6 +919,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Свържи локалния Outlook',
     'upcoming.connectFailed':
       'Не успяхме да свържем {provider}. Проверете разрешението и опитайте отново.',
+    'upcoming.connectLocalOutlookFailed':
+      'Не успяхме да свържем локалния Outlook (класически). Отворете класическия Outlook и опитайте отново.',
+    'upcoming.allDay': 'Цял ден',
     'upcoming.googleCalendar': 'Google Календар',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Локален Outlook',
@@ -896,6 +964,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Conectează Outlook local',
     'upcoming.connectFailed':
       'Nu am putut conecta {provider}. Verifică permisiunea și încearcă din nou.',
+    'upcoming.connectLocalOutlookFailed':
+      'Nu am putut conecta Outlook local (clasic). Deschide Outlook clasic, apoi încearcă din nou.',
+    'upcoming.allDay': 'Toată ziua',
     'upcoming.googleCalendar': 'Google Calendar',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Outlook local',
@@ -938,6 +1009,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Helyi Outlook csatlakoztatása',
     'upcoming.connectFailed':
       'Nem sikerült csatlakoztatni: {provider}. Ellenőrizze az engedélyt, majd próbálja újra.',
+    'upcoming.connectLocalOutlookFailed':
+      'Nem sikerült csatlakozni a helyi Outlookhoz (klasszikus). Nyissa meg a klasszikus Outlookot, majd próbálja újra.',
+    'upcoming.allDay': 'Egész nap',
     'upcoming.googleCalendar': 'Google Naptár',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Helyi Outlook',
@@ -980,6 +1054,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Σύνδεση τοπικού Outlook',
     'upcoming.connectFailed':
       'Δεν μπορέσαμε να συνδέσουμε το {provider}. Ελέγξτε το δικαίωμα και δοκιμάστε ξανά.',
+    'upcoming.connectLocalOutlookFailed':
+      'Δεν ήταν δυνατή η σύνδεση του τοπικού Outlook (κλασικού). Ανοίξτε το κλασικό Outlook και δοκιμάστε ξανά.',
+    'upcoming.allDay': 'Ολοήμερο',
     'upcoming.googleCalendar': 'Google Ημερολόγιο',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Τοπικό Outlook',
@@ -1020,8 +1097,10 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectGoogle': 'Ühenda Google’i kalender',
     'upcoming.connectMicrosoft': 'Ühenda Microsoft Outlook',
     'upcoming.connectLocalOutlook': 'Ühenda kohalik Outlook',
-    'upcoming.connectFailed':
-      '{provider} ühendamine ebaõnnestus. Kontrolli luba ja proovi uuesti.',
+    'upcoming.connectFailed': '{provider} ühendamine ebaõnnestus. Kontrolli luba ja proovi uuesti.',
+    'upcoming.connectLocalOutlookFailed':
+      'Kohalikku Outlooki (klassikaline) ei õnnestunud ühendada. Avage klassikaline Outlook ja proovige uuesti.',
+    'upcoming.allDay': 'Terve päev',
     'upcoming.googleCalendar': 'Google’i kalender',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Kohalik Outlook',
@@ -1064,6 +1143,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Pievienot lokālo Outlook',
     'upcoming.connectFailed':
       'Neizdevās pievienot {provider}. Pārbaudiet atļauju un mēģiniet vēlreiz.',
+    'upcoming.connectLocalOutlookFailed':
+      'Neizdevās savienot vietējo Outlook (klasisko). Atveriet klasisko Outlook un mēģiniet vēlreiz.',
+    'upcoming.allDay': 'Visu dienu',
     'upcoming.googleCalendar': 'Google kalendārs',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Lokālais Outlook',
@@ -1106,6 +1188,9 @@ export const upcomingOverlays: Partial<Record<UiLanguageCode, UpcomingOverlay>> 
     'upcoming.connectLocalOutlook': 'Prijungti vietinį „Outlook“',
     'upcoming.connectFailed':
       'Nepavyko prijungti {provider}. Patikrinkite leidimą ir bandykite dar kartą.',
+    'upcoming.connectLocalOutlookFailed':
+      'Nepavyko prijungti vietinio Outlook (klasikinio). Atidarykite klasikinį Outlook ir bandykite dar kartą.',
+    'upcoming.allDay': 'Visą dieną',
     'upcoming.googleCalendar': '„Google“ kalendorius',
     'upcoming.microsoftOutlook': 'Microsoft Outlook',
     'upcoming.localOutlook': 'Vietinis „Outlook“',

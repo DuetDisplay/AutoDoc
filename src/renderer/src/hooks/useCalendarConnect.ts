@@ -112,15 +112,17 @@ export function useCalendarConnect(
     connectingProvider,
     isConnecting: connectingProvider !== null,
     error: errorProvider
-      ? (options.formatError?.(errorProvider) ??
-        t('upcoming.connectFailed', {
-          provider:
-            errorProvider === 'google'
-              ? t('upcoming.googleCalendar')
-              : errorProvider === 'microsoft'
-                ? t('upcoming.microsoftOutlook')
-                : t('upcoming.localOutlook')
-        }))
+      ? errorProvider === 'local-outlook'
+        ? // Local Outlook has no permission prompt; its usual failure is classic Outlook not
+          // running, so it always gets its own message (even over a custom formatError).
+          t('upcoming.connectLocalOutlookFailed')
+        : (options.formatError?.(errorProvider) ??
+          t('upcoming.connectFailed', {
+            provider:
+              errorProvider === 'google'
+                ? t('upcoming.googleCalendar')
+                : t('upcoming.microsoftOutlook')
+          }))
       : null,
     connect,
     clearError

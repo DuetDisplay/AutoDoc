@@ -45,15 +45,6 @@ export function Upcoming({
     error: calendarConnectError,
     connect
   } = useCalendarConnect({
-    formatError: (provider) =>
-      t('upcoming.connectFailed', {
-        provider:
-          provider === 'google'
-            ? t('upcoming.googleCalendar')
-            : provider === 'microsoft'
-              ? t('upcoming.microsoftOutlook')
-              : t('upcoming.localOutlook')
-      }),
     onConnected: async (account, provider) => {
       addAccount(account)
       trackEvent('calendar_connected', { provider })

@@ -14,16 +14,7 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     error: connectError,
     connect: handleConnect
   } = useCalendarConnect({
-    onConnected: () => setConnected(true),
-    formatError: (provider) =>
-      t('upcoming.connectFailed', {
-        provider:
-          provider === 'google'
-            ? t('upcoming.googleCalendar')
-            : provider === 'microsoft'
-              ? t('upcoming.microsoftOutlook')
-              : t('upcoming.localOutlook')
-      })
+    onConnected: () => setConnected(true)
   })
   const connecting = connectingProvider !== null
 
