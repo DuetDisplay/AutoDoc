@@ -94,6 +94,10 @@ function getStdErrMessage(error: unknown): string | null {
 
 // Attach to a running Outlook instead of creating one: New-Object -ComObject launches a hidden
 // OUTLOOK.EXE -Embedding when Outlook is closed, which blocked the user from opening Outlook.
+// Outlook only becomes attachable once its window has lost focus after starting, so a sync that
+// runs while a just-opened Outlook still has focus reports "not running" and serves the cached
+// events; the next sync attaches. A New-Object fallback for that case was tried and dropped: it
+// spawned short-lived -Embedding processes and could leave a hidden Outlook behind a hung one.
 const COM_ACCOUNT_SCRIPT = [
   `try {`,
   `  $ErrorActionPreference = "Stop";`,
