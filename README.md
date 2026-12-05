@@ -40,7 +40,7 @@ AutoDoc keeps the whole meeting workflow on your computer, from detection to rep
 - **Replay key moments.** Watch the recording in the Transcript tab, or click a note's timestamp to jump to that moment in the video.
 - **Editable notes.** Get a summary and conversation topics with supporting details, edit them, copy as plain text, or export to PDF, Word, or Markdown. Review generated notes before relying on them.
 - **Ask AI across meetings.** Get grounded answers drawn from your meetings, entirely on-device.
-- **Calendars and detection.** Connect Google and Microsoft calendars with Off / Once / Series auto-record per event. AutoDoc lives in your macOS menu bar or Windows tray and offers to record when a Zoom, Meet, Teams, Webex, or Slack meeting starts. On Windows, you can also connect directly your local Outlook (classic).
+- **Calendars and detection.** Connect Google and Microsoft calendars with Off / Once / Series auto-record per event. AutoDoc lives in your macOS menu bar or Windows tray and offers to record when a Zoom, Meet, Teams, Webex, or Slack meeting starts. On Windows, you can also connect the calendar in the classic Outlook desktop app, with no sign-in.
 - **Full-text search.** Search every transcript and note, with deep links straight to the moment.
 - **27 meeting languages** on supported hardware. See [System requirements](#system-requirements) for what each machine supports.
 - **Encrypted at rest.** AES-256-GCM protects recordings, transcripts, notes, and metadata. Electron `safeStorage` protects the key through macOS Keychain or Windows DPAPI when available; otherwise the key is stored locally without operating-system protection. Exported files are separate from this encrypted storage.
@@ -214,7 +214,7 @@ AutoDoc processes meeting content on-device. Audio, transcripts, and notes are n
 
 - Required once: the first-run download of local transcription and Ollama models.
 - Optional: app updates and additional model downloads. Official public updates can use a Cloudflare mirror with daily aggregate request totals; see [`docs/UPDATE_MIRROR.md`](docs/UPDATE_MIRROR.md).
-- Optional Google/Microsoft calendar sync, where the app talks directly to their APIs. Duet's stateless OAuth worker only exchanges tokens and never receives recordings, transcripts, or notes.
+- Optional Google/Microsoft calendar sync, where the app talks directly to their APIs. Duet's stateless OAuth worker only exchanges tokens and never receives recordings, transcripts, or notes. The Local Outlook (classic) calendar on Windows is read from the Outlook app on your computer and uses no network connection of its own.
 - Optional analytics and crash reporting, only if you opt in.
 
 ## FAQ

@@ -9,17 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Connect Local Outlook (classic) on Windows**: when the classic Outlook desktop 
-  app is installed, Settings, the Upcoming view, and calendar onboarding now offer a
-  "Connect Local Outlook (classic)" option. It reads the main calendar directly 
-  from the logged-in Outlook profile over COM. Recurring events, Teams/Zoom meeting
-  links, and attendees are supported; requires Outlook once per session to read 
-  the account.
+- **Local Outlook (classic) calendar on Windows.** If the classic Outlook
+  desktop app is installed, Settings, Upcoming, and calendar onboarding offer
+  "Connect Local Outlook (classic)". AutoDoc reads the default calendar of the
+  Outlook profile on this computer, with no sign-in. Recurring events,
+  Teams and Zoom links, and attendees are included. Outlook must be open to
+  connect and sync. While it is closed, Upcoming keeps the events from the
+  last sync until AutoDoc restarts, and AutoDoc never starts Outlook itself.
 - A meeting's language can be changed after recording. Pick a language in the
   meeting's Reprocess section, then reprocess the transcript: the transcript
   and notes are redone in that language. The speech model is checked and
   downloaded when the language is picked, and the meeting keeps its previous
   language if the new transcript fails.
+
+### Fixed
+
+- All-day events in Upcoming show "All day" instead of
+  "12:00 AM - 12:00 AM".
 
 ## [1.3.4] — 2026-11-17
 
