@@ -9,7 +9,7 @@ export interface CalendarFetchOptions {
 }
 
 export interface CalendarProvider {
-  readonly providerType: 'google' | 'microsoft' | 'local-outlook'
+  readonly providerType: 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
 
   connect(): Promise<CalendarAccount>
   cancelConnect?(): void | Promise<void>

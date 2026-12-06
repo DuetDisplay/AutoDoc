@@ -1,4 +1,7 @@
-import { OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
+import {
+  MACOS_CALENDAR_PERMISSION_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../shared/calendar-errors'
 import { isTransientNetworkError } from './network-error-classification'
 
 export const CALENDAR_CONNECTION_CANCELLED_MESSAGE = 'Calendar connection cancelled'
@@ -28,6 +31,17 @@ export class OutlookStartingError extends OutlookNotRunningError {
   constructor(message: string = OUTLOOK_STARTING_MESSAGE, options?: { cause?: unknown }) {
     super(message, options)
     this.name = 'OutlookStartingError'
+  }
+}
+
+/** The user refused macOS Calendar access, or allowed only adding events. */
+export class MacCalendarPermissionError extends Error {
+  readonly authorization: string
+
+  constructor(authorization: string) {
+    super(MACOS_CALENDAR_PERMISSION_MESSAGE)
+    this.name = 'MacCalendarPermissionError'
+    this.authorization = authorization
   }
 }
 

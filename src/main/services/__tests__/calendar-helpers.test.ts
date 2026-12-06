@@ -63,6 +63,12 @@ describe('meeting link extraction', () => {
     ).toBe('https://teams.microsoft.com/l/meetup-join/19%3a')
   })
 
+  it('stops a body link at a closing angle bracket', () => {
+    expect(
+      extractMeetingUrlFromBody('Join the meeting now<https://zoom.us/j/123?pwd=abc>\nMeeting ID')
+    ).toBe('https://zoom.us/j/123?pwd=abc')
+  })
+
   it('ignores links that are not meetings, and empty input', () => {
     expect(extractMeetingUrlFromLocation('https://example.com/agenda')).toBeNull()
     expect(extractMeetingUrlFromBody(null)).toBeNull()

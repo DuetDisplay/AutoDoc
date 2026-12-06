@@ -1,0 +1,341 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MacCalendarRaw, MacEventRaw } from '../mac-calendar-helper'
+import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
+  CalendarTransientError,
+  MacCalendarPermissionError,
+  ReconnectRequiredCalendarAuthError,
+  UnsupportedCalendarAccountError
+} from '../calendar-error-classification'
+import {
+  MACOS_CALENDAR_PERMISSION_MESSAGE,
+  isMacCalendarPermissionMessage
+} from '../../../shared/calendar-errors'
+
+const { helper } = vi.hoisted(() => ({
+  helper: {
+    isAvailable: vi.fn(() => true),
+    status: vi.fn(),
+    requestAccess: vi.fn(),
+    cancelAccessRequest: vi.fn(),
+    listCalendars: vi.fn(),
+    events: vi.fn()
+  }
+}))
+
+vi.mock('../mac-calendar-helper', async () => {
+  const actual =
+    await vi.importActual<typeof import('../mac-calendar-helper')>('../mac-calendar-helper')
+  return { ...actual, macCalendarHelper: helper }
+})
+
+import { MacCalendarHelperError } from '../mac-calendar-helper'
+import { MacosCalendarProvider, toMacCalendarChoice, toMacCalendarEvent } from '../macos-calendar'
+
+function calendar(overrides: Partial<MacCalendarRaw> = {}): MacCalendarRaw {
+  return {
+    id: 'cal-work',
+    title: 'Work',
+    color: '#1badf8',
+    type: 2,
+    sourceId: 'src-exchange',
+    sourceTitle: 'me@company.com',
+    sourceType: 1,
+    allowsContentModifications: true,
+    isSubscribed: false,
+    ...overrides
+  }
+}
+
+function event(overrides: Partial<MacEventRaw> = {}): MacEventRaw {
+  return {
+    eventIdentifier: 'evt-1',
+    externalIdentifier: 'uid-1@example.com',
+    calendarId: 'cal-work',
+    title: 'Planning',
+    startMs: Date.parse('2026-12-07T10:00:00Z'),
+    endMs: Date.parse('2026-12-07T11:00:00Z'),
+    occurrenceMs: null,
+    isAllDay: false,
+    isRecurring: false,
+    status: 'confirmed',
+    url: null,
+    location: null,
+    notes: null,
+    attendees: [],
+    ...overrides
+  }
+}
+
+const realPlatform = process.platform
+
+function setPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+}
+
+describe('MacosCalendarProvider', () => {
+  let provider: MacosCalendarProvider
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-07T09:00:00Z'))
+    setPlatform('darwin')
+    provider = new MacosCalendarProvider()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    setPlatform(realPlatform)
+  })
+
+  describe('connect', () => {
+    it('refuses on other platforms', async () => {
+      setPlatform('win32')
+      await expect(provider.connect()).rejects.toBeInstanceOf(UnsupportedCalendarAccountError)
+      expect(helper.status).not.toHaveBeenCalled()
+    })
+
+    it('asks for access only when it has not been decided', async () => {
+      helper.status.mockResolvedValue({ authorization: 'full' })
+      helper.listCalendars.mockResolvedValue({ authorization: 'full', calendars: [calendar()] })
+
+      await provider.connect()
+
+      expect(helper.requestAccess).not.toHaveBeenCalled()
+    })
+
+    it.each(['not-determined', 'write-only'] as const)(
+      'asks for full access when access is %s',
+      async (status) => {
+        helper.status.mockResolvedValue({ authorization: status })
+        helper.requestAccess.mockResolvedValue({ authorization: 'full' })
+        helper.listCalendars.mockResolvedValue({ authorization: 'full', calendars: [calendar()] })
+
+        const account = await provider.connect()
+
+        expect(helper.requestAccess).toHaveBeenCalledTimes(1)
+        expect(account).toMatchObject({
+          provider: 'macos-calendar',
+          email: '',
+          selectedCalendarIds: ['cal-work']
+        })
+      }
+    )
+
+    it.each(['denied', 'restricted', 'write-only'] as const)(
+      'fails with a permission error when access ends up %s',
+      async (status) => {
+        helper.status.mockResolvedValue({ authorization: 'not-determined' })
+        helper.requestAccess.mockResolvedValue({ authorization: status })
+
+        const error = await provider.connect().catch((err: unknown) => err)
+
+        expect(error).toBeInstanceOf(MacCalendarPermissionError)
+        expect(isMacCalendarPermissionMessage(error)).toBe(true)
+        // As the renderer sees it after IPC wraps the message.
+        expect(
+          isMacCalendarPermissionMessage(
+            new Error(
+              `Error invoking remote method 'calendar:connect': Error: ${MACOS_CALENDAR_PERMISSION_MESSAGE}`
+            )
+          )
+        ).toBe(true)
+      }
+    )
+
+    it('treats a cancelled prompt as a cancelled connection, and a timeout as temporary', async () => {
+      helper.status.mockResolvedValue({ authorization: 'not-determined' })
+      helper.requestAccess.mockRejectedValueOnce(
+        new MacCalendarHelperError('request-access', 'cancelled')
+      )
+      await expect(provider.connect()).rejects.toThrow(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+
+      helper.requestAccess.mockRejectedValueOnce(
+        new MacCalendarHelperError('request-access', 'timeout')
+      )
+      await expect(provider.connect()).rejects.toBeInstanceOf(CalendarTransientError)
+    })
+
+    it('ticks own calendars and leaves out birthdays, subscriptions and read-only calendars', async () => {
+      helper.status.mockResolvedValue({ authorization: 'full' })
+      helper.listCalendars.mockResolvedValue({
+        authorization: 'full',
+        calendars: [
+          calendar({ id: 'work' }),
+          calendar({ id: 'home', type: 1, sourceType: 3, sourceTitle: 'iCloud' }),
+          calendar({ id: 'bday', type: 4, sourceType: 5, allowsContentModifications: false }),
+          calendar({ id: 'holidays', title: 'US Holidays', type: 3, isSubscribed: true }),
+          calendar({ id: 'ics', title: 'Team rota', type: 3, isSubscribed: true }),
+          calendar({ id: 'colleague', type: 1, allowsContentModifications: false })
+        ]
+      })
+
+      const account = await provider.connect()
+
+      expect(account.selectedCalendarIds).toEqual(['work', 'home'])
+    })
+
+    it('ticks every calendar when none would be ticked by default', async () => {
+      helper.status.mockResolvedValue({ authorization: 'full' })
+      helper.listCalendars.mockResolvedValue({
+        authorization: 'full',
+        calendars: [calendar({ id: 'ro', allowsContentModifications: false })]
+      })
+
+      await expect(provider.connect()).resolves.toMatchObject({ selectedCalendarIds: ['ro'] })
+    })
+  })
+
+  describe('reading events', () => {
+    it('never asks the helper for events without a calendar choice', async () => {
+      await expect(provider.fetchUpcomingEvents('acct')).resolves.toEqual([])
+      await expect(provider.fetchRecentEvents('acct', 7, { calendarIds: [] })).resolves.toEqual([])
+      expect(helper.events).not.toHaveBeenCalled()
+    })
+
+    it('reads the next seven days from the chosen calendars', async () => {
+      helper.events.mockResolvedValue({ authorization: 'full', events: [event()] })
+
+      const events = await provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+
+      const now = Date.parse('2026-12-07T09:00:00Z')
+      expect(helper.events).toHaveBeenCalledWith(
+        now,
+        now + 7 * 24 * 60 * 60 * 1000,
+        ['cal-work'],
+        100
+      )
+      expect(events).toHaveLength(1)
+      expect(events[0]).toMatchObject({
+        id: 'macos-calendar_evt-1',
+        provider: 'macos-calendar',
+        accountId: 'acct',
+        calendarId: 'cal-work',
+        iCalUid: 'uid-1@example.com',
+        recurringEventId: null
+      })
+    })
+
+    it('drops cancelled events and events outside the window', async () => {
+      helper.events.mockResolvedValue({
+        authorization: 'full',
+        events: [
+          event({ eventIdentifier: 'kept' }),
+          event({ eventIdentifier: 'cancelled', status: 'canceled' }),
+          event({
+            eventIdentifier: 'ended',
+            startMs: Date.parse('2026-12-07T07:00:00Z'),
+            endMs: Date.parse('2026-12-07T09:00:00Z')
+          }),
+          event({
+            eventIdentifier: 'running',
+            startMs: Date.parse('2026-12-07T08:30:00Z'),
+            endMs: Date.parse('2026-12-07T09:30:00Z')
+          })
+        ]
+      })
+
+      const events = await provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+
+      expect(events.map((e) => e.externalId)).toEqual(['kept', 'running'])
+    })
+
+    it('asks to reconnect when access was turned off', async () => {
+      helper.events.mockResolvedValue({ authorization: 'denied' })
+      await expect(
+        provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+      ).rejects.toBeInstanceOf(ReconnectRequiredCalendarAuthError)
+    })
+
+    it('treats a helper failure as temporary', async () => {
+      helper.events.mockRejectedValue(new MacCalendarHelperError('events', 'timeout'))
+      await expect(
+        provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+      ).rejects.toBeInstanceOf(CalendarTransientError)
+    })
+  })
+
+  describe('listing calendars', () => {
+    it('reports denied access instead of failing', async () => {
+      helper.listCalendars.mockResolvedValue({ authorization: 'denied' })
+      await expect(provider.listCalendars()).resolves.toEqual({ status: 'permission-denied' })
+    })
+
+    it('groups calendars by their account', async () => {
+      helper.listCalendars.mockResolvedValue({
+        authorization: 'full',
+        calendars: [calendar({ sourceTitle: 'iCloud' })]
+      })
+      await expect(provider.listCalendars()).resolves.toMatchObject({
+        status: 'ok',
+        calendars: [{ id: 'cal-work', sourceTitle: 'iCloud', kind: 'owned', defaultSelected: true }]
+      })
+    })
+  })
+})
+
+describe('toMacCalendarEvent', () => {
+  it('gives each occurrence of a series its own stable ID, keyed by its original start', () => {
+    const original = Date.parse('2026-12-08T10:00:00Z')
+    const moved = toMacCalendarEvent(
+      'acct',
+      event({
+        eventIdentifier: 'series',
+        isRecurring: true,
+        occurrenceMs: original,
+        startMs: Date.parse('2026-12-08T14:00:00Z'),
+        endMs: Date.parse('2026-12-08T15:00:00Z')
+      })
+    )
+
+    expect(moved.id).toBe(`macos-calendar_series:${original}`)
+    expect(moved.recurringEventId).toBe('series')
+  })
+
+  it('finds a meeting link in the URL, then the location, then the notes', () => {
+    expect(
+      toMacCalendarEvent(
+        'acct',
+        event({ url: 'https://zoom.us/j/1', notes: 'https://meet.google.com/x' })
+      ).meetingUrl
+    ).toBe('https://zoom.us/j/1')
+    expect(
+      toMacCalendarEvent('acct', event({ location: 'Room 2, https://zoom.us/j/2, floor 3' }))
+        .meetingUrl
+    ).toBe('https://zoom.us/j/2')
+    expect(
+      toMacCalendarEvent(
+        'acct',
+        event({ notes: 'Join: <https://teams.microsoft.com/l/meetup-join/abc>' })
+      ).meetingUrl
+    ).toBe('https://teams.microsoft.com/l/meetup-join/abc')
+    expect(toMacCalendarEvent('acct', event({ url: 'https://example.com' })).meetingUrl).toBeNull()
+  })
+
+  it('keeps attendee emails and names untitled events', () => {
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        title: '  ',
+        attendees: [
+          { email: 'me@company.com', name: 'Me', isCurrentUser: true },
+          { email: 'pat@company.com', name: null, isCurrentUser: false }
+        ]
+      })
+    )
+    expect(mapped.title).toBe('Untitled')
+    expect(mapped.attendees).toEqual(['me@company.com', 'pat@company.com'])
+  })
+})
+
+describe('toMacCalendarChoice', () => {
+  it('labels holiday subscriptions separately from other subscriptions', () => {
+    expect(toMacCalendarChoice(calendar({ title: 'UK Holidays', type: 3 })).kind).toBe('holiday')
+    expect(toMacCalendarChoice(calendar({ title: 'Rota', type: 3 })).kind).toBe('subscribed')
+  })
+
+  it('falls back to the ID when a calendar has no title', () => {
+    expect(toMacCalendarChoice(calendar({ title: '' })).title).toBe('cal-work')
+  })
+})
