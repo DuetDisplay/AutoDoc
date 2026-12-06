@@ -98,9 +98,12 @@ export function toMacCalendarEvent(accountId: string, event: MacEventRaw): Calen
   // (Spike: confirm against a real moved occurrence.)
   const seriesId = event.eventIdentifier.replace(/\/RID=.*$/, '')
   // All-day occurrences are floating: EventKit reports them at midnight in the Mac's current
-  // time zone, so key them by date to keep the ID when the Mac changes time zone.
+  // time zone, so key them by date to keep the ID when the Mac changes time zone. The helper
+  // gives the date in its own (current) zone; the main process may still hold an older zone.
   const occurrenceMs = event.occurrenceMs ?? event.startMs
-  const occurrenceKey = event.isAllDay ? localDateKey(occurrenceMs) : String(occurrenceMs)
+  const occurrenceKey = event.isAllDay
+    ? (event.occurrenceDay ?? localDateKey(occurrenceMs))
+    : String(occurrenceMs)
   const externalId = event.isRecurring ? `${seriesId}:${occurrenceKey}` : event.eventIdentifier
   return {
     id: `macos-calendar_${externalId}`,
@@ -133,6 +136,7 @@ export class MacosCalendarProvider implements CalendarProvider {
   readonly providerType = 'macos-calendar' as const
 
   private connectAttempt: { cancelled: boolean } | null = null
+  private lastMissingCount = 0
 
   isConnected(): boolean {
     return process.platform === 'darwin'
@@ -265,24 +269,23 @@ export class MacosCalendarProvider implements CalendarProvider {
         : defaultMacCalendarIds(await this.readChoicesForFetch())
     if (chosen.length === 0) return []
 
-    let result = await this.readEvents(startMs, endMs, chosen, maxEvents)
+    const result = await this.readEvents(startMs, endMs, chosen, maxEvents)
     const missing = result.missingCalendars ?? 0
-    if (missing > 0) {
-      // Counts only: calendar IDs and titles stay out of logs.
-      logAutodocEvent({
-        area: 'calendar',
-        level: 'warn',
-        message: 'Some chosen macOS calendars no longer exist',
-        context: { provider: 'macos-calendar', missing, chosen: chosen.length }
-      })
+    if (missing !== this.lastMissingCount) {
+      this.lastMissingCount = missing
+      if (missing > 0) {
+        // Once per change, and counts only: calendar IDs and titles stay out of logs.
+        logAutodocEvent({
+          area: 'calendar',
+          level: 'warn',
+          message: 'Some chosen macOS calendars no longer exist',
+          context: { provider: 'macos-calendar', missing, chosen: chosen.length }
+        })
+      }
     }
-    if (missing === chosen.length) {
-      // None of the choice exists any more (a full account resync gives calendars new IDs).
-      // Read the current defaults rather than nothing, until the user chooses again.
-      const fallback = defaultMacCalendarIds(await this.readChoicesForFetch())
-      if (fallback.length === 0) return []
-      result = await this.readEvents(startMs, endMs, fallback, maxEvents)
-    }
+    // When none of the choice exists any more (a full account resync gives calendars new IDs),
+    // the helper reads nothing. Never fall back to other calendars here: the user may have
+    // left them out on purpose. The picker shows the change and asks them to choose again.
 
     if (result.truncated || (result.skipped ?? 0) > 0) {
       logAutodocEvent({

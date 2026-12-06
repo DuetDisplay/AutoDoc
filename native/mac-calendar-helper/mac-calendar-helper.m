@@ -199,6 +199,17 @@ static NSArray<NSDictionary *> *AttendeeDictionaries(EKEvent *event) {
   return attendees;
 }
 
+// The local calendar date of an all-day occurrence, as EventKit sees it in this process's
+// time zone. The app keys all-day occurrences on it, so their IDs survive a time zone change.
+static id OccurrenceDay(NSDate *occurrence) {
+  if (!occurrence) return [NSNull null];
+  NSDateComponents *parts = [[NSCalendar currentCalendar]
+      components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
+        fromDate:occurrence];
+  return [NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)parts.year, (long)parts.month,
+                                    (long)parts.day];
+}
+
 // Returns nil when the event cannot be represented; the caller counts it as skipped.
 static NSDictionary *EventDictionary(EKEvent *event) {
   NSString *eventIdentifier = event.eventIdentifier;
@@ -220,6 +231,7 @@ static NSDictionary *EventDictionary(EKEvent *event) {
     @"startMs" : @(WholeSecondsMs(outputStart)),
     @"endMs" : @(WholeSecondsMs(outputEnd)),
     @"occurrenceMs" : occurrence ? @(WholeSecondsMs(occurrence)) : [NSNull null],
+    @"occurrenceDay" : isAllDay ? OccurrenceDay(occurrence ?: start) : [NSNull null],
     @"isAllDay" : @(isAllDay),
     @"isRecurring" : @(event.hasRecurrenceRules || event.isDetached),
     @"status" : EventStatusString(event.status),

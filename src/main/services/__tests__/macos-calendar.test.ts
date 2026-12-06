@@ -258,31 +258,40 @@ describe('MacosCalendarProvider', () => {
       expect(helper.events).not.toHaveBeenCalled()
     })
 
-    it('reads the defaults when none of the chosen calendars exists any more', async () => {
+    it('reads nothing, not other calendars, when none of the chosen calendars exists any more', async () => {
       helper.listCalendars.mockResolvedValue({
         authorization: 'full',
-        calendars: [calendar({ id: 'new-work' })]
+        calendars: [calendar({ id: 'personal' })]
       })
-      helper.events
-        .mockResolvedValueOnce({ authorization: 'full', events: [], missingCalendars: 2 })
-        .mockResolvedValueOnce({
-          authorization: 'full',
-          events: [event({ calendarId: 'new-work' })],
-          missingCalendars: 0
-        })
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 2 })
 
       const events = await provider.fetchUpcomingEvents('acct', {
         calendarIds: ['old-a', 'old-b']
       })
 
-      expect(helper.events.mock.calls[1][2]).toEqual(['new-work'])
-      expect(events).toHaveLength(1)
+      expect(events).toEqual([])
+      expect(helper.events).toHaveBeenCalledTimes(1)
+      expect(helper.listCalendars).not.toHaveBeenCalled()
       expect(logAutodocEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           context: { provider: 'macos-calendar', missing: 2, chosen: 2 }
         })
       )
       expect(JSON.stringify(logAutodocEvent.mock.calls)).not.toContain('old-a')
+    })
+
+    it('logs missing calendars once per change, not on every sync', async () => {
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 1 })
+      const options = { calendarIds: ['cal-work', 'gone'] }
+
+      await provider.fetchUpcomingEvents('acct', options)
+      await provider.fetchUpcomingEvents('acct', options)
+      await provider.fetchRecentEvents('acct', 7, options)
+      expect(logAutodocEvent).toHaveBeenCalledTimes(1)
+
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 2 })
+      await provider.fetchUpcomingEvents('acct', options)
+      expect(logAutodocEvent).toHaveBeenCalledTimes(2)
     })
 
     it('keeps reading the chosen calendars that still exist', async () => {
@@ -429,8 +438,26 @@ describe('toMacCalendarEvent', () => {
     expect(moved.id).toBe(`macos-calendar_series:${original}`)
   })
 
-  it('keys all-day occurrences by date, so the ID survives a time zone change', () => {
-    // Local midnight on 8 December, whatever zone the tests run in.
+  it('keys all-day occurrences by the date the helper reports, so the ID survives a time zone change', () => {
+    // The helper ran in a zone where this midnight is already 9 December; the main process
+    // may still be in an older zone where it is the 8th. The helper's date wins.
+    const midnight = Date.parse('2026-12-08T15:00:00Z')
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        eventIdentifier: 'holiday-series',
+        isRecurring: true,
+        isAllDay: true,
+        occurrenceMs: midnight,
+        occurrenceDay: '2026-12-09',
+        startMs: midnight,
+        endMs: midnight + 24 * 60 * 60 * 1000
+      })
+    )
+    expect(mapped.id).toBe('macos-calendar_holiday-series:2026-12-09')
+  })
+
+  it('falls back to the local date when the helper gives no date', () => {
     const localMidnight = new Date(2026, 11, 8).getTime()
     const mapped = toMacCalendarEvent(
       'acct',

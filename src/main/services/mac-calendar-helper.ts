@@ -3,7 +3,8 @@ import { join } from 'path'
 import { resolveNativeHelperPath } from './native-helper-path'
 
 const HELPER_RELATIVE_PATH = join('native', 'mac-calendar-helper', 'bin', 'mac-calendar-helper')
-const MAX_OUTPUT_BYTES = 16 * 1024 * 1024
+// 200 events with 32 KB of non-ASCII notes each come to about 20 MB of JSON.
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
 export type MacCalendarAuthorization =
   | 'full'
@@ -40,6 +41,8 @@ export interface MacEventRaw {
   endMs: number
   /** The occurrence's original start, which stays put if one occurrence is moved. */
   occurrenceMs: number | null
+  /** All-day events only: the occurrence's local date (YYYY-MM-DD) as the helper saw it. */
+  occurrenceDay?: string | null
   isAllDay: boolean
   isRecurring: boolean
   status: 'none' | 'confirmed' | 'tentative' | 'canceled'
