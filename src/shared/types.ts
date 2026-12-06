@@ -64,7 +64,43 @@ export interface CalendarAccount {
   email: string
   connectedAt: number
   syncIssue?: 'unsupported-mailbox' | 'reconnect-required' | null
+  /**
+   * Calendars the user chose to read. `undefined` means the provider default
+   * (Google: the primary calendar only, as before calendar choice existed). Never saved as [].
+   */
+  selectedCalendarIds?: string[]
 }
+
+export type CalendarChoiceKind =
+  | 'primary'
+  | 'owned'
+  | 'shared'
+  | 'subscribed'
+  | 'holiday'
+  | 'birthday'
+  | 'other'
+
+/** One calendar the user can choose to include, as listed by the provider. */
+export interface CalendarChoice {
+  id: string
+  title: string
+  /** `#rrggbb`, or null when the provider gives no colour. */
+  color: string | null
+  /** Group heading in the picker: an account email or source name such as "iCloud". */
+  sourceTitle: string | null
+  kind: CalendarChoiceKind
+  /** Whether the picker ticks this calendar when the account has no saved choice. */
+  defaultSelected: boolean
+}
+
+export type CalendarChoiceList =
+  | { status: 'ok'; calendars: CalendarChoice[]; selectedIds: string[] }
+  /** The account's sign-in doesn't allow listing calendars; reconnecting can grant it. */
+  | { status: 'needs-reconnect' }
+  /** The operating system denied calendar access. */
+  | { status: 'permission-denied' }
+  /** This provider has no calendar choice yet. */
+  | { status: 'unsupported' }
 
 export interface CalendarEvent {
   id: string // `{provider}_{externalId}` — unique across providers
@@ -80,6 +116,10 @@ export interface CalendarEvent {
   meetingUrl: string | null
   autoRecord: AutoRecordMode
   syncedAt: number
+  /** The calendar this event was read from, when the provider reads more than one. */
+  calendarId?: string | null
+  /** The iCalendar UID, when the provider exposes one. */
+  iCalUid?: string | null
 }
 
 export interface MeetingSegments {

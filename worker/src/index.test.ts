@@ -39,6 +39,11 @@ describe('AutoDoc auth worker', () => {
     expect(location.searchParams.get('client_id')).toBe(env.GOOGLE_CLIENT_ID)
     expect(location.searchParams.get('redirect_uri')).toBe('https://auth.example.com/auth/callback')
     expect(location.searchParams.get('state')).toBe('abc123')
+    expect(location.searchParams.get('scope')?.split(' ')).toEqual([
+      'https://www.googleapis.com/auth/calendar.events.readonly',
+      'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+      'email'
+    ])
   })
 
   it('starts Microsoft OAuth through the worker callback', async () => {
