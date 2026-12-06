@@ -27,7 +27,8 @@ import {
   isInsufficientGoogleScopeError,
   isMissingGoogleCalendarError,
   isReconnectRequiredGoogleAuthError,
-  isTransientCalendarError
+  isTransientCalendarError,
+  getGoogleReasons
 } from './calendar-error-classification'
 import { mapSettledWithConcurrency } from './calendar-concurrency'
 import { extractMeetingUrlFromBody, extractMeetingUrlFromLocation } from './calendar-meeting-url'
@@ -93,11 +94,12 @@ function getGoogleChoiceKind(entry: calendar_v3.Schema$CalendarListEntry): Calen
 }
 
 function toGoogleCalendarChoice(entry: calendar_v3.Schema$CalendarListEntry): CalendarChoice {
-  const id = entry.id as string
   const kind = getGoogleChoiceKind(entry)
   return {
-    id,
-    title: entry.summaryOverride?.trim() || entry.summary?.trim() || id,
+    // Save the primary calendar as "primary", not its email-address ID, so the provider
+    // can always tell it apart (aliases and renamed domains change the address).
+    id: kind === 'primary' ? PRIMARY_CALENDAR_ID : (entry.id as string),
+    title: entry.summaryOverride?.trim() || entry.summary?.trim() || (entry.id as string),
     color: entry.backgroundColor ?? null,
     // One Google account is one group; the account row in Settings is its heading.
     sourceTitle: null,
@@ -108,21 +110,20 @@ function toGoogleCalendarChoice(entry: calendar_v3.Schema$CalendarListEntry): Ca
 
 /**
  * Copy of a Google API error without its request details. Gaxios errors carry the request
- * config, whose URL names the calendar (often someone's email address), and the manager
- * logs fetch failures. Keep only what the error classifiers read: message, status, code
- * and Google's reasons.
+ * config, whose URL names the calendar (often someone's email address), and the response,
+ * whose body can echo it; the manager logs fetch failures. Keep only what the error
+ * classifiers read: message, status, code and Google's reasons, which Gaxios leaves in
+ * the response body.
  */
 function withoutRequestDetails(error: unknown): unknown {
-  if (!(error instanceof Error) || !('config' in error)) return error
-  const source = error as Error & { status?: unknown; code?: unknown; errors?: unknown }
-  const reasons = Array.isArray(source.errors)
-    ? source.errors.map((entry) => ({ reason: (entry as { reason?: unknown } | null)?.reason }))
-    : undefined
+  if (!(error instanceof Error) || !('config' in error || 'response' in error)) return error
+  const source = error as Error & { status?: unknown; code?: unknown }
+  const reasons = getGoogleReasons(error)
   return Object.assign(new Error(error.message), {
     name: error.name,
     status: source.status,
     code: source.code,
-    errors: reasons
+    errors: reasons.length > 0 ? reasons.map((reason) => ({ reason })) : undefined
   })
 }
 
@@ -383,7 +384,7 @@ export class GoogleCalendarProvider implements CalendarProvider {
         throw new ReconnectRequiredCalendarAuthError(
           GOOGLE_RECONNECT_MESSAGE,
           'reconnect-required',
-          { cause: err }
+          { cause: withoutRequestDetails(err) }
         )
       }
       throw withoutRequestDetails(err)
@@ -409,31 +410,47 @@ export class GoogleCalendarProvider implements CalendarProvider {
 
     const client = this.getClient(accountId)
     const calendar = google.calendar({ version: 'v3', auth: client })
-    const ids = calendarIds && calendarIds.length > 0 ? calendarIds : [PRIMARY_CALENDAR_ID]
+    const ids =
+      calendarIds && calendarIds.length > 0 ? [...new Set(calendarIds)] : [PRIMARY_CALENDAR_ID]
 
     const results = await mapSettledWithConcurrency(ids, CALENDAR_FETCH_CONCURRENCY, (calendarId) =>
       this.fetchCalendarEvents(calendar, accountId, calendarId, opts)
     )
 
-    const events: CalendarEvent[] = []
+    // The same event can sit in two chosen calendars (a colleague's and yours) with different
+    // titles, for example when it is private in theirs. Keep one copy per event ID, so auto-record
+    // choices and list keys stay unique, and prefer the copy from the primary calendar.
+    const byId = new Map<string, CalendarEvent>()
     const failures: { index: number; calendarId: string; reason: unknown }[] = []
     results.forEach((result, index) => {
-      if (result.status === 'fulfilled') events.push(...result.value)
-      else failures.push({ index, calendarId: ids[index], reason: result.reason })
+      const calendarId = ids[index]
+      if (result.status === 'rejected') {
+        failures.push({ index, calendarId, reason: result.reason })
+        return
+      }
+      const isPrimary = this.isPrimaryCalendarId(client, calendarId)
+      for (const event of result.value) {
+        if (!byId.has(event.id) || isPrimary) byId.set(event.id, event)
+      }
     })
-    if (failures.length === 0) return events.sort((a, b) => a.startTime - b.startTime)
+    const events = [...byId.values()].sort((a, b) => a.startTime - b.startTime)
+    if (failures.length === 0) return events
 
-    // A missing scope or a rejected token is an account problem only when it hits the
-    // primary calendar, or every calendar. Otherwise one calendar someone stopped sharing
-    // would lock the whole account into "reconnect", which reconnecting can't fix.
-    const authFailures = failures.filter(
-      (failure) => failure.reason instanceof ReconnectRequiredCalendarAuthError
-    )
-    const primaryAuthFailure = authFailures.find((failure) =>
+    // The user's own calendar matters most: if it can't be read, fail the sync so the manager
+    // keeps the last good list instead of one without the user's meetings. The same when no
+    // calendar could be read. Otherwise skip the calendars that failed: one calendar someone
+    // stopped sharing must not lock the whole account into "reconnect" or into failing.
+    const primaryFailure = failures.find((failure) =>
       this.isPrimaryCalendarId(client, failure.calendarId)
     )
-    if (primaryAuthFailure) throw primaryAuthFailure.reason
-    if (authFailures.length === ids.length) throw authFailures[0].reason
+    if (primaryFailure) throw withoutRequestDetails(primaryFailure.reason)
+    if (failures.length === ids.length) {
+      const authFailure = failures.find(
+        (failure) => failure.reason instanceof ReconnectRequiredCalendarAuthError
+      )
+      const otherFailure = failures.find((failure) => !isMissingGoogleCalendarError(failure.reason))
+      throw withoutRequestDetails((authFailure ?? otherFailure ?? failures[0]).reason)
+    }
 
     for (const failure of failures) {
       // Index only: calendar IDs and titles are often people's email addresses.
@@ -441,27 +458,17 @@ export class GoogleCalendarProvider implements CalendarProvider {
         area: 'calendar',
         level: 'warn',
         message: isMissingGoogleCalendarError(failure.reason)
-          ? 'Selected Google calendar is no longer readable'
-          : 'Could not read one selected Google calendar',
+          ? 'A chosen Google calendar is no longer readable'
+          : 'Could not read one chosen Google calendar',
         context: { provider: 'google', calendarIndex: failure.index, calendarCount: ids.length }
       })
     }
-
-    const otherFailure = failures.find(
-      (failure) =>
-        !(failure.reason instanceof ReconnectRequiredCalendarAuthError) &&
-        !isMissingGoogleCalendarError(failure.reason)
-    )
-    // Nothing came back and something other than a missing calendar went wrong: let the
-    // manager classify it (transient, reconnect, product error) as it always has.
-    if (events.length === 0 && otherFailure) throw withoutRequestDetails(otherFailure.reason)
-
-    return events.sort((a, b) => a.startTime - b.startTime)
+    return events
   }
 
   private isPrimaryCalendarId(client: OAuth2Client, calendarId: string): boolean {
     if (calendarId === PRIMARY_CALENDAR_ID) return true
-    // The primary calendar's real ID is the account's email address.
+    // Older choices may hold the primary calendar's real ID, the account's email address.
     const idToken = (client.credentials as { id_token?: string | null }).id_token ?? undefined
     const email = extractEmailFromIdToken(idToken)
     return email !== null && email.toLowerCase() === calendarId.toLowerCase()
@@ -487,7 +494,7 @@ export class GoogleCalendarProvider implements CalendarProvider {
           throw new ReconnectRequiredCalendarAuthError(
             GOOGLE_RECONNECT_MESSAGE,
             'reconnect-required',
-            { cause: err }
+            { cause: withoutRequestDetails(err) }
           )
         }
         throw err

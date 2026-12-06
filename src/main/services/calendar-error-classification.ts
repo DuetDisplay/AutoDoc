@@ -112,8 +112,9 @@ function hasGoogleStatus(error: GoogleApiErrorShape, ...statuses: number[]): boo
 }
 
 /** Every `reason` Google attached to an error, from the places googleapis puts them. */
-function getGoogleReasons(error: GoogleApiErrorShape): string[] {
+export function getGoogleReasons(error: unknown): string[] {
   const reasons: string[] = []
+  if (typeof error !== 'object' || error === null) return reasons
   const collect = (entries: unknown): void => {
     if (!Array.isArray(entries)) return
     for (const entry of entries) {
@@ -121,9 +122,10 @@ function getGoogleReasons(error: GoogleApiErrorShape): string[] {
       if (typeof reason === 'string') reasons.push(reason)
     }
   }
-  collect(error.errors)
-  collect(error.response?.data?.error?.errors)
-  collect(error.response?.data?.error?.details)
+  const candidate = error as GoogleApiErrorShape
+  collect(candidate.errors)
+  collect(candidate.response?.data?.error?.errors)
+  collect(candidate.response?.data?.error?.details)
   return reasons
 }
 

@@ -59,13 +59,17 @@ function idTokenFor(email: string): string {
   return `header.${payload}.signature`
 }
 
+/** Shaped like a real GaxiosError: the reasons live only in the response body. */
 function googleError(status: number, reason: string, message = 'Request failed'): Error {
+  const url = 'https://www.googleapis.com/calendar/v3/calendars/colleague%40example.com/events'
   return Object.assign(new Error(message), {
+    name: 'GaxiosError',
     status,
-    code: status,
-    errors: [{ reason, message }],
-    config: {
-      url: 'https://www.googleapis.com/calendar/v3/calendars/colleague%40example.com/events'
+    config: { url, headers: { Authorization: 'Bearer secret' } },
+    response: {
+      status,
+      config: { url },
+      data: { error: { code: status, message, errors: [{ reason, message, domain: 'global' }] } }
     }
   })
 }
@@ -196,7 +200,7 @@ describe('GoogleCalendarProvider calendar choice', () => {
       expect(events.map((event) => event.id)).toEqual(['google_kept'])
       expect(logAutodocEvent).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: 'Selected Google calendar is no longer readable',
+          message: 'A chosen Google calendar is no longer readable',
           context: { provider: 'google', calendarIndex: 1, calendarCount: 2 }
         })
       )
@@ -214,7 +218,7 @@ describe('GoogleCalendarProvider calendar choice', () => {
 
       expect(events.map((event) => event.id)).toEqual(['google_kept'])
       expect(logAutodocEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Could not read one selected Google calendar' })
+        expect.objectContaining({ message: 'Could not read one chosen Google calendar' })
       )
     })
 
@@ -270,6 +274,80 @@ describe('GoogleCalendarProvider calendar choice', () => {
       expect((error as Error).message).toBe('Backend Error')
       expect(error).not.toHaveProperty('config')
       expect(JSON.stringify(error)).not.toContain('colleague')
+    })
+
+    it('fails the sync when the primary calendar cannot be read, even if others can', async () => {
+      eventsByCalendar({
+        'me@example.com': googleError(
+          403,
+          'rateLimitExceeded',
+          "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'"
+        ),
+        'team@group.calendar.google.com': [googleEvent('other', 9)]
+      })
+
+      const error = await provider
+        .fetchUpcomingEvents('acct', {
+          calendarIds: ['me@example.com', 'team@group.calendar.google.com']
+        })
+        .catch((err: unknown) => err)
+
+      // Still classified as a rate limit after the request details are removed.
+      expect(isTransientCalendarError(error)).toBe(true)
+      expect(JSON.stringify(error)).not.toContain('colleague')
+      expect(JSON.stringify(error)).not.toContain('Bearer')
+    })
+
+    it('fails the sync when the default primary calendar is missing', async () => {
+      eventsByCalendar({ primary: googleError(404, 'notFound', 'Not Found') })
+
+      const error = await provider.fetchUpcomingEvents('acct').catch((err: unknown) => err)
+
+      expect(error).toBeInstanceOf(Error)
+      expect(isMissingGoogleCalendarError(error)).toBe(true)
+    })
+
+    it('fails the sync when no chosen calendar can be read', async () => {
+      eventsByCalendar({
+        'a@group.calendar.google.com': googleError(404, 'notFound'),
+        'b@group.calendar.google.com': googleError(403, 'forbidden')
+      })
+
+      await expect(
+        provider.fetchUpcomingEvents('acct', {
+          calendarIds: ['a@group.calendar.google.com', 'b@group.calendar.google.com']
+        })
+      ).rejects.toBeInstanceOf(Error)
+    })
+
+    it('keeps one copy of an event found in two calendars under different titles, preferring the primary', async () => {
+      eventsByCalendar({
+        'team@group.calendar.google.com': [googleEvent('same', 10, { summary: undefined })],
+        'me@example.com': [googleEvent('same', 10, { summary: 'Design review' })]
+      })
+
+      const events = await provider.fetchUpcomingEvents('acct', {
+        calendarIds: ['team@group.calendar.google.com', 'me@example.com']
+      })
+
+      expect(events).toHaveLength(1)
+      expect(events[0].title).toBe('Design review')
+    })
+
+    it('reads a calendar chosen twice only once', async () => {
+      eventsByCalendar({ primary: [googleEvent('a', 9)] })
+      await provider.fetchUpcomingEvents('acct', { calendarIds: ['primary', 'primary'] })
+      expect(eventsList).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps request details out of the reconnect error it raises', async () => {
+      eventsByCalendar({ primary: googleError(403, 'insufficientPermissions') })
+
+      const error = await provider.fetchUpcomingEvents('acct').catch((err: unknown) => err)
+
+      expect(error).toBeInstanceOf(ReconnectRequiredCalendarAuthError)
+      expect((error as Error).cause).not.toHaveProperty('config')
+      expect((error as Error).cause).not.toHaveProperty('response')
     })
 
     it('never logs calendar IDs', async () => {
@@ -344,7 +422,7 @@ describe('GoogleCalendarProvider calendar choice', () => {
         selectedIds: [],
         calendars: [
           {
-            id: 'me@example.com',
+            id: 'primary',
             title: 'Me',
             color: '#9fe1e7',
             sourceTitle: null,

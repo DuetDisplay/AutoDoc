@@ -21,7 +21,7 @@ export async function mapSettledWithConcurrency<T, R>(
     }
   }
 
-  const workerCount = Math.max(1, Math.min(limit, items.length))
+  const workerCount = Math.max(1, Math.min(Math.floor(limit) || 1, items.length))
   await Promise.all(Array.from({ length: workerCount }, worker))
   return results
 }

@@ -36,6 +36,13 @@ describe('mapSettledWithConcurrency', () => {
     expect(peak).toBe(3)
   })
 
+  it('still runs every item when the limit is not a usable number', async () => {
+    for (const limit of [Number.NaN, 0, 0.5]) {
+      const results = await mapSettledWithConcurrency([1, 2], limit, async (value) => value)
+      expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled'])
+    }
+  })
+
   it('handles an empty list', async () => {
     await expect(mapSettledWithConcurrency([], 5, async () => 1)).resolves.toEqual([])
   })
