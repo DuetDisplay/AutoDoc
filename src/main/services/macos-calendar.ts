@@ -6,7 +6,12 @@ import type {
   CalendarChoiceList,
   CalendarEvent
 } from '../../shared/types'
-import type { CalendarFetchOptions, CalendarProvider } from './calendar-types'
+import {
+  MAX_SELECTED_CALENDARS,
+  type CalendarFetchOptions,
+  type CalendarProvider
+} from './calendar-types'
+import { logAutodocEvent } from './autodoc-log'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
@@ -66,18 +71,43 @@ export function toMacCalendarChoice(calendar: MacCalendarRaw): CalendarChoice {
   }
 }
 
+/**
+ * The calendars read when the user has not chosen (or none of their choice still exists):
+ * their own calendars, else everything except birthdays and holidays. At most
+ * MAX_SELECTED_CALENDARS, and never "all calendars" by omission.
+ */
+export function defaultMacCalendarIds(choices: CalendarChoice[]): string[] {
+  const own = choices.filter((choice) => choice.defaultSelected)
+  const pool =
+    own.length > 0
+      ? own
+      : choices.filter((choice) => choice.kind !== 'birthday' && choice.kind !== 'holiday')
+  return pool.slice(0, MAX_SELECTED_CALENDARS).map((choice) => choice.id)
+}
+
+function localDateKey(ms: number): string {
+  const date = new Date(ms)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 export function toMacCalendarEvent(accountId: string, event: MacEventRaw): CalendarEvent {
   // eventIdentifier is shared by every occurrence of a series; occurrenceDate is this
-  // occurrence's original start, so the ID survives the user moving one occurrence.
-  const externalId = event.isRecurring
-    ? `${event.eventIdentifier}:${event.occurrenceMs ?? event.startMs}`
-    : event.eventIdentifier
+  // occurrence's original start, so the ID survives the user moving one occurrence. Some
+  // servers may mark a detached occurrence with a "/RID=" suffix: keep the series key the same.
+  // (Spike: confirm against a real moved occurrence.)
+  const seriesId = event.eventIdentifier.replace(/\/RID=.*$/, '')
+  // All-day occurrences are floating: EventKit reports them at midnight in the Mac's current
+  // time zone, so key them by date to keep the ID when the Mac changes time zone.
+  const occurrenceMs = event.occurrenceMs ?? event.startMs
+  const occurrenceKey = event.isAllDay ? localDateKey(occurrenceMs) : String(occurrenceMs)
+  const externalId = event.isRecurring ? `${seriesId}:${occurrenceKey}` : event.eventIdentifier
   return {
     id: `macos-calendar_${externalId}`,
     externalId,
     accountId,
     provider: 'macos-calendar',
-    recurringEventId: event.isRecurring ? event.eventIdentifier : null,
+    recurringEventId: event.isRecurring ? seriesId : null,
     title: event.title.trim() || 'Untitled',
     startTime: event.startMs,
     endTime: event.endMs,
@@ -102,6 +132,8 @@ export function toMacCalendarEvent(accountId: string, event: MacEventRaw): Calen
 export class MacosCalendarProvider implements CalendarProvider {
   readonly providerType = 'macos-calendar' as const
 
+  private connectAttempt: { cancelled: boolean } | null = null
+
   isConnected(): boolean {
     return process.platform === 'darwin'
   }
@@ -111,32 +143,53 @@ export class MacosCalendarProvider implements CalendarProvider {
       throw new UnsupportedCalendarAccountError('macOS Calendar is only available on a Mac.')
     }
 
-    let { authorization } = await this.readHelper(() => macCalendarHelper.status())
-    // write-only means "Add Events Only" was chosen earlier; asking again offers full access.
-    if (authorization === 'not-determined' || authorization === 'write-only') {
-      try {
-        ;({ authorization } = await macCalendarHelper.requestAccess())
-      } catch (err) {
-        if (err instanceof MacCalendarHelperError && err.code === 'cancelled') {
-          throw new Error(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
-        }
-        throw new CalendarTransientError('Could not ask for calendar access.', { cause: err })
-      }
+    const attempt = { cancelled: false }
+    this.connectAttempt = attempt
+    const stopIfCancelled = (): void => {
+      if (attempt.cancelled) throw new Error(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
     }
-    if (authorization !== 'full') throw new MacCalendarPermissionError(authorization)
 
-    const choices = await this.readChoices()
-    const defaults = choices.filter((choice) => choice.defaultSelected).map((choice) => choice.id)
-    return {
-      id: crypto.randomUUID(),
-      provider: 'macos-calendar',
-      email: '',
-      connectedAt: Date.now(),
-      selectedCalendarIds: defaults.length > 0 ? defaults : choices.map((choice) => choice.id)
+    try {
+      let { authorization } = await this.readHelper(() => macCalendarHelper.status())
+      stopIfCancelled()
+      // write-only means "Add Events Only" was chosen earlier; asking again offers full access.
+      if (authorization === 'not-determined' || authorization === 'write-only') {
+        let answer: Awaited<ReturnType<typeof macCalendarHelper.requestAccess>>
+        try {
+          answer = await macCalendarHelper.requestAccess()
+        } catch (err) {
+          if (err instanceof MacCalendarHelperError && err.code === 'cancelled') {
+            throw new Error(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+          }
+          throw new CalendarTransientError('Could not ask for calendar access.', { cause: err })
+        }
+        stopIfCancelled()
+        // Nobody answered the prompt: that is not a refusal, and AutoDoc isn't in System
+        // Settings yet for the user to change, so let them try again.
+        if (answer.timedOut || answer.authorization === 'not-determined') {
+          throw new CalendarTransientError('The calendar access request was not answered.')
+        }
+        authorization = answer.authorization
+      }
+      if (authorization !== 'full') throw new MacCalendarPermissionError(authorization)
+
+      const defaults = defaultMacCalendarIds(await this.readChoices())
+      stopIfCancelled()
+      return {
+        id: crypto.randomUUID(),
+        provider: 'macos-calendar',
+        email: '',
+        connectedAt: Date.now(),
+        // No calendars yet: leave the choice unset and read the defaults once some exist.
+        ...(defaults.length > 0 ? { selectedCalendarIds: defaults } : {})
+      }
+    } finally {
+      if (this.connectAttempt === attempt) this.connectAttempt = null
     }
   }
 
   async cancelConnect(): Promise<void> {
+    if (this.connectAttempt) this.connectAttempt.cancelled = true
     macCalendarHelper.cancelAccessRequest()
   }
 
@@ -204,21 +257,74 @@ export class MacosCalendarProvider implements CalendarProvider {
     maxEvents: number,
     calendarIds: string[] | undefined
   ): Promise<CalendarEvent[]> {
-    // Connecting always saves a choice. Without one, read nothing: the helper must never be
-    // asked for "all calendars", which is what EventKit does with an empty list.
-    if (!calendarIds || calendarIds.length === 0) return []
+    // Never ask the helper for "all calendars", which is what EventKit does with an empty
+    // list: without a choice, read the defaults.
+    const chosen =
+      calendarIds && calendarIds.length > 0
+        ? [...new Set(calendarIds)]
+        : defaultMacCalendarIds(await this.readChoicesForFetch())
+    if (chosen.length === 0) return []
 
-    const result = await this.readHelper(() =>
-      macCalendarHelper.events(startMs, endMs, calendarIds, maxEvents)
-    )
-    if (result.authorization !== 'full') {
-      throw new ReconnectRequiredCalendarAuthError(MACOS_CALENDAR_ACCESS_OFF_MESSAGE)
+    let result = await this.readEvents(startMs, endMs, chosen, maxEvents)
+    const missing = result.missingCalendars ?? 0
+    if (missing > 0) {
+      // Counts only: calendar IDs and titles stay out of logs.
+      logAutodocEvent({
+        area: 'calendar',
+        level: 'warn',
+        message: 'Some chosen macOS calendars no longer exist',
+        context: { provider: 'macos-calendar', missing, chosen: chosen.length }
+      })
+    }
+    if (missing === chosen.length) {
+      // None of the choice exists any more (a full account resync gives calendars new IDs).
+      // Read the current defaults rather than nothing, until the user chooses again.
+      const fallback = defaultMacCalendarIds(await this.readChoicesForFetch())
+      if (fallback.length === 0) return []
+      result = await this.readEvents(startMs, endMs, fallback, maxEvents)
+    }
+
+    if (result.truncated || (result.skipped ?? 0) > 0) {
+      logAutodocEvent({
+        area: 'calendar',
+        level: 'warn',
+        message: 'Some macOS Calendar events were left out',
+        context: {
+          provider: 'macos-calendar',
+          truncated: Boolean(result.truncated),
+          skipped: result.skipped ?? 0
+        }
+      })
     }
 
     return (result.events ?? [])
       .filter((event) => event.status !== 'canceled')
       .filter((event) => event.endMs > startMs && event.startMs < endMs)
       .map((event) => toMacCalendarEvent(accountId, event))
+  }
+
+  private async readEvents(
+    startMs: number,
+    endMs: number,
+    calendarIds: string[],
+    maxEvents: number
+  ): ReturnType<typeof macCalendarHelper.events> {
+    const result = await this.readHelper(() =>
+      macCalendarHelper.events(startMs, endMs, calendarIds, maxEvents)
+    )
+    if (result.authorization !== 'full') {
+      throw new ReconnectRequiredCalendarAuthError(MACOS_CALENDAR_ACCESS_OFF_MESSAGE)
+    }
+    return result
+  }
+
+  /** Like readChoices, but a lost permission during sync asks the user to reconnect. */
+  private async readChoicesForFetch(): Promise<CalendarChoice[]> {
+    const result = await this.readHelper(() => macCalendarHelper.listCalendars())
+    if (result.authorization !== 'full') {
+      throw new ReconnectRequiredCalendarAuthError(MACOS_CALENDAR_ACCESS_OFF_MESSAGE)
+    }
+    return (result.calendars ?? []).map(toMacCalendarChoice)
   }
 
   /** Helper failures are local and usually brief (a timeout, a missing build): retry next sync. */

@@ -12,7 +12,8 @@ import {
   isMacCalendarPermissionMessage
 } from '../../../shared/calendar-errors'
 
-const { helper } = vi.hoisted(() => ({
+const { helper, logAutodocEvent } = vi.hoisted(() => ({
+  logAutodocEvent: vi.fn(),
   helper: {
     isAvailable: vi.fn(() => true),
     status: vi.fn(),
@@ -23,6 +24,8 @@ const { helper } = vi.hoisted(() => ({
   }
 }))
 
+vi.mock('../autodoc-log', () => ({ logAutodocEvent, logAutodocFailure: vi.fn() }))
+
 vi.mock('../mac-calendar-helper', async () => {
   const actual =
     await vi.importActual<typeof import('../mac-calendar-helper')>('../mac-calendar-helper')
@@ -30,7 +33,12 @@ vi.mock('../mac-calendar-helper', async () => {
 })
 
 import { MacCalendarHelperError } from '../mac-calendar-helper'
-import { MacosCalendarProvider, toMacCalendarChoice, toMacCalendarEvent } from '../macos-calendar'
+import {
+  MacosCalendarProvider,
+  defaultMacCalendarIds,
+  toMacCalendarChoice,
+  toMacCalendarEvent
+} from '../macos-calendar'
 
 function calendar(overrides: Partial<MacCalendarRaw> = {}): MacCalendarRaw {
   return {
@@ -157,6 +165,41 @@ describe('MacosCalendarProvider', () => {
       await expect(provider.connect()).rejects.toBeInstanceOf(CalendarTransientError)
     })
 
+    it('treats an unanswered prompt as temporary, not as a refusal', async () => {
+      helper.status.mockResolvedValue({ authorization: 'not-determined' })
+      helper.requestAccess.mockResolvedValueOnce({
+        authorization: 'not-determined',
+        timedOut: true
+      })
+      await expect(provider.connect()).rejects.toBeInstanceOf(CalendarTransientError)
+
+      helper.requestAccess.mockResolvedValueOnce({ authorization: 'not-determined' })
+      const error = await provider.connect().catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(CalendarTransientError)
+      expect(error).not.toBeInstanceOf(MacCalendarPermissionError)
+    })
+
+    it('stops when cancelled before the prompt appears', async () => {
+      let answerStatus: (value: { authorization: string }) => void = () => {}
+      helper.status.mockReturnValue(new Promise((resolve) => (answerStatus = resolve)))
+
+      const connecting = provider.connect()
+      await provider.cancelConnect()
+      answerStatus({ authorization: 'not-determined' })
+
+      await expect(connecting).rejects.toThrow(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+      expect(helper.requestAccess).not.toHaveBeenCalled()
+    })
+
+    it('leaves the choice unset when the Mac has no calendars yet', async () => {
+      helper.status.mockResolvedValue({ authorization: 'full' })
+      helper.listCalendars.mockResolvedValue({ authorization: 'full', calendars: [] })
+
+      const account = await provider.connect()
+
+      expect(account).not.toHaveProperty('selectedCalendarIds')
+    })
+
     it('ticks own calendars and leaves out birthdays, subscriptions and read-only calendars', async () => {
       helper.status.mockResolvedValue({ authorization: 'full' })
       helper.listCalendars.mockResolvedValue({
@@ -176,22 +219,101 @@ describe('MacosCalendarProvider', () => {
       expect(account.selectedCalendarIds).toEqual(['work', 'home'])
     })
 
-    it('ticks every calendar when none would be ticked by default', async () => {
+    it('ticks everything but birthdays and holidays when none would be ticked by default', async () => {
       helper.status.mockResolvedValue({ authorization: 'full' })
       helper.listCalendars.mockResolvedValue({
         authorization: 'full',
-        calendars: [calendar({ id: 'ro', allowsContentModifications: false })]
+        calendars: [
+          calendar({ id: 'ro', allowsContentModifications: false }),
+          calendar({ id: 'bday', type: 4, sourceType: 5 }),
+          calendar({ id: 'holidays', title: 'US Holidays', type: 3 }),
+          calendar({ id: 'rota', title: 'Team rota', type: 3 })
+        ]
       })
 
-      await expect(provider.connect()).resolves.toMatchObject({ selectedCalendarIds: ['ro'] })
+      await expect(provider.connect()).resolves.toMatchObject({
+        selectedCalendarIds: ['ro', 'rota']
+      })
     })
   })
 
   describe('reading events', () => {
-    it('never asks the helper for events without a calendar choice', async () => {
+    it('reads the default calendars when nothing is chosen, never all calendars', async () => {
+      helper.listCalendars.mockResolvedValue({
+        authorization: 'full',
+        calendars: [calendar({ id: 'work' }), calendar({ id: 'bday', type: 4 })]
+      })
+      helper.events.mockResolvedValue({ authorization: 'full', events: [] })
+
+      await provider.fetchUpcomingEvents('acct')
+      await provider.fetchRecentEvents('acct', 7, { calendarIds: [] })
+
+      expect(helper.events).toHaveBeenCalledTimes(2)
+      for (const call of helper.events.mock.calls) expect(call[2]).toEqual(['work'])
+    })
+
+    it('reads nothing when there is no choice and no calendars', async () => {
+      helper.listCalendars.mockResolvedValue({ authorization: 'full', calendars: [] })
       await expect(provider.fetchUpcomingEvents('acct')).resolves.toEqual([])
-      await expect(provider.fetchRecentEvents('acct', 7, { calendarIds: [] })).resolves.toEqual([])
       expect(helper.events).not.toHaveBeenCalled()
+    })
+
+    it('reads the defaults when none of the chosen calendars exists any more', async () => {
+      helper.listCalendars.mockResolvedValue({
+        authorization: 'full',
+        calendars: [calendar({ id: 'new-work' })]
+      })
+      helper.events
+        .mockResolvedValueOnce({ authorization: 'full', events: [], missingCalendars: 2 })
+        .mockResolvedValueOnce({
+          authorization: 'full',
+          events: [event({ calendarId: 'new-work' })],
+          missingCalendars: 0
+        })
+
+      const events = await provider.fetchUpcomingEvents('acct', {
+        calendarIds: ['old-a', 'old-b']
+      })
+
+      expect(helper.events.mock.calls[1][2]).toEqual(['new-work'])
+      expect(events).toHaveLength(1)
+      expect(logAutodocEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: { provider: 'macos-calendar', missing: 2, chosen: 2 }
+        })
+      )
+      expect(JSON.stringify(logAutodocEvent.mock.calls)).not.toContain('old-a')
+    })
+
+    it('keeps reading the chosen calendars that still exist', async () => {
+      helper.events.mockResolvedValue({
+        authorization: 'full',
+        events: [event()],
+        missingCalendars: 1
+      })
+
+      const events = await provider.fetchUpcomingEvents('acct', {
+        calendarIds: ['cal-work', 'gone']
+      })
+
+      expect(helper.events).toHaveBeenCalledTimes(1)
+      expect(helper.listCalendars).not.toHaveBeenCalled()
+      expect(events).toHaveLength(1)
+    })
+
+    it('logs counts when events were left out', async () => {
+      helper.events.mockResolvedValue({
+        authorization: 'full',
+        events: [],
+        truncated: true,
+        skipped: 2
+      })
+      await provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+      expect(logAutodocEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: { provider: 'macos-calendar', truncated: true, skipped: 2 }
+        })
+      )
     })
 
     it('reads the next seven days from the chosen calendars', async () => {
@@ -293,6 +415,37 @@ describe('toMacCalendarEvent', () => {
     expect(moved.recurringEventId).toBe('series')
   })
 
+  it('keeps the series key when a moved occurrence gets a /RID= identifier', () => {
+    const original = Date.parse('2026-12-08T10:00:00Z')
+    const moved = toMacCalendarEvent(
+      'acct',
+      event({
+        eventIdentifier: 'series/RID=123456',
+        isRecurring: true,
+        occurrenceMs: original
+      })
+    )
+    expect(moved.recurringEventId).toBe('series')
+    expect(moved.id).toBe(`macos-calendar_series:${original}`)
+  })
+
+  it('keys all-day occurrences by date, so the ID survives a time zone change', () => {
+    // Local midnight on 8 December, whatever zone the tests run in.
+    const localMidnight = new Date(2026, 11, 8).getTime()
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        eventIdentifier: 'holiday-series',
+        isRecurring: true,
+        isAllDay: true,
+        occurrenceMs: localMidnight,
+        startMs: localMidnight,
+        endMs: localMidnight + 24 * 60 * 60 * 1000
+      })
+    )
+    expect(mapped.id).toBe('macos-calendar_holiday-series:2026-12-08')
+  })
+
   it('finds a meeting link in the URL, then the location, then the notes', () => {
     expect(
       toMacCalendarEvent(
@@ -326,6 +479,15 @@ describe('toMacCalendarEvent', () => {
     )
     expect(mapped.title).toBe('Untitled')
     expect(mapped.attendees).toEqual(['me@company.com', 'pat@company.com'])
+  })
+})
+
+describe('defaultMacCalendarIds', () => {
+  it('never picks more than 25 calendars', () => {
+    const choices = Array.from({ length: 30 }, (_, i) =>
+      toMacCalendarChoice(calendar({ id: `c${i}` }))
+    )
+    expect(defaultMacCalendarIds(choices)).toHaveLength(25)
   })
 })
 

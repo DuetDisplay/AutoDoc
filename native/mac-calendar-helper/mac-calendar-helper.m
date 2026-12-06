@@ -20,7 +20,8 @@
 #include <math.h>
 #include <stdlib.h>
 
-static const NSUInteger kMaxNotesLength = 8192;
+// Teams and Outlook bodies put the join link after long boilerplate, so keep plenty.
+static const NSUInteger kMaxNotesLength = 32768;
 static const NSUInteger kMaxLocationLength = 2048;
 static const NSUInteger kMaxUrlLength = 2048;
 static const int64_t kRequestAccessTimeoutSeconds = 170;
@@ -248,6 +249,7 @@ static int RunStatus(void) {
 
 static int RunRequestAccess(void) {
   EKAuthorizationStatus status = [EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent];
+  BOOL timedOut = NO;
 
   // Also ask when write-only ("Add Events Only"), so the user can upgrade to full access.
   // Denied and restricted are reported as they are; macOS will not prompt again for those.
@@ -268,13 +270,17 @@ static int RunRequestAccess(void) {
     // while waiting, so a completion delivered on the main queue cannot deadlock us.
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:kRequestAccessTimeoutSeconds];
     while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
-      if ([deadline timeIntervalSinceNow] <= 0) break;
+      if ([deadline timeIntervalSinceNow] <= 0) {
+        timedOut = YES;
+        break;
+      }
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
     }
     status = [EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent];
   }
 
-  return PrintJSON(@{@"authorization" : AuthString(status)});
+  // timedOut: nobody answered the prompt in time, which is not the same as refusing.
+  return PrintJSON(@{@"authorization" : AuthString(status), @"timedOut" : @(timedOut)});
 }
 
 static int RunListCalendars(void) {
@@ -365,9 +371,18 @@ static int RunEvents(int argc, const char *argv[]) {
     }
   }
 
+  // Chosen calendars that no longer exist (deleted, or re-identified by a full account resync).
+  NSNumber *missing = @(wantedIds.count - calendars.count);
+
   // GUARD: an empty or nil calendars argument means ALL calendars in EventKit. Never pass it.
   if (calendars.count == 0) {
-    return PrintJSON(@{@"authorization" : @"full", @"events" : @[], @"truncated" : @NO, @"skipped" : @0});
+    return PrintJSON(@{
+      @"authorization" : @"full",
+      @"events" : @[],
+      @"truncated" : @NO,
+      @"skipped" : @0,
+      @"missingCalendars" : missing
+    });
   }
 
   NSDate *start = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)window.startMs / 1000.0];
@@ -400,7 +415,8 @@ static int RunEvents(int argc, const char *argv[]) {
     @"authorization" : @"full",
     @"events" : events,
     @"truncated" : @(truncated),
-    @"skipped" : @(skipped)
+    @"skipped" : @(skipped),
+    @"missingCalendars" : missing
   });
 }
 

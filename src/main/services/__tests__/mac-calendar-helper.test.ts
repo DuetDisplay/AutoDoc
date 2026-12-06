@@ -82,6 +82,36 @@ describe('macCalendarHelper', () => {
     expect(JSON.stringify(error)).not.toContain('colleague')
   })
 
+  it('treats a cancel that lands after the helper exited as a cancel', async () => {
+    const pending = macCalendarHelper.requestAccess()
+    macCalendarHelper.cancelAccessRequest()
+    lastChild().callback(null, '{"authorization":"full"}')
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled' })
+  })
+
+  it('keeps the exit code of a failed run, without the arguments', async () => {
+    const pending = macCalendarHelper.events(0, 1, ['colleague@example.com'], 5)
+    lastChild().callback(
+      Object.assign(new Error('Command failed: … colleague@example.com'), { code: 2 }),
+      ''
+    )
+    const error = await pending.catch((err: unknown) => err)
+    expect(error).toMatchObject({ code: 'failed', exitCode: 2 })
+    expect((error as Error).message).not.toContain('colleague')
+  })
+
+  it('reports a synchronous spawn failure without the arguments', async () => {
+    execFile.mockImplementationOnce(() => {
+      throw new TypeError('The argument contains null bytes. Received colleague\u0000@example.com')
+    })
+    const error = await macCalendarHelper
+      .events(0, 1, ['colleague\u0000@example.com'], 5)
+      .catch((err: unknown) => err)
+    expect(error).toBeInstanceOf(MacCalendarHelperError)
+    expect(JSON.stringify(error)).not.toContain('colleague')
+    expect((error as Error).message).not.toContain('colleague')
+  })
+
   it('rejects output that is not JSON', async () => {
     const pending = macCalendarHelper.listCalendars()
     lastChild().callback(null, 'not json')

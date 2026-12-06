@@ -149,6 +149,10 @@ verify_app_calendar_access() {
   if grep -q 'Signature=adhoc' <<<"$signature_info"; then
     die "macOS Calendar helper is only ad-hoc signed: ${helper_path}. Fix afterPack resource signing."
   fi
+  # codesign -dv prints e.g. "flags=0x10000(runtime)" for a Hardened Runtime signature.
+  if ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<<"$signature_info"; then
+    die "macOS Calendar helper is not signed with Hardened Runtime: ${helper_path}. Fix afterPack resource signing."
+  fi
   local helper_entitlements
   helper_entitlements="$(codesign -d --entitlements - "$helper_path" 2>/dev/null || true)"
   if ! grep -q 'com.apple.security.personal-information.calendars' <<<"$helper_entitlements"; then

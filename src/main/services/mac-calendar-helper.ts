@@ -52,7 +52,9 @@ export interface MacEventRaw {
 export class MacCalendarHelperError extends Error {
   constructor(
     readonly command: string,
-    readonly code: 'not-found' | 'cancelled' | 'timeout' | 'failed' | 'bad-output'
+    readonly code: 'not-found' | 'cancelled' | 'timeout' | 'failed' | 'bad-output',
+    /** The helper's exit code when it ran and failed: 2 is a usage error, 1 an output error. */
+    readonly exitCode: number | null = null
   ) {
     // Deliberately no arguments, stdout or stderr in the message: execFile's own error text
     // is "Command failed: <path> events … --calendar <id> …", and failures get logged.
@@ -73,29 +75,45 @@ function run<T>(args: string[], timeoutMs: number, trackAsAccessRequest = false)
       child: null,
       cancelled: false
     }
-    entry.child = execFile(
-      helperPath,
-      args,
-      { timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' },
-      (error, stdout) => {
-        if (pendingAccessRequest?.child === entry.child) pendingAccessRequest = null
-        if (error) {
-          // error.killed is true for both kill() and a timeout; our flag tells them apart.
-          const code = entry.cancelled
-            ? 'cancelled'
-            : (error as { killed?: boolean }).killed
-              ? 'timeout'
-              : 'failed'
-          reject(new MacCalendarHelperError(command, code))
-          return
+    try {
+      entry.child = execFile(
+        helperPath,
+        args,
+        { timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' },
+        (error, stdout) => {
+          if (pendingAccessRequest?.child === entry.child) pendingAccessRequest = null
+          // A cancel that lands after the helper exited still counts: the caller gave up.
+          if (entry.cancelled) {
+            reject(new MacCalendarHelperError(command, 'cancelled'))
+            return
+          }
+          if (error) {
+            // error.killed is true for both kill() and a timeout; the flag above tells them apart.
+            const failure = error as { killed?: boolean; code?: unknown }
+            reject(
+              failure.killed
+                ? new MacCalendarHelperError(command, 'timeout')
+                : new MacCalendarHelperError(
+                    command,
+                    'failed',
+                    typeof failure.code === 'number' ? failure.code : null
+                  )
+            )
+            return
+          }
+          try {
+            resolve(JSON.parse(stdout) as T)
+          } catch {
+            reject(new MacCalendarHelperError(command, 'bad-output'))
+          }
         }
-        try {
-          resolve(JSON.parse(stdout) as T)
-        } catch {
-          reject(new MacCalendarHelperError(command, 'bad-output'))
-        }
-      }
-    )
+      )
+    } catch {
+      // execFile throws synchronously for some arguments (a NUL byte), with the arguments in
+      // its message. Report it without them.
+      reject(new MacCalendarHelperError(command, 'failed'))
+      return
+    }
     if (trackAsAccessRequest) {
       pendingAccessRequest = entry as { child: ChildProcess; cancelled: boolean }
     }
@@ -112,7 +130,7 @@ export const macCalendarHelper = {
   },
 
   /** Shows the macOS permission prompt when access is undecided or write-only; waits for the answer. */
-  requestAccess(): Promise<{ authorization: MacCalendarAuthorization }> {
+  requestAccess(): Promise<{ authorization: MacCalendarAuthorization; timedOut?: boolean }> {
     return run(['request-access'], 180_000, true)
   },
 
@@ -139,6 +157,8 @@ export const macCalendarHelper = {
     events?: MacEventRaw[]
     truncated?: boolean
     skipped?: number
+    /** Chosen calendars that no longer exist on this Mac. */
+    missingCalendars?: number
   }> {
     return run(
       [
