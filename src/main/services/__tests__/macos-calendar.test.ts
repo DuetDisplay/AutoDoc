@@ -310,7 +310,7 @@ describe('MacosCalendarProvider', () => {
       expect(events).toHaveLength(1)
     })
 
-    it('logs counts when events were left out', async () => {
+    it('logs counts when events were left out, once per change', async () => {
       helper.events.mockResolvedValue({
         authorization: 'full',
         events: [],
@@ -318,11 +318,13 @@ describe('MacosCalendarProvider', () => {
         skipped: 2
       })
       await provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+      await provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
       expect(logAutodocEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           context: { provider: 'macos-calendar', truncated: true, skipped: 2 }
         })
       )
+      expect(logAutodocEvent).toHaveBeenCalledTimes(1)
     })
 
     it('reads the next seven days from the chosen calendars', async () => {

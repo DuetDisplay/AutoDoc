@@ -203,9 +203,13 @@ static NSArray<NSDictionary *> *AttendeeDictionaries(EKEvent *event) {
 // time zone. The app keys all-day occurrences on it, so their IDs survive a time zone change.
 static id OccurrenceDay(NSDate *occurrence) {
   if (!occurrence) return [NSNull null];
-  NSDateComponents *parts = [[NSCalendar currentCalendar]
-      components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
-        fromDate:occurrence];
+  // Gregorian in the local time zone, whatever calendar system the user prefers, so the
+  // key stays the same if they change that setting.
+  NSCalendar *gregorian = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+  gregorian.timeZone = [NSTimeZone localTimeZone];
+  NSDateComponents *parts =
+      [gregorian components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
+                   fromDate:occurrence];
   return [NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)parts.year, (long)parts.month,
                                     (long)parts.day];
 }

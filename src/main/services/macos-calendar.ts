@@ -137,6 +137,7 @@ export class MacosCalendarProvider implements CalendarProvider {
 
   private connectAttempt: { cancelled: boolean } | null = null
   private lastMissingCount = 0
+  private lastLeftOut = 'false:0'
 
   isConnected(): boolean {
     return process.platform === 'darwin'
@@ -287,7 +288,8 @@ export class MacosCalendarProvider implements CalendarProvider {
     // the helper reads nothing. Never fall back to other calendars here: the user may have
     // left them out on purpose. The picker shows the change and asks them to choose again.
 
-    if (result.truncated || (result.skipped ?? 0) > 0) {
+    const leftOut = `${Boolean(result.truncated)}:${result.skipped ?? 0}`
+    if (leftOut !== this.lastLeftOut && (result.truncated || (result.skipped ?? 0) > 0)) {
       logAutodocEvent({
         area: 'calendar',
         level: 'warn',
@@ -299,6 +301,8 @@ export class MacosCalendarProvider implements CalendarProvider {
         }
       })
     }
+
+    this.lastLeftOut = leftOut
 
     return (result.events ?? [])
       .filter((event) => event.status !== 'canceled')
