@@ -276,13 +276,38 @@ describe('GoogleCalendarProvider calendar choice', () => {
       expect(JSON.stringify(error)).not.toContain('colleague')
     })
 
-    it('fails the sync when the primary calendar cannot be read, even if others can', async () => {
+    it('keeps the other calendars when the primary calendar fails briefly', async () => {
       eventsByCalendar({
-        'me@example.com': googleError(
+        'me@example.com': googleError(503, 'backendError', 'Backend Error'),
+        'team@group.calendar.google.com': [googleEvent('other', 9)]
+      })
+
+      const events = await provider.fetchUpcomingEvents('acct', {
+        calendarIds: ['me@example.com', 'team@group.calendar.google.com']
+      })
+
+      expect(events.map((event) => event.id)).toEqual(['google_other'])
+    })
+
+    it('still reports a rate limit as temporary once request details are removed', async () => {
+      eventsByCalendar({
+        primary: googleError(
           403,
           'rateLimitExceeded',
           "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'"
-        ),
+        )
+      })
+
+      const error = await provider.fetchUpcomingEvents('acct').catch((err: unknown) => err)
+
+      expect(isTransientCalendarError(error)).toBe(true)
+      expect(JSON.stringify(error)).not.toContain('colleague')
+      expect(JSON.stringify(error)).not.toContain('Bearer')
+    })
+
+    it('fails the sync when the chosen primary calendar is missing, even if others can be read', async () => {
+      eventsByCalendar({
+        'me@example.com': googleError(404, 'notFound', 'Not Found'),
         'team@group.calendar.google.com': [googleEvent('other', 9)]
       })
 
@@ -292,10 +317,7 @@ describe('GoogleCalendarProvider calendar choice', () => {
         })
         .catch((err: unknown) => err)
 
-      // Still classified as a rate limit after the request details are removed.
-      expect(isTransientCalendarError(error)).toBe(true)
-      expect(JSON.stringify(error)).not.toContain('colleague')
-      expect(JSON.stringify(error)).not.toContain('Bearer')
+      expect(isMissingGoogleCalendarError(error)).toBe(true)
     })
 
     it('fails the sync when the default primary calendar is missing', async () => {
@@ -313,11 +335,15 @@ describe('GoogleCalendarProvider calendar choice', () => {
         'b@group.calendar.google.com': googleError(403, 'forbidden')
       })
 
-      await expect(
-        provider.fetchUpcomingEvents('acct', {
+      const error = await provider
+        .fetchUpcomingEvents('acct', {
           calendarIds: ['a@group.calendar.google.com', 'b@group.calendar.google.com']
         })
-      ).rejects.toBeInstanceOf(Error)
+        .catch((err: unknown) => err)
+
+      expect(isMissingGoogleCalendarError(error)).toBe(true)
+      expect(error).not.toHaveProperty('config')
+      expect(error).not.toHaveProperty('response')
     })
 
     it('keeps one copy of an event found in two calendars under different titles, preferring the primary', async () => {

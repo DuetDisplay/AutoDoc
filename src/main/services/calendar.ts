@@ -419,7 +419,9 @@ export class GoogleCalendarProvider implements CalendarProvider {
 
     // The same event can sit in two chosen calendars (a colleague's and yours) with different
     // titles, for example when it is private in theirs. Keep one copy per event ID, so auto-record
-    // choices and list keys stay unique, and prefer the copy from the primary calendar.
+    // choices and list keys stay unique, and prefer the copy from the primary calendar. Google
+    // event IDs are only unique per calendar, so two unrelated imported events could share one;
+    // that is rare, and losing one of them beats duplicate IDs.
     const byId = new Map<string, CalendarEvent>()
     const failures: { index: number; calendarId: string; reason: unknown }[] = []
     results.forEach((result, index) => {
@@ -436,12 +438,17 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const events = [...byId.values()].sort((a, b) => a.startTime - b.startTime)
     if (failures.length === 0) return events
 
-    // The user's own calendar matters most: if it can't be read, fail the sync so the manager
-    // keeps the last good list instead of one without the user's meetings. The same when no
-    // calendar could be read. Otherwise skip the calendars that failed: one calendar someone
-    // stopped sharing must not lock the whole account into "reconnect" or into failing.
-    const primaryFailure = failures.find((failure) =>
-      this.isPrimaryCalendarId(client, failure.calendarId)
+    // An account problem (rejected token, missing scope) or a missing primary calendar fails the
+    // sync, as it did before calendar choice: the manager marks or logs the account. So does a
+    // sync where nothing could be read. Otherwise skip the calendars that failed, including a
+    // primary that failed briefly: the manager drops a failed account's events for the cycle, so
+    // failing here would also hide the calendars that were read. One calendar someone stopped
+    // sharing must not lock the whole account into "reconnect".
+    const primaryFailure = failures.find(
+      (failure) =>
+        this.isPrimaryCalendarId(client, failure.calendarId) &&
+        (failure.reason instanceof ReconnectRequiredCalendarAuthError ||
+          isMissingGoogleCalendarError(failure.reason))
     )
     if (primaryFailure) throw withoutRequestDetails(primaryFailure.reason)
     if (failures.length === ids.length) {
