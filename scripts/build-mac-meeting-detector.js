@@ -1,3 +1,5 @@
+// Builds the macOS native helpers (meeting detector and Calendar helper).
+// The file and npm script keep the meeting-detector name so package.json call sites don't change.
 const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
@@ -7,48 +9,88 @@ if (process.platform !== 'darwin') {
 }
 
 const repoRoot = path.resolve(__dirname, '..')
-const sourcePath = path.join(repoRoot, 'native', 'mac-meeting-detector', 'mac-meeting-detector.mm')
-const outputDir = path.join(repoRoot, 'native', 'mac-meeting-detector', 'bin')
-const outputPath = path.join(outputDir, 'mac-meeting-detector')
 
-if (isUpToDate(outputPath, [sourcePath, __filename])) {
+// Must match mac.minimumSystemVersion in electron-builder.yml. Without it the
+// binaries are stamped with the build machine's macOS version.
+const MACOS_DEPLOYMENT_TARGET = '14.0'
+
+const targets = [
+  {
+    name: 'mac meeting detector',
+    source: 'native/mac-meeting-detector/mac-meeting-detector.mm',
+    output: 'native/mac-meeting-detector/bin/mac-meeting-detector',
+    compiler: 'clang++',
+    flags: ['-std=c++17'],
+    frameworks: ['AppKit', 'CoreAudio']
+  },
+  {
+    name: 'mac calendar helper',
+    source: 'native/mac-calendar-helper/mac-calendar-helper.m',
+    output: 'native/mac-calendar-helper/bin/mac-calendar-helper',
+    compiler: 'clang',
+    flags: [],
+    frameworks: ['Foundation', 'EventKit', 'AppKit']
+  }
+]
+
+const pendingTargets = targets.filter(
+  (target) =>
+    !isUpToDate(path.join(repoRoot, target.output), [
+      path.join(repoRoot, target.source),
+      __filename
+    ])
+)
+
+if (pendingTargets.length === 0) {
   process.exit(0)
 }
 
-const clangPath = readXcrunOutput(['--find', 'clang++'])
 const sdkPath = readXcrunOutput(['--sdk', 'macosx', '--show-sdk-path'])
-if (!clangPath || !sdkPath) {
-  console.error('Could not resolve Xcode command line tools for mac meeting detector.')
+if (!sdkPath) {
+  console.error('Could not resolve the macOS SDK for the native macOS helpers.')
   process.exit(1)
 }
 
-fs.mkdirSync(outputDir, { recursive: true })
+for (const target of pendingTargets) {
+  buildTarget(target)
+}
 
-const result = spawnSync(
-  clangPath,
-  [
-    '-std=c++17',
-    '-O2',
-    '-fobjc-arc',
-    '-isysroot',
-    sdkPath,
-    sourcePath,
-    '-o',
-    outputPath,
-    '-framework',
-    'AppKit',
-    '-framework',
-    'CoreAudio'
-  ],
-  {
-    cwd: repoRoot,
-    stdio: 'inherit',
-    env: process.env
+function buildTarget(target) {
+  const compilerPath = readXcrunOutput(['--find', target.compiler])
+  if (!compilerPath) {
+    console.error(`Could not resolve Xcode command line tools for ${target.name}.`)
+    process.exit(1)
   }
-)
 
-if (result.status !== 0) {
-  process.exit(result.status ?? 1)
+  const sourcePath = path.join(repoRoot, target.source)
+  const outputPath = path.join(repoRoot, target.output)
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true })
+
+  const result = spawnSync(
+    compilerPath,
+    [
+      ...target.flags,
+      '-O2',
+      '-fobjc-arc',
+      `-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET}`,
+      '-isysroot',
+      sdkPath,
+      sourcePath,
+      '-o',
+      outputPath,
+      ...target.frameworks.flatMap((framework) => ['-framework', framework])
+    ],
+    {
+      cwd: repoRoot,
+      stdio: 'inherit',
+      env: process.env
+    }
+  )
+
+  if (result.status !== 0) {
+    console.error(`Failed to build ${target.name}.`)
+    process.exit(result.status ?? 1)
+  }
 }
 
 function readXcrunOutput(args) {
