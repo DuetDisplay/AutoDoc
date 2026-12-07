@@ -1,12 +1,14 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { access } from 'node:fs/promises'
+import { OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
 import type { CalendarAccount, CalendarEvent } from '../../shared/types'
 import type { CalendarProvider } from './calendar-types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
   OutlookNotRunningError,
+  OutlookStartingError,
   ReconnectRequiredCalendarAuthError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
@@ -20,6 +22,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 const ACCOUNT_MISMATCH_ERROR = 'ACCOUNT_MISMATCH_ERROR'
 const OUTLOOK_NOT_RUNNING_ERROR = 'OUTLOOK_NOT_RUNNING_ERROR'
+const OUTLOOK_STARTING_ERROR = 'OUTLOOK_STARTING_ERROR'
 
 const OUTLOOK_PATHS = [
   // Click-to-Run — 64-bit (Microsoft 365, Office 2021, Office 2024)
@@ -98,13 +101,15 @@ function getStdErrMessage(error: unknown): string | null {
 // runs while a just-opened Outlook still has focus reports "not running" and serves the cached
 // events; the next sync attaches. A New-Object fallback for that case was tried and dropped: it
 // spawned short-lived -Embedding processes and could leave a hidden Outlook behind a hung one.
+// A read-only process check (an Outlook with a window in this session) tells "still starting"
+// from "not running".
 const COM_ACCOUNT_SCRIPT = [
   `try {`,
   `  $ErrorActionPreference = "Stop";`,
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
   `  $outlook = $null;`,
   `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
-  `  if ($null -eq $outlook) { throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
+  `  if ($null -eq $outlook) { $sid = (Get-Process -Id $PID).SessionId; $starting = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 }).Count -gt 0; if ($starting) { throw $env:AUTODOC_OUTLOOK_STARTING_ERROR }; throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -127,7 +132,7 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
   `  $outlook = $null;`,
   `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
-  `  if ($null -eq $outlook) { throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
+  `  if ($null -eq $outlook) { $sid = (Get-Process -Id $PID).SessionId; $starting = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 }).Count -gt 0; if ($starting) { throw $env:AUTODOC_OUTLOOK_STARTING_ERROR }; throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -344,11 +349,15 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       try {
         raw = JSON.parse(
           await runPowerShell(COM_ACCOUNT_SCRIPT, {
-            AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR
+            AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR,
+            AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
           })
         ) as ComOutlookAccount
       } catch (error) {
         const detail = getStdErrMessage(error)
+        if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
+          throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, { cause: error })
+        }
         if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
           throw new OutlookNotRunningError(
             'Outlook (classic) is not running. Open Outlook, then connect again.',
@@ -457,7 +466,8 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
         AUTODOC_END_ISO: padded.endIso,
         AUTODOC_MAX_EVENTS: MAX_EVENTS.toString(),
         AUTODOC_ACCOUNT_MISMATCH_ERROR: ACCOUNT_MISMATCH_ERROR,
-        AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR
+        AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR,
+        AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
       })
       payload = JSON.parse(stdout) as ComEventsPayload
     } catch (error) {
@@ -467,6 +477,8 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
         throw new ReconnectRequiredCalendarAuthError(
           'Local Outlook (classic) needs to be reconnected to resume calendar sync.'
         )
+      } else if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
+        throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, { cause: error })
       } else if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
         throw new OutlookNotRunningError(
           'Outlook (classic) is not running. Open Outlook to sync the local calendar.',

@@ -5,6 +5,7 @@ import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
   OutlookNotRunningError,
+  OutlookStartingError,
   ReconnectRequiredCalendarAuthError
 } from '../calendar-error-classification'
 
@@ -117,6 +118,13 @@ function expectAttachOnly(script: string): void {
   const notRunningIdx = script.indexOf('throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR')
   expect(notRunningIdx).toBeGreaterThan(0)
   expect(notRunningIdx).toBeLessThan(script.indexOf('$outlook.Session'))
+  // A user-visible Outlook in this session that is not attachable yet is "starting", read-only.
+  expect(script).toContain('Get-Process -Name OUTLOOK')
+  expect(script).toContain('$_.MainWindowHandle -ne 0')
+  expect(script).toContain('$_.SessionId -eq $sid')
+  const startingIdx = script.indexOf('throw $env:AUTODOC_OUTLOOK_STARTING_ERROR')
+  expect(startingIdx).toBeGreaterThan(0)
+  expect(startingIdx).toBeLessThan(notRunningIdx)
 }
 
 const CLIXML_PREFIX =
@@ -233,6 +241,17 @@ describe('LocalOutlookCalendarProvider', () => {
     await expect(result).rejects.toThrow(/Outlook \(classic\) is not running/)
   })
 
+  it('connect reports Outlook still starting as a not-running subclass', async () => {
+    usePlatform('win32')
+    respondWithStderr('OUTLOOK_STARTING_ERROR\r\n')
+    const result = new LocalOutlookCalendarProvider().connect()
+    await expect(result).rejects.toBeInstanceOf(OutlookStartingError)
+    await expect(result).rejects.toBeInstanceOf(OutlookNotRunningError)
+    await expect(result).rejects.toThrow(
+      'Classic Outlook is still starting. Wait a minute or two, then try again.'
+    )
+  })
+
   describe('last known events while Outlook is closed', () => {
     const appointment = (id: string, startH: number, endH: number) => ({
       EntryID: id,
@@ -271,6 +290,20 @@ describe('LocalOutlookCalendarProvider', () => {
 
       expect(events.map((e) => e.externalId)).toEqual(['bbb222'])
       expect(warn).toHaveBeenCalled()
+      warn.mockRestore()
+    })
+
+    it('serves cached events when Outlook is still starting', async () => {
+      usePlatform('win32')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const provider = new LocalOutlookCalendarProvider()
+      const account = await connectAndFetch(provider)
+
+      vi.setSystemTime(NOW + 3 * 60 * 60 * 1000)
+      respondWithStderr('OUTLOOK_STARTING_ERROR\r\n')
+      const events = await provider.fetchUpcomingEvents(account.id)
+
+      expect(events.map((e) => e.externalId)).toEqual(['bbb222'])
       warn.mockRestore()
     })
 

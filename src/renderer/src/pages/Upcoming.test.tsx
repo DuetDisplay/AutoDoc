@@ -15,6 +15,7 @@ import { I18nProvider } from '../services/i18n'
 import { applyDocumentLanguage } from '../services/document-language'
 import { translate } from '../../../shared/i18n'
 import { UI_LANGUAGE_CODES } from '../../../shared/ui-language'
+import { OUTLOOK_STARTING_MESSAGE } from '../../../shared/calendar-errors'
 import { en } from '../../../shared/i18n/messages/en'
 
 describe('Upcoming', () => {
@@ -127,6 +128,35 @@ describe('Upcoming', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/open classic outlook, then try again/i)
     expect(alert).not.toHaveTextContent(/permission/i)
+  })
+
+  it('shows a still-starting message when classic Outlook is open but not attachable yet', async () => {
+    installMockElectronApi({
+      'calendar:get-accounts': () => [],
+      'calendar:get-events': () => [],
+      'calendar:get-local-outlook-availability': () => ({
+        platform: 'win32',
+        outlookInstalled: true
+      }),
+      'calendar:connect': () => {
+        throw new Error(
+          `Error invoking remote method 'calendar:connect': Error: ${OUTLOOK_STARTING_MESSAGE}`
+        )
+      }
+    })
+
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/classic outlook is still starting/i)
+    expect(alert).not.toHaveTextContent(/open classic outlook/i)
   })
 
   it('renders "All day" instead of a midnight time range for all-day events', async () => {

@@ -207,6 +207,8 @@ export const en = {
     "We couldn't connect {provider}. Check the permission prompt and try again.",
   'upcoming.connectLocalOutlookFailed':
     "We couldn't connect Local Outlook (classic). Open classic Outlook, then try again.",
+  'upcoming.localOutlookStarting':
+    'Classic Outlook is still starting. Wait a minute or two, then try again.',
   'upcoming.allDay': 'All day',
   'upcoming.googleCalendar': 'Google Calendar',
   'upcoming.microsoftOutlook': 'Microsoft Outlook',

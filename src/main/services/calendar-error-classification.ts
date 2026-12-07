@@ -1,3 +1,4 @@
+import { OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
 import { isTransientNetworkError } from './network-error-classification'
 
 export const CALENDAR_CONNECTION_CANCELLED_MESSAGE = 'Calendar connection cancelled'
@@ -19,6 +20,14 @@ export class OutlookNotRunningError extends CalendarTransientError {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options)
     this.name = 'OutlookNotRunningError'
+  }
+}
+
+/** Outlook has a window but is not attachable over COM yet (late during startup). */
+export class OutlookStartingError extends OutlookNotRunningError {
+  constructor(message: string = OUTLOOK_STARTING_MESSAGE, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'OutlookStartingError'
   }
 }
 
