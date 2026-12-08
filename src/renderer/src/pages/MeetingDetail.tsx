@@ -1,5 +1,6 @@
 import { useChatStore } from '../stores/chat'
 import { useToastStore } from '../stores/toast'
+import { useRecordingStore } from '../stores/recording'
 import { useAskAiAvailable } from '../stores/ask-ai-availability'
 import { formatUiDuration } from '../../../shared/i18n/format'
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -1652,6 +1653,10 @@ export function MeetingDetail() {
     }
   }, [id, transcriptionStatus, segmentationStatus])
 
+  // This meeting is still being recorded: its language and processing can't change yet.
+  const liveRecordingMeetingId = useRecordingStore((s) => (s.isRecording ? s.meetingId : null))
+  const recordingBusy = id != null && liveRecordingMeetingId === id
+
   // Queued jobs are safe to delete: only a running job holds the meeting's files open.
   const deleteBlocked =
     detail?.deleteBlocked === true ||
@@ -2231,6 +2236,7 @@ export function MeetingDetail() {
                         // One engine download at a time, whichever meeting started it.
                         preparingReprocessLanguage !== null ||
                         detail?.isFinalizing === true ||
+                        recordingBusy ||
                         transcriptionBusy
                       }
                       availability={{
@@ -2272,7 +2278,7 @@ export function MeetingDetail() {
                   </div>
                   <button
                     onClick={() => void handleReprocessTranscript()}
-                    disabled={reprocessLanguagePending || transcriptionBusy}
+                    disabled={reprocessLanguagePending || transcriptionBusy || recordingBusy}
                     className="i18n-btn shrink-0 px-3 py-1.5 text-[11.5px] font-semibold rounded-lg bg-sage-light text-sage-dark hover:bg-bg-card disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     {transcriptionStatus === 'transcribing' || transcriptionStatus === 'diarizing'
@@ -2293,6 +2299,7 @@ export function MeetingDetail() {
                   <button
                     onClick={handleReprocessNotes}
                     disabled={
+                      recordingBusy ||
                       transcriptionStatus !== 'complete' ||
                       // Notes read the recording's language, so a pending pick
                       // would still produce notes in the old one.

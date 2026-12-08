@@ -585,10 +585,22 @@ export class DetectionService {
         }
         const windowClosed = await this.isRecordedWindowClosed()
         const providerObservation = await this.getActiveProvider()
-        const trackedProviderId = this.recordingService.getState().trackedMeetingProviderId ?? null
+        const recordingState = this.recordingService.getState()
+        const trackedProviderId = recordingState.trackedMeetingProviderId ?? null
+        // The calendar link can name a different provider than the app that owns the recorded window
+        // (a Meet link on a call held in native Zoom), so also match the observed app to that window.
+        // Only an unambiguous title counts: "Meet - Zoom sync" names two apps and is not Zoom's window.
+        const trackedWindowName = recordingState.trackedMeetingSourceName ?? ''
+        const matchingApps = MEETING_APP_PATTERNS.filter(({ pattern }) =>
+          pattern.test(trackedWindowName)
+        )
+        const observedOwnsTrackedWindow =
+          matchingApps.length === 1 && matchingApps[0].name === providerObservation.provider?.name
         if (
           providerObservation.provider &&
-          (!trackedProviderId || providerObservation.provider.id === trackedProviderId)
+          (!trackedProviderId ||
+            providerObservation.provider.id === trackedProviderId ||
+            observedOwnsTrackedWindow)
         ) {
           this.sawNativeProvider = true
         }

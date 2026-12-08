@@ -1,5 +1,6 @@
 import { useChatStore } from '../stores/chat'
 import { useToastStore } from '../stores/toast'
+import { useRecordingStore } from '../stores/recording'
 import { render, screen, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -243,6 +244,39 @@ describe('memory failure guidance', () => {
       await userEvent.click(picker())
       await userEvent.click(screen.getByRole('option', { name: /German/ }))
     }
+
+    it.each([
+      ['recording this meeting', 'test-123', true],
+      ['recording another meeting', 'other-456', false]
+    ])(
+      'is %s: locks the picker and both Reprocess buttons only for this meeting',
+      async (_label, recordingId, locked) => {
+        installLanguageApi()
+        useRecordingStore.getState().setRecordingState({
+          isRecording: true,
+          meetingId: recordingId,
+          startedAt: Date.now(),
+          sourceId: 'window:1',
+          sourceName: 'Zoom Meeting',
+          recordingIntent: null,
+          trackedMeetingSourceId: null,
+          trackedMeetingSourceName: null,
+          trackedMeetingProviderId: null
+        })
+        await renderMeetingDetail()
+        await openSettingsTab()
+        await vi.waitFor(() => expect(reprocessButtons()).toHaveLength(2))
+        if (locked) {
+          expect(picker()).toBeDisabled()
+          expect(reprocessTranscript()).toBeDisabled()
+          expect(reprocessNotes()).toBeDisabled()
+        } else {
+          await vi.waitFor(() => expect(picker()).toBeEnabled())
+          expect(reprocessTranscript()).toBeEnabled()
+          expect(reprocessNotes()).toBeEnabled()
+        }
+      }
+    )
 
     it('prepares the picked language, reprocesses in it, and shows it once the transcript succeeds', async () => {
       const api = installLanguageApi()
