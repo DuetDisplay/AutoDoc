@@ -94,8 +94,9 @@ sync. The announcement is reviewed with the release PR.
 
 The release workflow uses that file as the GitHub release body when it creates
 a release. When a release already exists, its notes are left intact. Keep the
-file and any manually created release notes in sync to avoid a follow-up README
-PR. The release publisher uses the file from the validated release commit.
+file and any manually created release notes in sync. Editing a published
+release does not update the README; change its announcement through a PR. The
+release publisher uses the file from the validated release commit.
 
 The preparation workflow only handles same-repository PRs that increase the
 package version and contain the corresponding notes file. It executes scripts
@@ -104,12 +105,10 @@ Configure `RELEASE_DOCS_TOKEN` with Contents write access for the bot commit to
 trigger normal PR checks; without it, GitHub's default token may not trigger
 those checks, and they may need to be run separately.
 
-The **Update README Release** workflow remains a fallback for releases
-published or edited outside this process. It reads the latest published stable
-release and opens a PR when its announcement differs. A newer prepared README
-announcement is retained until that release is published. Drafts and
-prereleases do not update it. Both workflows preserve the surrounding README
-and use `/releases/latest` for download and release-note links.
+Every public release goes through a release PR, so there is no separate
+post-release README workflow. The preparation workflow preserves the
+surrounding README and uses `/releases/latest` for download and release-note
+links.
 
 Only the text between `latest-release:start` and `latest-release:end` in
 `README.md` is managed by the release announcement scripts. Keep feature
