@@ -510,6 +510,34 @@ describe('WhisperManager', () => {
         expect(runSetup).not.toHaveBeenCalled()
         expect(statuses).not.toContainEqual(expect.objectContaining({ phase: 'ready' }))
       })
+
+      it('joins a setup that starts while the installed files are being checked', async () => {
+        let releaseFileCheck: () => void = () => {}
+        const fileCheckGate = new Promise<void>((resolve) => (releaseFileCheck = resolve))
+        vi.spyOn(internals, 'getMissingExpectedFiles').mockImplementation(async () => {
+          await fileCheckGate
+          return []
+        })
+        let finishSetup: () => void = () => {}
+        runSetup.mockImplementation(() => new Promise<void>((resolve) => (finishSetup = resolve)))
+        const statuses: unknown[] = []
+        manager.on('setup-status', (status) => statuses.push(status))
+
+        const picking = manager.prepareMeetingLanguage('en', picker)
+        await vi.waitFor(() => expect(internals.getMissingExpectedFiles).toHaveBeenCalled())
+        const retry = manager.startSetup()
+        releaseFileCheck()
+        let pickerSettled = false
+        void picking.then(() => (pickerSettled = true))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        expect(runSetup).toHaveBeenCalledTimes(1)
+        expect(statuses).not.toContainEqual(expect.objectContaining({ phase: 'ready' }))
+        expect(pickerSettled).toBe(false)
+        finishSetup()
+        await Promise.all([picking, retry])
+        expect(statuses).not.toContainEqual(expect.objectContaining({ phase: 'ready' }))
+      })
     })
 
     it('installs only the Windows multilingual route and skips English Distil setup', async () => {

@@ -1351,10 +1351,23 @@ export class WhisperManager extends EventEmitter {
    */
   private async isInstalledEnglishEngineReusable(): Promise<boolean> {
     if (!IS_WIN || this.setupPromise || this.windowsProfileResolutionPromise) return false
-    if (this.setupStatus.phase === 'error') return false
+    if (this.hasSetupFailed()) return false
     const profile = this.selectedWindowsProfile
     if (!profile || !ENGLISH_WINDOWS_BACKEND_IDS.has(profile.id)) return false
-    return this.areSelectedEngineFilesPresent()
+    if (!(await this.areSelectedEngineFilesPresent())) return false
+    // A setup, profile change or failure can start while the files are checked; the caller then
+    // falls back to startSetup() and joins that setup instead of reporting ready.
+    return (
+      !this.setupPromise &&
+      !this.windowsProfileResolutionPromise &&
+      !this.hasSetupFailed() &&
+      this.selectedWindowsProfile === profile
+    )
+  }
+
+  /** Read through a method so the check after an await isn't narrowed away by TypeScript. */
+  private hasSetupFailed(): boolean {
+    return this.setupStatus.phase === 'error'
   }
 
   private async runMeetingLanguageSetup(
