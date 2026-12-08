@@ -595,6 +595,141 @@ describe('memory failure guidance', () => {
     })
   })
 
+  describe('reprocess language survives leaving the page', () => {
+    const picker = () => screen.getByRole('button', { name: /meeting language/i })
+    const reprocessButtons = () => screen.getAllByRole('button', { name: 'Reprocess', exact: true })
+    const baseDetail = {
+      title: 'Test Meeting',
+      sourceName: 'Zoom',
+      date: 1,
+      durationSeconds: 300
+    }
+
+    function renderApp(entry = '/recordings/test-123') {
+      return render(
+        <MemoryRouter initialEntries={[entry]}>
+          <Link to="/elsewhere">Leave</Link>
+          <Link to="/recordings/test-123">Back</Link>
+          <Routes>
+            <Route path="/recordings/:id" element={<MeetingDetail />} />
+            <Route path="/elsewhere" element={<div>Elsewhere</div>} />
+          </Routes>
+        </MemoryRouter>
+      )
+    }
+
+    async function pickGermanAndLeave(finishRef: { finish?: () => void }, retry?: () => void) {
+      const api = window.electronAPI as unknown as MockElectronAPI
+      api.setHandler('transcription:get-status', 'complete')
+      api.setHandler(
+        'whisper:prepare-meeting-language',
+        () =>
+          new Promise<void>((resolve) => {
+            finishRef.finish = resolve
+          })
+      )
+      api.setHandler('transcription:retry', retry ?? (() => undefined))
+      await act(async () => {
+        renderApp()
+      })
+      await userEvent.click(screen.getByRole('button', { name: 'Settings', exact: true }))
+      await userEvent.click(picker())
+      await userEvent.click(screen.getByRole('option', { name: /German/ }))
+      expect(picker()).toBeDisabled()
+      await userEvent.click(screen.getByRole('link', { name: 'Leave' }))
+      expect(screen.getByText('Elsewhere')).toBeInTheDocument()
+      return api
+    }
+
+    async function comeBack() {
+      await userEvent.click(screen.getByRole('link', { name: 'Back' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Settings', exact: true }))
+      await vi.waitFor(() => expect(reprocessButtons()).toHaveLength(2))
+    }
+
+    it('keeps the pick, its progress and the notes hold when the page is reopened mid-download', async () => {
+      const handle: { finish?: () => void } = {}
+      const api = await pickGermanAndLeave(handle)
+      api.setHandler('whisper:get-setup-status', {
+        phase: 'downloading-model',
+        percent: 19,
+        meetingLanguage: 'de'
+      })
+      await comeBack()
+
+      expect(picker()).toHaveTextContent('German')
+      expect(picker()).toBeDisabled()
+      expect(await screen.findByRole('status')).toHaveTextContent(/19/)
+      expect(reprocessButtons()[0]).toBeDisabled()
+      expect(reprocessButtons()[1]).toBeDisabled()
+
+      // The download finishes while the page is open again.
+      await act(async () => handle.finish!())
+      await vi.waitFor(() => expect(picker()).toBeEnabled())
+      expect(picker()).toHaveTextContent('German')
+      expect(reprocessButtons()[0]).toBeEnabled()
+      expect(reprocessButtons()[1]).toBeDisabled()
+    })
+
+    it('keeps the picked language when the download finishes while the page is closed', async () => {
+      const handle: { finish?: () => void } = {}
+      await pickGermanAndLeave(handle)
+      await act(async () => handle.finish!())
+      await comeBack()
+
+      expect(picker()).toHaveTextContent('German')
+      await vi.waitFor(() => expect(picker()).toBeEnabled())
+      expect(reprocessButtons()[1]).toBeDisabled()
+    })
+
+    async function submitGermanAndLeave() {
+      const handle: { finish?: () => void } = {}
+      const api = await pickGermanAndLeave(handle)
+      await act(async () => handle.finish!())
+      await comeBack()
+      await vi.waitFor(() => expect(picker()).toBeEnabled())
+      await userEvent.click(reprocessButtons()[0])
+      await vi.waitFor(() =>
+        expect(api.invoke).toHaveBeenCalledWith('transcription:retry', 'test-123', {
+          meetingLanguage: 'de'
+        })
+      )
+      await userEvent.click(screen.getByRole('link', { name: 'Leave' }))
+      expect(screen.getByText('Elsewhere')).toBeInTheDocument()
+      return api
+    }
+
+    it('shows the new language on return when the reprocess completed while away', async () => {
+      const api = await submitGermanAndLeave()
+      api.setHandler('recording:get-detail', { ...baseDetail, meetingLanguage: 'de' })
+      await act(async () => {
+        api.emit('transcription:status-changed', { meetingId: 'test-123', status: 'complete' })
+      })
+      await comeBack()
+
+      await vi.waitFor(() => expect(picker()).toBeEnabled())
+      expect(picker()).toHaveTextContent('German')
+      // The pick was adopted, so nothing is left unapplied.
+      expect(
+        screen.queryByText('Reprocess the transcript first to switch this meeting to German.')
+      ).not.toBeInTheDocument()
+      expect(reprocessButtons()[1]).toBeEnabled()
+    })
+
+    it('shows the recording kept its language when the reprocess failed while away', async () => {
+      const api = await submitGermanAndLeave()
+      await act(async () => {
+        api.emit('transcription:status-changed', { meetingId: 'test-123', status: 'failed' })
+      })
+      await comeBack()
+
+      expect(
+        screen.getByText("Reprocessing in German failed. This meeting's language is still English.")
+      ).toBeInTheDocument()
+      expect(picker()).toHaveTextContent('English')
+    })
+  })
+
   it('shows a persisted transcription shortage in Notes and Transcript and clears it on retry', async () => {
     const api = window.electronAPI as unknown as MockElectronAPI
     api.setHandler('transcription:get-status', 'failed')

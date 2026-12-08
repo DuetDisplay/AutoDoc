@@ -1,6 +1,12 @@
 import { useChatStore } from '../stores/chat'
 import { useToastStore } from '../stores/toast'
 import { useRecordingStore } from '../stores/recording'
+import {
+  EMPTY_REPROCESS_LANGUAGE_STATE,
+  selectPreparingReprocessLanguage,
+  subscribeToReprocessLanguageAdopted,
+  useReprocessLanguageStore
+} from '../stores/reprocess-language'
 import { useAskAiAvailable } from '../stores/ask-ai-availability'
 import { formatUiDuration } from '../../../shared/i18n/format'
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -55,29 +61,13 @@ import {
 import {
   classifyMeetingLanguageFailure,
   meetingLanguageFailureMessage,
-  useMeetingLanguagePreparation,
-  type MeetingLanguageFailure
+  useMeetingLanguagePreparation
 } from '../hooks/useMeetingLanguagePreparation'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { meetingLanguageName } from '../services/meeting-language-name'
 import { getWhisperSetupLabel } from '../services/setup-status-labels'
 
 type Tab = 'notes' | 'transcript' | 'settings'
-
-/** One recording's language choice in the Reprocess section. */
-interface ReprocessLanguageState {
-  /** Picked for the next transcript reprocess; `ready` once its engine is prepared. */
-  draft: { language: MeetingLanguageCode; ready: boolean } | null
-  failure: MeetingLanguageFailure | null
-  /** A reprocess in this language failed, so the recording kept its own language. */
-  revertedFrom: MeetingLanguageCode | null
-}
-
-const EMPTY_REPROCESS_LANGUAGE_STATE: ReprocessLanguageState = {
-  draft: null,
-  failure: null,
-  revertedFrom: null
-}
 
 interface NotesWriteQueue {
   notes: MeetingNotesV2 | null
@@ -425,22 +415,25 @@ export function MeetingDetail() {
   // with the next transcript reprocess. The recording adopts it only once that
   // transcript succeeds, so the stored language and the transcript never diverge.
   const online = useOnlineStatus()
+  // Per-meeting state lives in a store, so it survives leaving this page.
+  const reprocessLanguageByMeeting = useReprocessLanguageStore((state) => state.byMeeting)
+  const reprocessLanguagePendingIds = useReprocessLanguageStore((state) => state.pendingIds)
+  const resumedReprocessLanguage = useReprocessLanguageStore(selectPreparingReprocessLanguage)
+  const {
+    update: updateReprocessLanguage,
+    setPending: setReprocessLanguagePending,
+    markSubmitted: markReprocessLanguageSubmitted,
+    clearSubmitted: clearReprocessLanguageSubmitted
+  } = useReprocessLanguageStore.getState()
   const {
     languageStates: reprocessLanguageStates,
     preparingLanguage: preparingReprocessLanguage,
     setupStatus: reprocessLanguageSetupStatus,
     prepareMeetingLanguage
-  } = useMeetingLanguagePreparation(isWindowsRenderer() ? 'win32' : 'darwin')
-  const [reprocessLanguageByMeeting, setReprocessLanguageByMeeting] = useState<
-    Record<string, ReprocessLanguageState>
-  >({})
-  // Meetings with a preparation or reprocess request in flight. Keyed per
-  // meeting, so opening another meeting and coming back keeps the lock.
-  const [reprocessLanguagePendingIds, setReprocessLanguagePendingIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set())
-  // Languages sent with a reprocess, until that transcript completes or fails.
-  const submittedReprocessLanguagesRef = useRef<Map<string, MeetingLanguageCode>>(new Map())
+  } = useMeetingLanguagePreparation(
+    isWindowsRenderer() ? 'win32' : 'darwin',
+    resumedReprocessLanguage
+  )
   const [reprocessLanguageAvailability, setReprocessLanguageAvailability] =
     useState<MeetingLanguageAvailability>(UNRESTRICTED_MEETING_LANGUAGE_AVAILABILITY)
   useEffect(() => {
@@ -455,51 +448,24 @@ export function MeetingDetail() {
       cancelled = true
     }
   }, [])
-  const updateReprocessLanguage = useCallback(
-    (meetingId: string, patch: Partial<ReprocessLanguageState>) =>
-      setReprocessLanguageByMeeting((current) => ({
-        ...current,
-        [meetingId]: { ...EMPTY_REPROCESS_LANGUAGE_STATE, ...current[meetingId], ...patch }
-      })),
-    []
-  )
-  const setReprocessLanguagePending = (meetingId: string, pending: boolean) =>
-    setReprocessLanguagePendingIds((current) => {
-      const next = new Set(current)
-      if (pending) next.add(meetingId)
-      else next.delete(meetingId)
-      return next
-    })
   const detailLoaded = detail !== null && detailMeetingId === id
   const storedMeetingLanguage =
     (detailLoaded ? detail.meetingLanguage : undefined) ?? DEFAULT_MEETING_LANGUAGE
   const reprocessLanguage = id ? reprocessLanguageByMeeting[id] : undefined
   const reprocessLanguageDraft = reprocessLanguage?.draft ?? null
   const reprocessLanguagePending = id ? reprocessLanguagePendingIds.has(id) : false
-  // Listens for every meeting: the outcome can arrive while another one is open.
-  useEffect(() => {
-    return window.electronAPI.on('transcription:status-changed', (payload) => {
-      const submitted = submittedReprocessLanguagesRef.current.get(payload.meetingId)
-      if (!submitted) return
-      if (payload.status === 'complete' && payload.reprocessFailed !== true) {
-        submittedReprocessLanguagesRef.current.delete(payload.meetingId)
-        updateReprocessLanguage(payload.meetingId, EMPTY_REPROCESS_LANGUAGE_STATE)
-        if (activeMeetingIdRef.current === payload.meetingId) {
-          // A detail reply still in flight predates this change and must not undo it.
-          detailRequestRef.current += 1
-          setDetail((prev) => (prev ? { ...prev, meetingLanguage: submitted } : prev))
-        }
-      } else if (payload.status === 'failed' || payload.reprocessFailed === true) {
-        // Main kept the recording's language; show that instead of the pick.
-        submittedReprocessLanguagesRef.current.delete(payload.meetingId)
-        updateReprocessLanguage(payload.meetingId, {
-          draft: null,
-          failure: null,
-          revertedFrom: submitted
-        })
-      }
-    })
-  }, [updateReprocessLanguage])
+  // The store hears every outcome, even while this page is closed; the open page
+  // only has to show a language its recording just adopted.
+  useEffect(
+    () =>
+      subscribeToReprocessLanguageAdopted((meetingId, adopted) => {
+        if (activeMeetingIdRef.current !== meetingId) return
+        // A detail reply still in flight predates this change and must not undo it.
+        detailRequestRef.current += 1
+        setDetail((prev) => (prev ? { ...prev, meetingLanguage: adopted } : prev))
+      }),
+    []
+  )
   const lastProgressLogAtRef = useRef(0)
   const lastTimeUpdateLogAtRef = useRef(0)
   const segmentationEventRevisionRef = useRef(0)
@@ -1312,12 +1278,12 @@ export function MeetingDetail() {
     setReprocessLanguagePending(meetingId, true)
     updateReprocessLanguage(meetingId, { failure: null, revertedFrom: null })
     // Registered before the request, so an outcome that beats the reply is not missed.
-    submittedReprocessLanguagesRef.current.set(meetingId, meetingLanguage)
+    markReprocessLanguageSubmitted(meetingId, meetingLanguage)
     try {
       // Main refuses while the recording is busy or the language is unavailable.
       await requestReprocess(meetingId, meetingLanguage)
     } catch (error) {
-      submittedReprocessLanguagesRef.current.delete(meetingId)
+      clearReprocessLanguageSubmitted(meetingId)
       console.error('Failed to reprocess in another language:', error)
       // Main refused, so nothing ran or was saved.
       updateReprocessLanguage(meetingId, { revertedFrom: meetingLanguage })
@@ -1326,7 +1292,7 @@ export function MeetingDetail() {
       setReprocessLanguagePending(meetingId, false)
     }
     // The outcome may have arrived before the reply; then the view already shows it.
-    if (!submittedReprocessLanguagesRef.current.has(meetingId)) return
+    if (!(meetingId in useReprocessLanguageStore.getState().submitted)) return
     // The job runs either way; only the meeting still on screen resets its view.
     if (activeMeetingIdRef.current === meetingId) resetForReprocess()
   }

@@ -128,6 +128,16 @@ describe('WhisperManager', () => {
       expect(downloadMacSpeechModels).not.toHaveBeenCalled()
     })
 
+    it('still runs the English setup after non-English setup when the runtime is validated', async () => {
+      // Mac English was already quick; the Windows shortcut must not change it.
+      ;(manager as unknown as { runtimeValidated: boolean }).runtimeValidated = true
+      vi.spyOn(manager as never, 'ensureFfmpegForSelectedRuntime').mockResolvedValue(undefined)
+      const english = vi.spyOn(manager, 'startSetup').mockResolvedValue()
+      await manager.prepareMeetingLanguage('fr')
+      await manager.prepareMeetingLanguage('en')
+      expect(english).toHaveBeenCalledOnce()
+    })
+
     it('waits for language setup and rechecks local assets before a recording can transcribe', async () => {
       const assertReady = vi
         .spyOn(manager, 'assertMacMeetingLanguageReady')
@@ -366,6 +376,101 @@ describe('WhisperManager', () => {
       await manager.prepareMeetingLanguage('en')
       expect(english).toHaveBeenCalledOnce()
       expect(ensureWindowsMultilingualEngineReady).not.toHaveBeenCalled()
+    })
+
+    describe('returning to English after a non-English language', () => {
+      type Internals = {
+        runtimeValidated: boolean
+        validatedWorkerFingerprint: string | null
+        selectedWindowsProfile: unknown
+        runSetup: () => Promise<void>
+        getMissingExpectedFiles: (root: string, files: string[]) => Promise<string[]>
+      }
+      let internals: Internals
+      let runSetup: ReturnType<typeof vi.fn>
+
+      beforeEach(() => {
+        internals = manager as unknown as Internals
+        internals.selectedWindowsProfile = WINDOWS_TRANSCRIPTION_PROFILES['parakeet-gpu']
+        internals.runtimeValidated = true
+        internals.validatedWorkerFingerprint = null
+        vi.spyOn(internals, 'getMissingExpectedFiles').mockResolvedValue([])
+        runSetup = vi.fn().mockResolvedValue(undefined)
+        internals.runSetup = runSetup
+        ensureWindowsMultilingualEngineReady.mockResolvedValue({
+          engineId: 'canary-cuda',
+          availability: 'available',
+          reason: null
+        })
+      })
+
+      it('reports ready without the full setup when English is installed and validated', async () => {
+        const statuses: unknown[] = []
+        manager.on('setup-status', (status) => statuses.push(status))
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).not.toHaveBeenCalled()
+        expect(statuses).toEqual([
+          expect.objectContaining({ phase: 'ready', percent: 100, backend: 'parakeet-gpu' })
+        ])
+        expect(manager.getSetupStatus()).toMatchObject({
+          phase: 'ready',
+          meetingLanguage: 'en',
+          backend: 'parakeet-gpu'
+        })
+      })
+
+      it('runs the full setup when English is not validated', async () => {
+        internals.runtimeValidated = false
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).toHaveBeenCalledOnce()
+      })
+
+      it('runs the full setup when English assets are missing', async () => {
+        vi.spyOn(internals, 'getMissingExpectedFiles').mockResolvedValue(['model.onnx'])
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).toHaveBeenCalledOnce()
+      })
+
+      it('keeps the English engine selected after German and skips the setup when validated', async () => {
+        await manager.prepareMeetingLanguage('de')
+        expect(ensureWindowsMultilingualEngineReady).toHaveBeenCalledWith('de')
+        expect(manager.getSetupStatus()).toMatchObject({ meetingLanguage: 'de' })
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).not.toHaveBeenCalled()
+        expect(manager.getTranscriptionBackend()).toBe('parakeet-gpu')
+        expect(manager.isParakeetSelected()).toBe(true)
+        expect(manager.getSetupStatus()).toMatchObject({
+          phase: 'ready',
+          meetingLanguage: 'en',
+          backend: 'parakeet-gpu'
+        })
+        expect(manager.getSetupStatus().backendLabel).not.toMatch(/Canary|turbo/)
+      })
+
+      it('runs the full setup after German when the validation was for another engine', async () => {
+        // Validated for the CPU engine, but the selected English engine is now the GPU one.
+        internals.selectedWindowsProfile = WINDOWS_TRANSCRIPTION_PROFILES['parakeet-cpu']
+        await manager.isReady()
+        internals.selectedWindowsProfile = WINDOWS_TRANSCRIPTION_PROFILES['parakeet-gpu']
+        await manager.prepareMeetingLanguage('de')
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).toHaveBeenCalledOnce()
+      })
+
+      it('runs the full setup after German when English assets are not installed', async () => {
+        await manager.prepareMeetingLanguage('de')
+        vi.spyOn(internals, 'getMissingExpectedFiles').mockResolvedValue(['runtime/python.exe'])
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).toHaveBeenCalledOnce()
+      })
+
+      it('joins a first-run setup that is already running instead of skipping it', async () => {
+        const running = Promise.resolve()
+        ;(manager as unknown as { setupPromise: Promise<void> }).setupPromise = running
+        await manager.prepareMeetingLanguage('en')
+        expect(runSetup).not.toHaveBeenCalled()
+        expect(manager.getSetupStatus().phase).not.toBe('ready')
+      })
     })
 
     it('installs only the Windows multilingual route and skips English Distil setup', async () => {

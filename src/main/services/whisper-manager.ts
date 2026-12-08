@@ -35,6 +35,7 @@ import {
 } from './runtime-policy'
 import {
   detectWindowsHardwareProfile,
+  ENGLISH_WINDOWS_TRANSCRIPTION_BACKEND_IDS,
   FASTER_WHISPER_CPU_RUNTIME_FILENAME,
   FASTER_WHISPER_CUDA_RUNTIME_FILENAME,
   getSystemMemorySnapshot,
@@ -96,6 +97,9 @@ import {
 } from './windows-transcription-asset-install'
 
 const IS_WIN = process.platform === 'win32'
+const ENGLISH_WINDOWS_BACKEND_IDS: ReadonlySet<string> = new Set(
+  ENGLISH_WINDOWS_TRANSCRIPTION_BACKEND_IDS
+)
 const IS_MAC_ARM = process.platform === 'darwin' && process.arch === 'arm64'
 
 // Pinned release versions for reproducibility
@@ -1316,8 +1320,30 @@ export class WhisperManager extends EventEmitter {
     return request
   }
 
+  /**
+   * Windows only. Non-English setup can re-select the hardware profile, but isReady() first syncs
+   * runtimeValidated with that profile's fingerprint, so it only answers true for a validated
+   * English engine. A setup already running, a profile still being resolved, or an unselected or
+   * non-English profile all fall back to the full setup.
+   */
+  private async isInstalledEnglishEngineReusable(): Promise<boolean> {
+    if (!IS_WIN || this.setupPromise || this.windowsProfileResolutionPromise) return false
+    const profile = this.selectedWindowsProfile
+    if (!profile || !ENGLISH_WINDOWS_BACKEND_IDS.has(profile.id)) return false
+    return this.isReady()
+  }
+
   private async runMeetingLanguageSetup(language: MeetingLanguageCode): Promise<void> {
-    if (getMeetingAsrRoute(language) === 'english') return this.startSetup()
+    if (getMeetingAsrRoute(language) === 'english') {
+      if (await this.isInstalledEnglishEngineReusable()) {
+        // Coming back from another language: the English engine is installed and validated, so
+        // skip the minute-long first-run engine checks and only tell the picker it is ready.
+        this.setupStatus = this.withBackendStatus({ phase: 'ready', percent: 100 })
+        this.emit('setup-status', this.getSetupStatus())
+        return
+      }
+      return this.startSetup()
+    }
     try {
       if (IS_WIN) {
         const { ensureWindowsMultilingualEngineReady } =
