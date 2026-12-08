@@ -296,7 +296,7 @@ When recording is active, AutoDoc watches for meeting end signals:
 - Microphone goes silent for 30 seconds (grace period handles brief mutes)
 - When auto-stop triggers, the recording ends and processing begins immediately
 
-A meeting window that is minimised, hidden, covered, full screen or on another desktop does not count as closed while the meeting app still uses the microphone. A window recording keeps capturing audio in that case, but its video shows the last frame until the window is visible again; record the entire screen to keep the video moving. On Windows, a browser meeting counts as ended once its tab closes, even if the browser stays open. The recorded app decides whether the meeting is still live, even when the calendar event links a different meeting app.
+A meeting window that is minimised, hidden, covered, full screen or on another desktop does not count as closed while the meeting app still uses the microphone. A window recording keeps capturing audio in that case, but its video shows the last frame until the window is visible again; record the entire screen to keep the video moving. On Windows, a browser meeting counts as ended once its tab closes, even if the browser stays open. While any tab in the recording browser still uses the microphone, the browser counts as the live meeting host, so a browser recording keeps going until that tab stops using the microphone. The recorded app decides whether the meeting is still live, even when the calendar event links a different meeting app.
 
 ---
 

@@ -27,10 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recordings no longer stop when the meeting window is minimised, hidden,
   covered, full screen or on another desktop while the meeting app (or browser,
   for Google Meet) still uses the microphone. Meetings that really end still
-  stop automatically within about 45 seconds.
+  stop automatically, usually within about 45 seconds. A browser meeting keeps
+  recording while another tab in that browser is still using the microphone.
   ([#106](https://github.com/DuetDisplay/AutoDoc/issues/106))
 - On Windows, a Google Meet recording in a browser stops once the meeting tab
-  closes.
+  closes, unless another tab in that browser is still using the microphone.
 - Auto-stop works when a calendar event links a different meeting app from the
   one being recorded, such as a Meet link on a Zoom call.
 - If a transcript is reprocessed while notes are being generated, the notes are
