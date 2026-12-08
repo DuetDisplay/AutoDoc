@@ -7,13 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.5] — 2026-12-08
+
 ### Added
 
 - A meeting's language can be changed after recording. Pick a language in the
   meeting's Reprocess section, then reprocess the transcript: the transcript
   and notes are redone in that language. The speech model is checked and
   downloaded when the language is picked, and the meeting keeps its previous
-  language if the new transcript fails.
+  language if the new transcript fails. Thanks to
+  [@sebnaf](https://github.com/sebnaf) for contributing this
+  ([#99](https://github.com/DuetDisplay/AutoDoc/pull/99)).
+- The language picked for a reprocess, and its download progress, stay in place
+  when you leave the meeting page and come back. The language picker and
+  Reprocess buttons are disabled while a meeting is still recording.
+
+### Fixed
+
+- Recordings no longer stop when the meeting window is minimised, hidden,
+  covered, full screen or on another desktop while the meeting app (or browser,
+  for Google Meet) still uses the microphone. Meetings that really end still
+  stop automatically within about 45 seconds.
+  ([#106](https://github.com/DuetDisplay/AutoDoc/issues/106))
+- On Windows, a Google Meet recording in a browser stops once the meeting tab
+  closes.
+- Auto-stop works when a calendar event links a different meeting app from the
+  one being recorded, such as a Meet link on a Zoom call.
+- If a transcript is reprocessed while notes are being generated, the notes are
+  regenerated from the new transcript.
+- On Windows, switching a meeting back to English no longer reruns the full
+  speech-engine setup when English is already installed.
+
+### Security
+
+- Electron 44.12.0 (Chromium and V8 security fixes, Node.js 24.23.0) and
+  patched dompurify, js-yaml, fast-uri, qs, fflate and cross-spawn.
 
 ## [1.3.4] — 2026-11-17
 
@@ -307,7 +335,8 @@ First public release of AutoDoc.
 - AES-256-GCM encryption at rest, keyed via macOS Keychain.
 - Opt-in analytics and crash reporting.
 
-[Unreleased]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.4...HEAD
+[Unreleased]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.5...HEAD
+[1.3.5]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.1...v1.3.2
