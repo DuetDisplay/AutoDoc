@@ -2371,9 +2371,9 @@ app.whenReady().then(async () => {
       }
       return { phase: 'checking', percent: 0 }
     },
-    async (language = prefsStore.getMeetingLanguage()) => {
+    async (language = prefsStore.getMeetingLanguage(), options) => {
       const results = await Promise.allSettled([
-        whisperManager.prepareMeetingLanguage(language),
+        whisperManager.prepareMeetingLanguage(language, options),
         startDiarizationSetup()
       ])
       const failure = results.find((result) => result.status === 'rejected')

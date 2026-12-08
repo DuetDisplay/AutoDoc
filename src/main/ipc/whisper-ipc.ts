@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import type { WhisperManager } from '../services/whisper-manager'
+import type { MeetingLanguageSetupOptions, WhisperManager } from '../services/whisper-manager'
 import type { WhisperSetupStatus } from '../../shared/types'
 import type {
   MeetingLanguageCode,
@@ -43,7 +43,10 @@ const UNUSED_WINDOWS_ENGINE_READY: WindowsMultilingualEngineReadyInfo = {
 export function registerWhisperIpc(
   whisperManager: WhisperManager,
   getWhisperSetupStatus: () => WhisperSetupStatus,
-  retryTranscriptionSetup?: (language?: MeetingLanguageCode) => Promise<void>
+  retryTranscriptionSetup?: (
+    language?: MeetingLanguageCode,
+    options?: MeetingLanguageSetupOptions
+  ) => Promise<void>
 ): void {
   ipcMain.handle('whisper:get-meeting-language-states', async () => {
     const entries = await Promise.all(
@@ -65,8 +68,9 @@ export function registerWhisperIpc(
       if (!isMeetingLanguageAvailable(language, currentMeetingLanguageAvailability())) {
         throw new Error('This meeting language needs 16 GB of memory.')
       }
-      if (retryTranscriptionSetup) await retryTranscriptionSetup(language)
-      else await whisperManager.prepareMeetingLanguage(language)
+      const options = { fromLanguagePicker: true }
+      if (retryTranscriptionSetup) await retryTranscriptionSetup(language, options)
+      else await whisperManager.prepareMeetingLanguage(language, options)
     }
   )
 
