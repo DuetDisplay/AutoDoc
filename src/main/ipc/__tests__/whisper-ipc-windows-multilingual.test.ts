@@ -44,6 +44,19 @@ describe('whisper Windows multilingual IPC', () => {
     )
   })
 
+  it('marks only language-picker setup requests as coming from a picker', async () => {
+    const retryTranscriptionSetup = vi.fn().mockResolvedValue(undefined)
+    registerWhisperIpc(
+      { startSetup: vi.fn() } as never,
+      () => ({ phase: 'ready', percent: 100 }),
+      retryTranscriptionSetup
+    )
+    await handler('whisper:prepare-meeting-language')({}, 'en')
+    expect(retryTranscriptionSetup).toHaveBeenLastCalledWith('en', { fromLanguagePicker: true })
+    await handler('whisper:retry-setup')({})
+    expect(retryTranscriptionSetup).toHaveBeenLastCalledWith()
+  })
+
   it('registers availability and ensure handlers', () => {
     expect(handler('whisper:get-windows-meeting-language-availability')).toEqual(
       expect.any(Function)

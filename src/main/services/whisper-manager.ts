@@ -200,6 +200,16 @@ export class MeetingLanguageSetupSuperseded extends Error {
   }
 }
 
+/**
+ * fromLanguagePicker: a meeting language picker (Settings, a meeting page, the announcement) asked
+ * for this language. On Windows it lets an installed English engine report ready without rerunning
+ * its checks; the next English transcription runs them. Retry and onboarding leave it unset, so
+ * they always run the full setup.
+ */
+export interface MeetingLanguageSetupOptions {
+  fromLanguagePicker?: boolean
+}
+
 export class WhisperManager extends EventEmitter {
   private windowsAssetInstalls = new Map<string, Promise<void>>()
   private preparedWindowsAssets = new Map<string, { sha256: string; directory: string }>()
@@ -1249,27 +1259,32 @@ export class WhisperManager extends EventEmitter {
   async isReady(): Promise<boolean> {
     try {
       this.syncRuntimeValidatedWithWorkerProfile()
+    } catch {
+      return false
+    }
+    return (await this.areSelectedEngineFilesPresent()) && this.runtimeValidated
+  }
 
+  /** The selected engine's runtime, model and ffmpeg are on disk; says nothing about validation. */
+  private async areSelectedEngineFilesPresent(): Promise<boolean> {
+    try {
       if (this.isMlxWhisperSelected()) {
         await access(this.getMlxWhisperPythonPath())
         await access(this.getMlxWhisperScriptPath())
         await access(this.getFfmpegPath())
-        return this.runtimeValidated
+        return true
       }
 
       if (this.isWorkerEngineSelected()) {
         await access(this.getWorkerPythonPath())
         await access(this.getFfmpegPath())
-        if (!(await this.areSelectedWorkerAssetsPresent())) {
-          return false
-        }
-        return this.runtimeValidated
+        return this.areSelectedWorkerAssetsPresent()
       }
 
       await access(this.getWhisperPath())
       await access(this.getModelPath())
       await access(this.getFfmpegPath())
-      return this.runtimeValidated
+      return true
     } catch {
       return false
     }
@@ -1286,13 +1301,17 @@ export class WhisperManager extends EventEmitter {
   }
 
   /** Non-English setup installs its route, without downloading the English model. */
-  prepareMeetingLanguage(language: MeetingLanguageCode): Promise<void> {
-    return this.requestMeetingLanguageSetup(language, true)
+  prepareMeetingLanguage(
+    language: MeetingLanguageCode,
+    options: MeetingLanguageSetupOptions = {}
+  ): Promise<void> {
+    return this.requestMeetingLanguageSetup(language, true, options)
   }
 
   private requestMeetingLanguageSetup(
     language: MeetingLanguageCode,
-    interactive: boolean
+    interactive: boolean,
+    options: MeetingLanguageSetupOptions = {}
   ): Promise<void> {
     if (interactive) {
       this.latestRequestedSetupLanguage = language
@@ -1307,7 +1326,7 @@ export class WhisperManager extends EventEmitter {
       this.activeSetupLanguage = language
       this.activeSetupAbort = new AbortController()
       try {
-        await this.runMeetingLanguageSetup(language)
+        await this.runMeetingLanguageSetup(language, options)
       } finally {
         this.setupStatus = { ...this.setupStatus, meetingLanguage: language }
         this.activeSetupLanguage = undefined
@@ -1321,23 +1340,32 @@ export class WhisperManager extends EventEmitter {
   }
 
   /**
-   * Windows only. Non-English setup can re-select the hardware profile, but isReady() first syncs
-   * runtimeValidated with that profile's fingerprint, so it only answers true for a validated
-   * English engine. A setup already running, a profile still being resolved, or an unselected or
-   * non-English profile all fall back to the full setup.
+   * Windows only, and only for a language picker choosing English (see MeetingLanguageSetupOptions).
+   * Retry and onboarding never come here, and a picker after a failed setup runs the full setup.
+   *
+   * True when the selected English engine's files are all on disk. It does not need the engine
+   * validated in this app session: nothing validates English at launch, and an English
+   * transcription validates it first when isReady() is false (TranscriptionService), the same as
+   * the first English recording after a launch. A setup already running, a profile still being
+   * resolved, or an unselected or non-English profile all fall back to the full setup.
    */
   private async isInstalledEnglishEngineReusable(): Promise<boolean> {
     if (!IS_WIN || this.setupPromise || this.windowsProfileResolutionPromise) return false
+    if (this.setupStatus.phase === 'error') return false
     const profile = this.selectedWindowsProfile
     if (!profile || !ENGLISH_WINDOWS_BACKEND_IDS.has(profile.id)) return false
-    return this.isReady()
+    return this.areSelectedEngineFilesPresent()
   }
 
-  private async runMeetingLanguageSetup(language: MeetingLanguageCode): Promise<void> {
+  private async runMeetingLanguageSetup(
+    language: MeetingLanguageCode,
+    options: MeetingLanguageSetupOptions = {}
+  ): Promise<void> {
     if (getMeetingAsrRoute(language) === 'english') {
-      if (await this.isInstalledEnglishEngineReusable()) {
-        // Coming back from another language: the English engine is installed and validated, so
-        // skip the minute-long first-run engine checks and only tell the picker it is ready.
+      if (options.fromLanguagePicker && (await this.isInstalledEnglishEngineReusable())) {
+        // A picker chose English and its engine is installed, so skip the minute-long engine
+        // checks here and only tell the picker it is ready. The next English
+        // transcription runs them if this session has not validated the engine yet.
         this.setupStatus = this.withBackendStatus({ phase: 'ready', percent: 100 })
         this.emit('setup-status', this.getSetupStatus())
         return

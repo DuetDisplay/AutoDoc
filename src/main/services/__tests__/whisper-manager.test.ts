@@ -378,14 +378,16 @@ describe('WhisperManager', () => {
       expect(ensureWindowsMultilingualEngineReady).not.toHaveBeenCalled()
     })
 
-    describe('returning to English after a non-English language', () => {
+    describe('a language picker choosing installed English', () => {
       type Internals = {
         runtimeValidated: boolean
         validatedWorkerFingerprint: string | null
         selectedWindowsProfile: unknown
+        setupStatus: unknown
         runSetup: () => Promise<void>
         getMissingExpectedFiles: (root: string, files: string[]) => Promise<string[]>
       }
+      const picker = { fromLanguagePicker: true }
       let internals: Internals
       let runSetup: ReturnType<typeof vi.fn>
 
@@ -407,7 +409,7 @@ describe('WhisperManager', () => {
       it('reports ready without the full setup when English is installed and validated', async () => {
         const statuses: unknown[] = []
         manager.on('setup-status', (status) => statuses.push(status))
-        await manager.prepareMeetingLanguage('en')
+        await manager.prepareMeetingLanguage('en', picker)
         expect(runSetup).not.toHaveBeenCalled()
         expect(statuses).toEqual([
           expect.objectContaining({ phase: 'ready', percent: 100, backend: 'parakeet-gpu' })
@@ -419,23 +421,57 @@ describe('WhisperManager', () => {
         })
       })
 
-      it('runs the full setup when English is not validated', async () => {
+      it('reports ready in a fresh session where English is installed but not validated yet', async () => {
+        // The failing live case: German was already installed, so picking it sent no setup
+        // request, and nothing validates English at launch. The next English transcription
+        // validates it, because isReady() stays false until then.
+        internals.runtimeValidated = false
+        await manager.prepareMeetingLanguage('en', picker)
+        expect(runSetup).not.toHaveBeenCalled()
+        expect(manager.getSetupStatus()).toMatchObject({
+          phase: 'ready',
+          meetingLanguage: 'en',
+          backend: 'parakeet-gpu'
+        })
+        expect(await manager.isReady()).toBe(false)
+      })
+
+      it('runs the full setup when English assets are missing', async () => {
+        vi.spyOn(internals, 'getMissingExpectedFiles').mockResolvedValue(['model.onnx'])
+        await manager.prepareMeetingLanguage('en', picker)
+        expect(runSetup).toHaveBeenCalledOnce()
+      })
+
+      it('runs the full setup for onboarding and Retry, which are not a picker', async () => {
         internals.runtimeValidated = false
         await manager.prepareMeetingLanguage('en')
         expect(runSetup).toHaveBeenCalledOnce()
       })
 
-      it('runs the full setup when English assets are missing', async () => {
-        vi.spyOn(internals, 'getMissingExpectedFiles').mockResolvedValue(['model.onnx'])
+      it('runs the full setup when retrying after a failed English setup', async () => {
+        internals.runtimeValidated = false
+        internals.setupStatus = {
+          phase: 'error',
+          percent: 0,
+          error: 'whisper-cli failed startup validation after setup.',
+          meetingLanguage: 'en'
+        }
         await manager.prepareMeetingLanguage('en')
         expect(runSetup).toHaveBeenCalledOnce()
       })
 
-      it('keeps the English engine selected after German and skips the setup when validated', async () => {
-        await manager.prepareMeetingLanguage('de')
+      it('runs the full setup when a picker chooses English after a failed setup', async () => {
+        ensureWindowsMultilingualEngineReady.mockRejectedValueOnce(new Error('offline'))
+        await expect(manager.prepareMeetingLanguage('de', picker)).rejects.toThrow('offline')
+        await manager.prepareMeetingLanguage('en', picker)
+        expect(runSetup).toHaveBeenCalledOnce()
+      })
+
+      it('keeps the English engine selected after German and skips the setup', async () => {
+        await manager.prepareMeetingLanguage('de', picker)
         expect(ensureWindowsMultilingualEngineReady).toHaveBeenCalledWith('de')
         expect(manager.getSetupStatus()).toMatchObject({ meetingLanguage: 'de' })
-        await manager.prepareMeetingLanguage('en')
+        await manager.prepareMeetingLanguage('en', picker)
         expect(runSetup).not.toHaveBeenCalled()
         expect(manager.getTranscriptionBackend()).toBe('parakeet-gpu')
         expect(manager.isParakeetSelected()).toBe(true)
@@ -447,29 +483,32 @@ describe('WhisperManager', () => {
         expect(manager.getSetupStatus().backendLabel).not.toMatch(/Canary|turbo/)
       })
 
-      it('runs the full setup after German when the validation was for another engine', async () => {
+      it('leaves validation to the next transcription when it was for another engine', async () => {
         // Validated for the CPU engine, but the selected English engine is now the GPU one.
         internals.selectedWindowsProfile = WINDOWS_TRANSCRIPTION_PROFILES['parakeet-cpu']
         await manager.isReady()
         internals.selectedWindowsProfile = WINDOWS_TRANSCRIPTION_PROFILES['parakeet-gpu']
-        await manager.prepareMeetingLanguage('de')
-        await manager.prepareMeetingLanguage('en')
-        expect(runSetup).toHaveBeenCalledOnce()
+        await manager.prepareMeetingLanguage('en', picker)
+        expect(runSetup).not.toHaveBeenCalled()
+        expect(manager.getSetupStatus()).toMatchObject({ phase: 'ready', meetingLanguage: 'en' })
+        expect(await manager.isReady()).toBe(false)
       })
 
       it('runs the full setup after German when English assets are not installed', async () => {
-        await manager.prepareMeetingLanguage('de')
+        await manager.prepareMeetingLanguage('de', picker)
         vi.spyOn(internals, 'getMissingExpectedFiles').mockResolvedValue(['runtime/python.exe'])
-        await manager.prepareMeetingLanguage('en')
+        await manager.prepareMeetingLanguage('en', picker)
         expect(runSetup).toHaveBeenCalledOnce()
       })
 
       it('joins a first-run setup that is already running instead of skipping it', async () => {
         const running = Promise.resolve()
         ;(manager as unknown as { setupPromise: Promise<void> }).setupPromise = running
-        await manager.prepareMeetingLanguage('en')
+        const statuses: unknown[] = []
+        manager.on('setup-status', (status) => statuses.push(status))
+        await manager.prepareMeetingLanguage('en', picker)
         expect(runSetup).not.toHaveBeenCalled()
-        expect(manager.getSetupStatus().phase).not.toBe('ready')
+        expect(statuses).not.toContainEqual(expect.objectContaining({ phase: 'ready' }))
       })
     })
 
