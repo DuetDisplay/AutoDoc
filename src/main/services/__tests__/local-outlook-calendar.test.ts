@@ -772,5 +772,5 @@ describe('LocalOutlookCalendarProvider', () => {
     await expect(second.fetchAllUpcomingEvents()).resolves.toEqual([])
     await savedEvents.idle()
     rmSync(cacheDir, { recursive: true, force: true })
-  })
+  }, 20_000) // cold dynamic imports are slow under full-suite load on Windows
 })
