@@ -218,6 +218,8 @@ export class SegmentationService {
 
   private interactiveHolds = 0
   private interactiveResumeJobs = new Set<string>()
+  /** Meetings asked for again while their notes ran (e.g. a new transcript); they run once more. */
+  private rerunJobs = new Set<string>()
   private processingSettled: Promise<void> | null = null
   private resolveProcessingSettled: (() => void) | null = null
 
@@ -285,7 +287,11 @@ export class SegmentationService {
   }
 
   enqueue(meetingId: string, source: EnqueueSource = 'direct'): void {
-    if (this.activeJobId === meetingId) return
+    if (this.activeJobId === meetingId) {
+      // The running job read the transcript before this request.
+      if (source === 'direct') this.rerunJobs.add(meetingId)
+      return
+    }
     if (this.queue.includes(meetingId)) return
     if (source === 'direct' && this.activeJobId && this.activeJobSource === 'recovery-scan') {
       if (!this.queue.includes(this.activeJobId)) {
@@ -488,6 +494,10 @@ export class SegmentationService {
       this.resolveProcessingSettled?.()
       this.resolveProcessingSettled = null
       this.processingSettled = null
+      // A pending Ollama retry already runs these notes again.
+      if (this.rerunJobs.delete(meetingId) && !this.ollamaGenerationDeferCounts.has(meetingId)) {
+        this.enqueue(meetingId)
+      }
       this.processNext()
     }
   }
@@ -1417,7 +1427,8 @@ export class SegmentationService {
     })
 
     setTimeout(() => {
-      this.enqueue(meetingId, source)
+      // Notes already running for this meeting make the retry unnecessary.
+      if (this.activeJobId !== meetingId) this.enqueue(meetingId, source)
     }, delayMs)
 
     return false

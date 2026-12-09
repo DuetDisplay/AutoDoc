@@ -21,7 +21,6 @@ const POLL_INTERVAL_MS = 3_000
 const EVENT_WINDOW_MS = 10 * 60_000 // Suppress pre-start prompts when an event begins within 10 minutes
 const AUTO_STOP_GRACE_MS = 30_000
 const AUTO_STOP_CONFIRM_MS = 6_000
-const WINDOW_CLOSED_CONFIRM_MS = 3_000
 const AUTO_RECORD_START_GRACE_MS = 15_000 // Suppress duplicate prompts while start is in flight
 const WINDOW_MISSING_POLLS_THRESHOLD = 2
 const PROVIDER_MISSING_POLLS_THRESHOLD = 2
@@ -113,8 +112,43 @@ const MEETING_PROVIDERS: readonly MeetingProvider[] = [
   }
 ]
 
+// Browser bundle ids / process names (lowercase) that hold the mic during a web meeting; channel builds match by prefix.
+const BROWSER_CAPTURE_IDENTIFIERS: readonly string[] = [
+  'com.google.chrome',
+  'com.apple.safari',
+  'com.apple.webkit.gpu',
+  'org.mozilla.firefox',
+  'com.microsoft.edgemac',
+  'com.brave.browser',
+  'company.thebrowser.browser',
+  'com.operasoftware.opera',
+  'com.vivaldi.vivaldi',
+  'org.chromium.chromium',
+  'org.mozilla.firefoxdeveloperedition',
+  'org.mozilla.nightly',
+  'com.apple.safaritechnologypreview',
+  'company.thebrowser.dia',
+  'chrome.exe',
+  'msedge.exe',
+  'firefox.exe',
+  'brave.exe',
+  'opera.exe',
+  'vivaldi.exe',
+  'arc.exe',
+  'zen.exe'
+]
+
 function normalize(value: string): string {
   return value.trim().toLowerCase()
+}
+
+function hasBrowserCapture(ids: string[]): boolean {
+  return ids.some((id) => {
+    const normalizedId = normalize(id)
+    return BROWSER_CAPTURE_IDENTIFIERS.some(
+      (browser) => normalizedId === browser || normalizedId.startsWith(`${browser}.`)
+    )
+  })
 }
 
 function matchProviderFromIds(ids: string[]): MeetingProvider | null {
@@ -175,6 +209,17 @@ function hasTrackedMeetingTitleContinuity(
     return true
   }
 
+  // A browser window keeps its browser name after the meeting tab closes; the meeting title pattern is what identifies it.
+  const trackedMeetingPatterns = MEETING_APP_PATTERNS.filter(({ pattern }) =>
+    pattern.test(trackedName)
+  )
+  if (
+    trackedMeetingPatterns.length > 0 &&
+    !trackedMeetingPatterns.some(({ pattern }) => pattern.test(currentName))
+  ) {
+    return false
+  }
+
   const trackedWasGeneric = isGenericProviderWindowTitle(trackedName, providerId)
   const currentIsGeneric = isGenericProviderWindowTitle(currentName, providerId)
   if (!trackedWasGeneric && currentIsGeneric) {
@@ -232,6 +277,7 @@ export class DetectionService {
   private providerMissingPolls = 0
   private meetingWindowMissingPolls = 0
   private micSilentPolls = 0
+  private sawNativeProvider = false
   private wasRecording = false
   private loggedFocusSwitchSuppression = false
   private loggedLingeringWindowBlock = false
@@ -539,7 +585,29 @@ export class DetectionService {
         }
         const windowClosed = await this.isRecordedWindowClosed()
         const providerObservation = await this.getActiveProvider()
-        const providerDetected = providerObservation.provider !== null
+        const recordingState = this.recordingService.getState()
+        const trackedProviderId = recordingState.trackedMeetingProviderId ?? null
+        // The calendar link can name a different provider than the app that owns the recorded window
+        // (a Meet link on a call held in native Zoom), so also match the observed app to that window.
+        // Only an unambiguous title counts: "Meet - Zoom sync" names two apps and is not Zoom's window.
+        const trackedWindowName = recordingState.trackedMeetingSourceName ?? ''
+        const matchingApps = MEETING_APP_PATTERNS.filter(({ pattern }) =>
+          pattern.test(trackedWindowName)
+        )
+        const observedOwnsTrackedWindow =
+          matchingApps.length === 1 && matchingApps[0].name === providerObservation.provider?.name
+        if (
+          providerObservation.provider &&
+          (!trackedProviderId ||
+            providerObservation.provider.id === trackedProviderId ||
+            observedOwnsTrackedWindow)
+        ) {
+          this.sawNativeProvider = true
+        }
+        // A browser on the mic counts as the meeting host unless the tracked native meeting app was seen during this recording.
+        const browserHostLive =
+          !this.sawNativeProvider && hasBrowserCapture(providerObservation.activeIds)
+        const providerDetected = providerObservation.provider !== null || browserHostLive
         const meetingWindowObservation =
           await this.getMeetingWindowVisibleForAutoStop(providerDetected)
         const meetingWindowVisible = meetingWindowObservation.visible
@@ -560,6 +628,7 @@ export class DetectionService {
           providerId: providerObservation.provider?.id ?? null,
           providerName: providerObservation.provider?.name ?? null,
           providerDetector: providerObservation.detector,
+          browserHostLive,
           providerActiveIds: providerObservation.activeIds,
           micActive,
           ...(meetingWindowObservation.diagnostics ?? {})
@@ -651,6 +720,7 @@ export class DetectionService {
     this.providerMissingPolls = 0
     this.meetingWindowMissingPolls = 0
     this.micSilentPolls = 0
+    this.sawNativeProvider = false
     this.loggedFocusSwitchSuppression = false
     this.loggedLingeringWindowBlock = false
     this.loggedStrongMeetingProviderGuardBlock = false
@@ -708,8 +778,7 @@ export class DetectionService {
       process.platform === 'darwin' &&
       snapshot.strongMeetingWindowVisible &&
       snapshot.windowMissingPolls === 0
-    const allowWindowClosedStop =
-      process.platform !== 'win32' || !snapshot.providerDetected || browserLikeSource
+    const allowWindowClosedStop = snapshot.providerMissingPolls >= PROVIDER_MISSING_POLLS_THRESHOLD
 
     if (allowWindowClosedStop && windowGoneStrong && meetingWindowGoneStrong) {
       return 'window_closed'
@@ -897,7 +966,7 @@ export class DetectionService {
 
   private getAutoStopConfirmMs(reason: AutoStopReason, snapshot: AutoStopSnapshot): number {
     if (reason === 'window_closed') {
-      return snapshot.providerDetected ? WINDOW_CLOSED_CONFIRM_MS : 0
+      return 0
     }
 
     if (

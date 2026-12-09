@@ -2132,6 +2132,48 @@ describe('SegmentationService', () => {
     expect((service as any).interactiveResumeJobs.size).toBe(0)
   })
 
+  // A direct request (e.g. a new transcript) means the running job read an outdated
+  // transcript; a recovery scan only found the meeting without notes.
+  it.each([
+    ['direct', 2],
+    ['recovery-scan', 1]
+  ] as const)('a %s request during a notes run leads to %i run(s)', async (source, runs) => {
+    const firstRun = deferred<undefined>()
+    vi.spyOn(service as any, 'captureDirSnapshot').mockResolvedValue(undefined)
+    const job = vi
+      .spyOn(service as any, 'processJob')
+      .mockReturnValueOnce(firstRun.promise)
+      .mockResolvedValue(undefined)
+    service.enqueue('reprocessed')
+    await vi.waitFor(() => expect(job).toHaveBeenCalledTimes(1))
+
+    service.enqueue('reprocessed', source)
+    firstRun.resolve(undefined)
+
+    await vi.waitFor(() => expect(job).toHaveBeenCalledTimes(runs))
+    await vi.waitFor(() => expect((service as any).processing).toBe(false))
+    expect(job).toHaveBeenCalledTimes(runs)
+  })
+
+  it('leaves the rerun to a pending Ollama retry', async () => {
+    const firstRun = deferred<undefined>()
+    vi.spyOn(service as any, 'captureDirSnapshot').mockResolvedValue(undefined)
+    const job = vi
+      .spyOn(service as any, 'processJob')
+      .mockReturnValueOnce(firstRun.promise)
+      .mockResolvedValue(undefined)
+    service.enqueue('deferred')
+    await vi.waitFor(() => expect(job).toHaveBeenCalledTimes(1))
+
+    service.enqueue('deferred')
+    // The running job deferred for Ollama and scheduled its own retry.
+    ;(service as any).ollamaGenerationDeferCounts.set('deferred', 1)
+    firstRun.resolve(undefined)
+
+    await vi.waitFor(() => expect((service as any).processing).toBe(false))
+    expect(job).toHaveBeenCalledTimes(1)
+  })
+
   it('does not report stale completion while a dequeued job captures its snapshot', async () => {
     const snapshot = deferred<undefined>()
     vi.spyOn(service as any, 'captureDirSnapshot').mockReturnValue(snapshot.promise)
@@ -2682,6 +2724,26 @@ describe('SegmentationService', () => {
     expect(fsMock.writeFile).not.toHaveBeenCalled()
     expect(enqueueSpy).toHaveBeenCalledWith('m-ollama', 'direct')
     vi.useRealTimers()
+  })
+
+  it('drops an Ollama retry that fires while the meeting’s notes already run', async () => {
+    vi.useFakeTimers()
+    try {
+      const notReadyOllama = {
+        waitUntilReady: vi.fn().mockResolvedValue(undefined),
+        isReadyForGeneration: vi.fn().mockResolvedValue(false)
+      }
+      service = new SegmentationService(provider, notReadyOllama, '/mock/home/AutoDoc/recordings')
+      const enqueueSpy = vi.spyOn(service, 'enqueue')
+
+      expect(await (service as any).ensureOllamaReadyForGeneration('m-busy')).toBe(false)
+      ;(service as any).activeJobId = 'm-busy'
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect(enqueueSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('starts a fresh Ollama defer cycle on retry after defer budget is exhausted', async () => {

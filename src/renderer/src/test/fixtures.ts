@@ -12,6 +12,7 @@ import type { SearchResult, UpdateStatus } from '../../../preload/ipc.d'
 import { useCalendarStore } from '../stores/calendar'
 import { useChatStore } from '../stores/chat'
 import { useRecordingStore } from '../stores/recording'
+import { resetReprocessLanguageStore } from '../stores/reprocess-language'
 import { useSearchStore } from '../stores/search'
 import { useToastStore } from '../stores/toast'
 
@@ -85,6 +86,7 @@ export function resetRendererStores(): void {
   useChatStore.setState({ messages: [], draftInput: '', meetingScope: null })
   useSearchStore.setState({ query: '', results: [], searched: false })
   useToastStore.setState({ activeToast: null })
+  resetReprocessLanguageStore()
   useRecordingStore.setState({
     isRecording: false,
     meetingId: null,

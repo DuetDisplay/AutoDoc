@@ -13,6 +13,8 @@ import { meetingLanguageName } from '../services/meeting-language-name'
 import { loadMeetingLanguageStates } from '../services/meeting-language-setup'
 import { isNetworkErrorMessage } from '../services/network-errors'
 
+const CHECKING_STATUS: WhisperSetupStatus = { phase: 'checking', percent: 0 }
+
 export type MeetingLanguageEngineStates = Partial<
   Record<MeetingLanguageCode, MeetingLanguageEngineState>
 >
@@ -80,8 +82,15 @@ export function meetingLanguageFailureMessage(
  * the engine states for the picker, and a `prepareMeetingLanguage` that runs
  * the same checks and downloads whether the language is chosen globally in
  * Settings or for one recording in its Reprocess section.
+ *
+ * `resumedLanguage` names a preparation this hook instance did not start (the
+ * page was left and reopened while it ran): it is reported as preparing, and its
+ * progress is picked up from the main process's current setup status.
  */
-export function useMeetingLanguagePreparation(platform: string | null | undefined): {
+export function useMeetingLanguagePreparation(
+  platform: string | null | undefined,
+  resumedLanguage?: MeetingLanguageCode | null
+): {
   languageStates: MeetingLanguageEngineStates
   refreshLanguageStates: () => Promise<void>
   /** Language whose engine is being checked or downloaded right now. */
@@ -107,18 +116,39 @@ export function useMeetingLanguagePreparation(platform: string | null | undefine
     void refreshLanguageStates()
   }, [refreshLanguageStates])
 
+  const resuming = preparingLanguage === null && resumedLanguage != null
+  const activeLanguage = preparingLanguage ?? resumedLanguage ?? null
   useEffect(() => {
-    if (!preparingLanguage) {
+    if (!activeLanguage) {
       setSetupStatus(null)
       return
     }
+    let cancelled = false
     const unsub = window.electronAPI.on('whisper:setup-progress', (status) => {
-      if (!status.meetingLanguage || status.meetingLanguage === preparingLanguage) {
+      if (!status.meetingLanguage || status.meetingLanguage === activeLanguage) {
         setSetupStatus(status)
       }
     })
-    return unsub
-  }, [preparingLanguage])
+    if (resuming) {
+      // Progress events sent while the page was closed were missed; ask for where it stands.
+      void window.electronAPI
+        .invoke('whisper:get-setup-status')
+        .then((status) => {
+          if (cancelled) return
+          const inProgress =
+            status &&
+            status.phase !== 'ready' &&
+            status.phase !== 'error' &&
+            (!status.meetingLanguage || status.meetingLanguage === activeLanguage)
+          setSetupStatus((current) => current ?? (inProgress ? status : CHECKING_STATUS))
+        })
+        .catch(() => {})
+    }
+    return () => {
+      cancelled = true
+      unsub()
+    }
+  }, [activeLanguage, resuming])
 
   const prepareMeetingLanguage = useCallback(
     async (language: MeetingLanguageCode): Promise<void> => {
@@ -151,7 +181,7 @@ export function useMeetingLanguagePreparation(platform: string | null | undefine
           }
         } else if (platform === 'darwin' || language === DEFAULT_MEETING_LANGUAGE) {
           setPreparingLanguage(language)
-          setSetupStatus({ phase: 'checking', percent: 0 })
+          setSetupStatus(CHECKING_STATUS)
           await window.electronAPI.invoke('whisper:prepare-meeting-language', language)
         }
       } finally {
@@ -166,7 +196,7 @@ export function useMeetingLanguagePreparation(platform: string | null | undefine
   return {
     languageStates,
     refreshLanguageStates,
-    preparingLanguage,
+    preparingLanguage: activeLanguage,
     setupStatus,
     prepareMeetingLanguage
   }
