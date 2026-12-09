@@ -357,7 +357,7 @@ export default function App() {
     videoDisabled
   })
 
-  const { events, setAccounts, setEvents } = useCalendarStore()
+  const { events, setAccounts, setEvents, beginSync, endSync } = useCalendarStore()
   const recordingPickerOpen = useRecordingPickerStore((state) => state.isOpen)
   const permissionToastVisible = useToastStore((state) => state.activeToast !== null)
   const transcriptionFailures = useRef<Record<string, string>>({})
@@ -474,10 +474,20 @@ export default function App() {
           setCalendarStateReady(true)
           return
         }
-
-        const events = await window.electronAPI.invoke('calendar:get-events')
-        if (cancelled || generation !== syncGeneration) return
-        setEvents(events)
+        // Startup restore reads the calendar (local Outlook goes through COM,
+        // which can take seconds). Drive the syncing flag so the Upcoming
+        // header shows "Syncing" instead of a non-disabled "Sync" button.
+        // This fetch owns one sync token: the shared flag only clears once
+        // every in-flight fetch releases, so surfaces cannot clear each other.
+        const syncToken = {}
+        beginSync(syncToken)
+        try {
+          const events = await window.electronAPI.invoke('calendar:get-events')
+          if (cancelled || generation !== syncGeneration) return
+          setEvents(events)
+        } finally {
+          endSync(syncToken)
+        }
         setCalendarStateReady(true)
       } catch (err) {
         console.error('Failed to sync calendar state:', err)
@@ -499,7 +509,7 @@ export default function App() {
       unsubscribeEvents()
       unsubscribeConnection()
     }
-  }, [setAccounts, setEvents])
+  }, [beginSync, endSync, setAccounts, setEvents])
 
   useEffect(() => {
     const unsubscribe = window.electronAPI.on('feedback:critical-ui-changed', (visible) => {

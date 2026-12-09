@@ -36,9 +36,11 @@ export const en = {
   'settings.calendars': 'Calendars',
   'settings.googleAccount': 'Google account',
   'settings.microsoftAccount': 'Microsoft account',
+  'settings.localOutlookAccount': 'Local Outlook (classic) account',
   'settings.disconnect': 'Disconnect',
   'settings.addGoogle': 'Add Google Calendar',
   'settings.addMicrosoft': 'Add Microsoft Outlook',
+  'settings.addLocalOutlook': 'Add Local Outlook (classic)',
   'settings.connecting': 'Connecting...',
   'settings.syncUnsupportedMailbox':
     'Calendar sync is unavailable for this Microsoft mailbox type.',
@@ -200,10 +202,17 @@ export const en = {
   'upcoming.connectPrompt': 'Connect a calendar to see upcoming meetings',
   'upcoming.connectGoogle': 'Connect Google Calendar',
   'upcoming.connectMicrosoft': 'Connect Microsoft Outlook',
+  'upcoming.connectLocalOutlook': 'Connect Local Outlook (classic)',
   'upcoming.connectFailed':
     "We couldn't connect {provider}. Check the permission prompt and try again.",
+  'upcoming.connectLocalOutlookFailed':
+    "We couldn't connect Local Outlook (classic). Open classic Outlook, then try again.",
+  'upcoming.localOutlookStarting':
+    'Classic Outlook is still starting. Wait a minute or two, then try again.',
+  'upcoming.allDay': 'All day',
   'upcoming.googleCalendar': 'Google Calendar',
   'upcoming.microsoftOutlook': 'Microsoft Outlook',
+  'upcoming.localOutlook': 'Local Outlook (classic)',
   'upcoming.recurring': 'Recurring',
   'upcoming.autoRecording': 'Auto-recording',
   'upcoming.autoRecordingSeries': 'Auto-recording series',

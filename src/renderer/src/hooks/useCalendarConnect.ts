@@ -1,9 +1,10 @@
 import { useT } from '../services/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CalendarAccount } from '../../../shared/types'
+import { OUTLOOK_STARTING_MESSAGE } from '../../../shared/calendar-errors'
 import { recordPersistentDiagnosticAction } from '../services/diagnostic-trail'
 
-type CalendarProviderType = 'google' | 'microsoft'
+type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook'
 
 interface UseCalendarConnectOptions {
   /** Called after a connection completes and is still the active attempt. */
@@ -52,6 +53,7 @@ export function useCalendarConnect(
   const t = useT()
   const [connectingProvider, setConnectingProvider] = useState<CalendarProviderType | null>(null)
   const [errorProvider, setErrorProvider] = useState<CalendarProviderType | null>(null)
+  const [outlookStarting, setOutlookStarting] = useState(false)
   const attemptRef = useRef<symbol | null>(null)
 
   // Keep callbacks in a ref so the connect callback stays stable.
@@ -60,14 +62,19 @@ export function useCalendarConnect(
 
   useEffect(() => {
     // Returning to the app while still "Connecting" means the user came back without
-    // finishing OAuth (a successful attempt would already have resolved). Drop the
-    // disabled state so they can retry. We only clear the display, NOT the attempt
+    // finishing OAuth (a successful attempt would already have resolved), except for
+    // Local Outlook which does not use OAUTH.
+    // Drop the disabled state so they can retry. We only clear the display, NOT the attempt
     // token: if the awaited IPC is about to resolve (they returned a beat early), the
     // success still surfaces. A re-press supersedes any genuinely abandoned flow.
-    const handleFocus = (): void => setConnectingProvider(null)
+    const handleFocus = (): void => {
+      if (connectingProvider !== 'local-outlook') {
+        setConnectingProvider(null)
+      }
+    }
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
-  }, [])
+  }, [connectingProvider])
 
   const connect = useCallback(async (provider: CalendarProviderType): Promise<void> => {
     // A new attempt supersedes any previous one (the main process cancels the
@@ -76,6 +83,7 @@ export function useCalendarConnect(
     attemptRef.current = attemptId
     setConnectingProvider(provider)
     setErrorProvider(null)
+    setOutlookStarting(false)
 
     try {
       const account = await window.electronAPI.invoke('calendar:connect', provider)
@@ -92,6 +100,12 @@ export function useCalendarConnect(
       if (attemptRef.current !== attemptId) return
       console.error('Failed to connect calendar:', err)
       optionsRef.current.onError?.(provider, err)
+      // Electron wraps the main-process message ("Error invoking remote method ..."), so use includes.
+      setOutlookStarting(
+        provider === 'local-outlook' &&
+          err instanceof Error &&
+          err.message.includes(OUTLOOK_STARTING_MESSAGE)
+      )
       setErrorProvider(provider)
     } finally {
       if (attemptRef.current === attemptId) {
@@ -101,18 +115,29 @@ export function useCalendarConnect(
     }
   }, [])
 
-  const clearError = useCallback(() => setErrorProvider(null), [])
+  const clearError = useCallback(() => {
+    setErrorProvider(null)
+    setOutlookStarting(false)
+  }, [])
 
   return {
     connectingProvider,
     isConnecting: connectingProvider !== null,
     error: errorProvider
-      ? (options.formatError?.(errorProvider) ??
-        t('upcoming.connectFailed', {
-          provider: t(
-            errorProvider === 'google' ? 'upcoming.googleCalendar' : 'upcoming.microsoftOutlook'
-          )
-        }))
+      ? errorProvider === 'local-outlook'
+        ? // Local Outlook has no permission prompt; its usual failure is classic Outlook not
+          // running (or still starting), so it always gets its own message (even over a custom
+          // formatError).
+          outlookStarting
+          ? t('upcoming.localOutlookStarting')
+          : t('upcoming.connectLocalOutlookFailed')
+        : (options.formatError?.(errorProvider) ??
+          t('upcoming.connectFailed', {
+            provider:
+              errorProvider === 'google'
+                ? t('upcoming.googleCalendar')
+                : t('upcoming.microsoftOutlook')
+          }))
       : null,
     connect,
     clearError

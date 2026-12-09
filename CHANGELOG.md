@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Local Outlook (classic) calendar on Windows.** If the classic Outlook
+  desktop app is installed, Settings, Upcoming, and calendar onboarding offer
+  "Connect Local Outlook (classic)". AutoDoc reads the default calendar of the
+  Outlook profile on this computer, with no sign-in. Recurring events,
+  Teams and Zoom links, and attendees are included. Outlook must be open to
+  connect and sync. While it is closed, Upcoming keeps the events from the
+  last sync until AutoDoc restarts, and AutoDoc never starts Outlook itself.
+  Thanks to [@Indigo744](https://github.com/Indigo744) for contributing this
+  ([#105](https://github.com/DuetDisplay/AutoDoc/pull/105)).
+
+### Fixed
+
+- All-day events in Upcoming show "All day" instead of
+  "12:00 AM - 12:00 AM".
+
 ## [1.3.5] — 2026-12-08
 
 ### Added
