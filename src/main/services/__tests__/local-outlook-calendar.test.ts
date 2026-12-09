@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CalendarManager } from '../calendar-manager'
+import { SavedCalendarEventsStore } from '../calendar-saved-events'
 import { LocalOutlookCalendarProvider, parseOutlookRunningSeconds } from '../local-outlook-calendar'
 import {
   OUTLOOK_NOT_READY_MESSAGE,
@@ -748,8 +750,6 @@ describe('LocalOutlookCalendarProvider', () => {
 
   it('survives an app restart without token-store entries', async () => {
     usePlatform('win32')
-    const { CalendarManager } = await import('../calendar-manager')
-    const { SavedCalendarEventsStore } = await import('../calendar-saved-events')
     const cacheDir = mkdtempSync(join(tmpdir(), 'autodoc-outlook-restart-'))
     const savedEvents = new SavedCalendarEventsStore(() => cacheDir)
 
@@ -771,6 +771,6 @@ describe('LocalOutlookCalendarProvider', () => {
     respondToEventsWith({ Events: [], Truncated: false })
     await expect(second.fetchAllUpcomingEvents()).resolves.toEqual([])
     await savedEvents.idle()
-    rmSync(cacheDir, { recursive: true, force: true })
-  }, 20_000) // cold dynamic imports are slow under full-suite load on Windows
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  })
 })

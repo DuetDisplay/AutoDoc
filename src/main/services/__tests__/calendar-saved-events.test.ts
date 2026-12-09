@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as fsp from 'fs/promises'
 import * as os from 'os'
 import * as path from 'path'
+// Static import: the manager's module graph loads at collection time, not inside a 5 s test.
+import { CalendarManager } from '../calendar-manager'
 import { SavedCalendarEventsStore } from '../calendar-saved-events'
 import { encryptJSON } from '../crypto'
 import type { CalendarEvent } from '../../../shared/types'
@@ -106,7 +108,8 @@ describe('SavedCalendarEventsStore', () => {
   })
 
   afterAll(async () => {
-    await fsp.rm(root, { recursive: true, force: true })
+    // Retry: on Windows a just-written file can still be locked when the folder is removed.
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
 
   beforeEach(async () => {
@@ -354,7 +357,6 @@ describe('SavedCalendarEventsStore', () => {
 
   describe('with the manager', () => {
     it('writes the copy again after a non-transient failure removed it', async () => {
-      const { CalendarManager } = await import('../calendar-manager')
       const manager = new CalendarManager({ savedEvents: store })
       const fetchUpcoming = vi.fn()
       const internals = manager as unknown as {

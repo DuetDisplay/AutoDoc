@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerCalendarIpc } from '../calendar-ipc'
 import { getAutoRecordMode, setAutoRecord } from '../../services/auto-record-store'
 import type { CalendarEvent, AutoRecordMode, CalendarProviderType } from '../../../shared/types'
-import type { CalendarManager } from '../../services/calendar-manager'
+// A static import loads the large manager graph at collection time, not inside a 5 s test.
+import { CalendarManager } from '../../services/calendar-manager'
 import {
   MacCalendarPermissionError,
   OutlookNotRunningError
@@ -561,8 +562,7 @@ describe('calendar IPC', () => {
     })
 
     it('pushes a status change caused by calendar:get-events, which never publishes events', async () => {
-      const { CalendarManager: RealManager } = await import('../../services/calendar-manager')
-      const real = new RealManager()
+      const real = new CalendarManager()
       const providers = (real as unknown as { providers: Map<string, unknown> }).providers
       providers.set('google', {
         providerType: 'google',
