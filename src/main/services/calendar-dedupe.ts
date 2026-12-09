@@ -124,7 +124,10 @@ function chooseCopy(current: CalendarEvent, incoming: CalendarEvent): CalendarEv
  */
 function pickPreferredEvent(current: CalendarEvent, incoming: CalendarEvent): CalendarEvent {
   const preferred = chooseCopy(current, incoming)
-  const other = preferred === current ? incoming : current
+  return carryOver(preferred, preferred === current ? incoming : current)
+}
+
+function carryOver(preferred: CalendarEvent, other: CalendarEvent): CalendarEvent {
   const carriesAutoRecord = preferred.autoRecord === 'off' && other.autoRecord !== 'off'
   const carriesLink = !preferred.meetingUrl && Boolean(other.meetingUrl)
   if (!carriesAutoRecord && !carriesLink) return preferred
@@ -135,7 +138,91 @@ function pickPreferredEvent(current: CalendarEvent, incoming: CalendarEvent): Ca
   }
 }
 
+/**
+ * The survivor of two copies of one meeting, which remembers the other copy in `mergedFrom`: an
+ * auto-record choice saved under the removed copy's ID still applies to the survivor.
+ */
+function absorb(winner: CalendarEvent, loser: CalendarEvent): CalendarEvent {
+  return {
+    ...winner,
+    mergedFrom: [
+      ...(winner.mergedFrom ?? []),
+      { id: loser.id, recurringEventId: loser.recurringEventId },
+      ...(loser.mergedFrom ?? [])
+    ]
+  }
+}
+
+const isMacEvent = (event: CalendarEvent): boolean => event.provider === 'macos-calendar'
+
+/** The same meeting in two macOS calendars, or in macOS Calendar and another source. */
+const uidKey = (event: CalendarEvent): string | null =>
+  event.iCalUid?.trim() ? `${event.iCalUid.trim().toLowerCase()}:${event.startTime}` : null
+const slotKey = (event: CalendarEvent): string =>
+  `${event.startTime}:${event.endTime}:${event.title.trim().toLowerCase()}`
+
+/**
+ * Pass 2: the same meeting in two selected macOS calendars has a different `eventIdentifier` in
+ * each (your own calendar and a delegate's, or iCloud and Exchange), so pass 1 keeps both. They
+ * share the iCalendar UID. Only macOS copies are compared with each other here.
+ */
+function collapseMacCopies(events: CalendarEvent[]): CalendarEvent[] {
+  const result: CalendarEvent[] = []
+  const indexByUid = new Map<string, number>()
+  for (const event of events) {
+    const key = isMacEvent(event) ? uidKey(event) : null
+    const index = key === null ? undefined : indexByUid.get(key)
+    if (key === null) {
+      result.push(event)
+    } else if (index === undefined) {
+      indexByUid.set(key, result.length)
+      result.push(event)
+    } else {
+      const current = result[index]
+      const winner = chooseCopy(current, event)
+      const loser = winner === current ? event : current
+      result[index] = absorb(carryOver(winner, loser), loser)
+    }
+  }
+  return result
+}
+
+/**
+ * Pass 3: drops a macOS copy when another source (Google, Microsoft, Local Outlook) has the same
+ * meeting, matched by iCalendar UID and start, else by start, end and title (Microsoft gives each
+ * occurrence of a series its own UID, and Exchange in macOS Calendar does not always give the
+ * iCalendar UID). The other source's copy survives unless the macOS copy says the user attends
+ * more strongly: the sign-in sources have the richer link and attendees, and are never removed
+ * for a tie. The Google-vs-Microsoft case is left alone on purpose.
+ */
+function dropMacCopiesFoundElsewhere(events: CalendarEvent[]): CalendarEvent[] {
+  const survivors = [...events]
+  const byUid = new Map<string, number>()
+  const bySlot = new Map<string, number>()
+  events.forEach((event, index) => {
+    if (isMacEvent(event)) return
+    const uid = uidKey(event)
+    if (uid) byUid.set(uid, index)
+    bySlot.set(slotKey(event), index)
+  })
+
+  const dropped = new Set<number>()
+  events.forEach((event, index) => {
+    if (!isMacEvent(event)) return
+    const uid = uidKey(event)
+    const twin = (uid ? byUid.get(uid) : undefined) ?? bySlot.get(slotKey(event))
+    if (twin === undefined) return
+    dropped.add(index)
+    const current = survivors[twin]
+    const macWins = getAttendanceStrength(event) > getAttendanceStrength(current)
+    const [winner, loser] = macWins ? [event, current] : [current, event]
+    survivors[twin] = absorb(carryOver(winner, loser), loser)
+  })
+  return survivors.filter((_event, index) => !dropped.has(index))
+}
+
 export function dedupeCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {
+  // Pass 1: the same event read twice (the same provider and external ID).
   const deduped = new Map<string, CalendarEvent>()
 
   for (const event of events) {
@@ -144,5 +231,6 @@ export function dedupeCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {
     deduped.set(key, existing ? pickPreferredEvent(existing, event) : event)
   }
 
-  return [...deduped.values()].sort((a, b) => a.startTime - b.startTime)
+  const withoutMacCopies = dropMacCopiesFoundElsewhere(collapseMacCopies([...deduped.values()]))
+  return withoutMacCopies.sort((a, b) => a.startTime - b.startTime)
 }
