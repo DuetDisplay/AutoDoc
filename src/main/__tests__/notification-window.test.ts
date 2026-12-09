@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
     setContentSize = vi.fn()
     loaded: (() => Promise<void>) | undefined
     loadURL = vi.fn()
+    options: Record<string, unknown>
     close = vi.fn(() => {
       this.destroyed = true
       if (!this.deferClosedEvent) {
@@ -34,7 +35,8 @@ const mocks = vi.hoisted(() => {
       })
     }
 
-    constructor() {
+    constructor(options: Record<string, unknown> = {}) {
+      this.options = options
       windows.push(this)
     }
 
@@ -589,5 +591,202 @@ describe('notification window dismiss and hide reasons', () => {
     showTestNotification({ onHidden })
     showTestNotification()
     expect(onHidden).toHaveBeenCalledWith('superseded')
+  })
+})
+
+describe('notification window meeting chooser', () => {
+  // A title written to break out of the markup, the way an invitation could.
+  const hostileTitle = '<img src=x onerror=alert(1)>"\'&amp;</b>'
+  const choices = (items: string[]) => ({
+    items,
+    noneLabel: 'None of these',
+    groupLabel: 'Meetings in progress'
+  })
+  const pageOf = (index = 0): string =>
+    decodeURIComponent(
+      String(mocks.windows[index].loadURL.mock.calls[0][0]).replace(
+        'data:text/html;charset=utf-8,',
+        ''
+      )
+    )
+  const choose = (index: unknown, sender: unknown = mocks.windows[0].webContents): void => {
+    mocks.ipcHandlers.get('notification:choice')?.({ sender }, index)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    setMainUiLanguage('en')
+    mocks.theme.shouldUseDarkColors = false
+    mocks.themeHandlers.clear()
+    mocks.getMainWindow.mockReturnValue(null)
+    mocks.ipcHandlers.clear()
+    mocks.windows.length = 0
+    resetNotificationActivationSuppressionForTests()
+  })
+
+  afterEach(() => {
+    for (const window of mocks.windows) {
+      if (!window.destroyed) window.close()
+    }
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    setPlatform(originalPlatform)
+  })
+
+  it('escapes meeting titles and writes no markup from them', () => {
+    showTestNotification({
+      kind: 'meeting-detection',
+      title: 'Which meeting is this?',
+      choices: choices([hostileTitle, 'Plain meeting']),
+      onChoice: vi.fn()
+    })
+    const page = pageOf()
+    expect(page).not.toContain('<img src=x')
+    expect(page).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;amp;&lt;/b&gt;')
+    // The script is fixed text: it never contains a title.
+    const script = page.slice(page.indexOf('<script>'))
+    expect(script).not.toContain('alert(1)')
+    expect(script).not.toContain('Plain meeting')
+    // Choices, then "None of these", in a labelled group inside a labelled dialog.
+    expect(page).toContain('role="dialog" aria-labelledby="notification-title"')
+    expect(page).toContain('role="group" id="choices" aria-label="Meetings in progress"')
+    expect(page.match(/class="btn-choice/g)).toHaveLength(3)
+    expect(page).toContain('data-index="-1"')
+    expect(page).not.toContain('id="primary-action"')
+  })
+
+  it('offers at most three meetings', () => {
+    const onChoice = vi.fn()
+    showTestNotification({ choices: choices(['a', 'b', 'c', 'd', 'e']), onChoice })
+    expect(pageOf().match(/data-index="-?\d"/g)).toHaveLength(4)
+    choose(3)
+    expect(onChoice).not.toHaveBeenCalled()
+    choose(2)
+    expect(onChoice).toHaveBeenCalledWith(2)
+  })
+
+  it('reports the picked index, and null for "None of these"', () => {
+    const onChoice = vi.fn()
+    showTestNotification({ choices: choices(['a', 'b']), onChoice })
+    choose(1)
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(onChoice).toHaveBeenCalledWith(1)
+    // The window closes after a pick and answers once.
+    choose(0)
+    expect(onChoice).toHaveBeenCalledTimes(1)
+
+    const none = vi.fn()
+    showTestNotification({ choices: choices(['a']), onChoice: none })
+    choose(-1, mocks.windows[1].webContents)
+    expect(none).toHaveBeenCalledWith(null)
+  })
+
+  it('ignores a pick from another window', () => {
+    const onChoice = vi.fn()
+    const dismiss = vi.fn()
+    showTestNotification({ choices: choices(['a', 'b']), onChoice, onDismiss: dismiss })
+    choose(0, { id: 'another-window' })
+    choose(0, null)
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(dismiss).not.toHaveBeenCalled()
+    // The real window can still pick afterwards.
+    choose(0)
+    expect(onChoice).toHaveBeenCalledWith(0)
+  })
+
+  it.each([1.5, NaN, Infinity, -2, 2, 99, '1', null, undefined, {}, [0]])(
+    'ignores the index %j',
+    (index) => {
+      const onChoice = vi.fn()
+      showTestNotification({ choices: choices(['a', 'b']), onChoice })
+      choose(index)
+      expect(onChoice).not.toHaveBeenCalled()
+      // The chooser is still waiting for a real pick.
+      choose(1)
+      expect(onChoice).toHaveBeenCalledWith(1)
+    }
+  )
+
+  it('removes the choice listener when the window closes', () => {
+    showTestNotification({ choices: choices(['a']), onChoice: vi.fn() })
+    expect(mocks.ipcHandlers.has('notification:choice')).toBe(true)
+    mocks.windows[0].close()
+    expect(mocks.ipcHandlers.has('notification:choice')).toBe(false)
+  })
+
+  it('removes the listener of a chooser that another notification replaces', () => {
+    const onChoice = vi.fn()
+    showTestNotification({ choices: choices(['a']), onChoice })
+    showTestNotification({ kind: 'notes-ready' })
+    expect(mocks.ipcHandlers.has('notification:choice')).toBe(false)
+    choose(0, mocks.windows[0].webContents)
+    expect(onChoice).not.toHaveBeenCalled()
+  })
+
+  it('treats the timeout as a dismiss after about two minutes', () => {
+    const onDismiss = vi.fn()
+    const onChoice = vi.fn()
+    showTestNotification({
+      choices: choices(['a']),
+      onChoice,
+      onDismiss,
+      autoDismissMs: 120_000
+    })
+    vi.advanceTimersByTime(119_000)
+    expect(onDismiss).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(2_000)
+    expect(onDismiss).toHaveBeenCalledWith('timeout')
+    expect(onChoice).not.toHaveBeenCalled()
+  })
+
+  it('closes on Escape from the page and on the dismiss button', () => {
+    const onDismiss = vi.fn()
+    showTestNotification({ choices: choices(['a']), onChoice: vi.fn(), onDismiss })
+    expect(pageOf()).toContain("event.key === 'Escape'")
+    mocks.ipcHandlers.get('notification:dismiss')?.()
+    expect(onDismiss).toHaveBeenCalledWith('user')
+  })
+
+  it('stays unfocusable unless the caller asks, and accepts the first click on macOS only for a chooser', () => {
+    setPlatform('darwin')
+    showTestNotification({ kind: 'notes-ready' })
+    expect(mocks.windows[0].options).toMatchObject({ focusable: false })
+    expect(mocks.windows[0].options).not.toHaveProperty('acceptFirstMouse')
+
+    showTestNotification({ choices: choices(['a']), onChoice: vi.fn(), focusable: true })
+    expect(mocks.windows[1].options).toMatchObject({ focusable: true, acceptFirstMouse: true })
+
+    setPlatform('win32')
+    showTestNotification({ choices: choices(['a']), onChoice: vi.fn(), focusable: true })
+    expect(mocks.windows[2].options).toMatchObject({ focusable: true })
+    expect(mocks.windows[2].options).not.toHaveProperty('acceptFirstMouse')
+  })
+
+  it('re-renders the title, the none label and the group label when the language changes', async () => {
+    showTestNotification({
+      kind: 'meeting-detection',
+      title: 'Which meeting is this?',
+      choices: choices([hostileTitle]),
+      onChoice: vi.fn(),
+      localize: () => ({
+        title: 'Welches Meeting ist das?',
+        body: 'Wähle eines aus.',
+        primaryActionLabel: '',
+        noneLabel: 'Keines davon',
+        groupLabel: 'Laufende Meetings'
+      })
+    })
+    await mocks.windows[0].loaded?.()
+    refreshNotificationLocale()
+    expect(mocks.windows[0].webContents.send).toHaveBeenCalledWith(
+      'notification:locale',
+      expect.objectContaining({
+        title: 'Welches Meeting ist das?',
+        body: 'Wähle eines aus.',
+        noneLabel: 'Keines davon',
+        groupLabel: 'Laufende Meetings'
+      })
+    )
   })
 })

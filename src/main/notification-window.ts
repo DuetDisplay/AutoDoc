@@ -40,14 +40,46 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
+/** At most this many meetings are offered; the caller ranks them and the window enforces it. */
+export const MAX_NOTIFICATION_CHOICES = 3
+
+/**
+ * A chooser: one button per meeting, then "None of these". The labels are meeting titles, which
+ * come from other people's invitations, so they are only ever written as text.
+ */
+export interface NotificationChoices {
+  items: string[]
+  noneLabel: string
+  /** Names the group of buttons for screen readers. */
+  groupLabel: string
+}
+
 interface NotificationOptions {
   title: string
   body: string
   bodyTitle?: string
   primaryActionLabel: string
-  /** Re-renders body and action text when the app language changes while the notification is open. */
-  localize?: () => { body: string; primaryActionLabel: string }
+  /**
+   * Re-renders the text when the app language changes while the notification is open. Only the
+   * words AutoDoc supplies are re-rendered; the meeting labels are left as they are.
+   */
+  localize?: () => {
+    title?: string
+    body: string
+    primaryActionLabel: string
+    noneLabel?: string
+    groupLabel?: string
+  }
   onPrimaryAction: () => void
+  /** Replaces the primary action with a chooser. */
+  choices?: NotificationChoices
+  /** The index of the chosen item, or null for "None of these". Only valid indexes arrive. */
+  onChoice?: (index: number | null) => void
+  /**
+   * Whether the window can take key focus. Off by default so a notification never takes the
+   * keyboard from a call. A chooser turns it on so Esc closes it once the user has clicked it.
+   */
+  focusable?: boolean
   onDismiss: (reason: NotificationDismissReason) => void
   /** Called when the app (not the user) hides or replaces this notification. */
   onHidden?: (reason: NotificationHideReason) => void
@@ -160,6 +192,9 @@ export function showNotificationWindow(options: NotificationOptions): void {
   }
 
   const preserveMainWindowState = prepareNotificationDismissal()
+  const choices: NotificationChoices | undefined = options.choices
+    ? { ...options.choices, items: options.choices.items.slice(0, MAX_NOTIFICATION_CHOICES) }
+    : undefined
 
   const primaryDisplay = screen.getPrimaryDisplay()
   const workArea = primaryDisplay.workArea
@@ -180,7 +215,10 @@ export function showNotificationWindow(options: NotificationOptions): void {
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false, // We draw our own shadow via CSS
-    focusable: false,
+    focusable: options.focusable === true,
+    // The first click on a chooser that is not the active window must press the button, not
+    // just activate the window.
+    ...(process.platform === 'darwin' && choices ? { acceptFirstMouse: true } : {}),
     show: false,
     webPreferences: {
       nodeIntegration: true,
@@ -226,13 +264,31 @@ export function showNotificationWindow(options: NotificationOptions): void {
   ipcMain.once('notification:primary-action', handlePrimaryAction)
   ipcMain.once('notification:dismiss', dismissListener)
 
+  // A pick is a decision the user made on this window: another window, or a value that is not a
+  // whole number in range, is ignored.
+  const choiceListener = (event: Electron.IpcMainEvent, index: unknown): void => {
+    if (!choices || event.sender !== win.webContents || win.isDestroyed()) return
+    if (typeof index !== 'number' || !Number.isInteger(index)) return
+    if (index < -1 || index >= choices.items.length) return
+    if (actionHandled) return
+    actionHandled = true
+    clearHiddenNotifier()
+    clearAutoDismissTimer()
+    try {
+      options.onChoice?.(index === -1 ? null : index)
+    } finally {
+      animateOut()
+    }
+  }
+  if (choices) ipcMain.on('notification:choice', choiceListener)
+
   const updateLocale = (): void => {
     if (win.isDestroyed()) return
     const notesReady = options.kind === 'notes-ready'
     const localized = options.localize?.()
     win.webContents.send('notification:locale', {
       lang: htmlLangForUiLanguage(getMainUiLanguage()),
-      title: notesReady ? tMain('notesReady.title') : options.title,
+      title: notesReady ? tMain('notesReady.title') : (localized?.title ?? options.title),
       body: notesReady
         ? tMain('notesReady.body')
         : localized
@@ -247,7 +303,9 @@ export function showNotificationWindow(options: NotificationOptions): void {
           : options.kind === 'meeting-detection'
             ? tMain('recording.startNotes')
             : options.primaryActionLabel,
-      dismiss: tMain('common.dismiss')
+      dismiss: tMain('common.dismiss'),
+      noneLabel: localized?.noneLabel ?? choices?.noneLabel,
+      groupLabel: localized?.groupLabel ?? choices?.groupLabel
     })
   }
   notificationLocaleUpdater = updateLocale
@@ -266,6 +324,7 @@ export function showNotificationWindow(options: NotificationOptions): void {
     ipcMain.removeListener('notification:primary-action', handlePrimaryAction)
     ipcMain.removeListener('notification:dismiss', dismissListener)
     ipcMain.removeListener('notification:resize', resize)
+    ipcMain.removeListener('notification:choice', choiceListener)
     if (notificationLocaleUpdater === updateLocale) notificationLocaleUpdater = null
   }
   cleanupListeners = cleanup
@@ -291,6 +350,27 @@ export function showNotificationWindow(options: NotificationOptions): void {
     ? `<div class="meeting-title" title="${escapeHtml(options.bodyTitle)}">${escapeHtml(options.bodyTitle)}</div><div class="subtitle">${escapeHtml(tMain('notesReady.body'))}</div>`
     : `<div class="subtitle">${body}</div>`
   const primaryActionLabel = escapeHtml(options.primaryActionLabel)
+  const dismissButton = `<button class="btn-x" id="dismiss" aria-label="${escapeHtml(tMain('common.dismiss'))}">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/>
+        </svg>
+      </button>`
+  // Meeting titles are other people's text: they are HTML-escaped here and never reach a script.
+  const choiceButtons = choices
+    ? choices.items
+        .map(
+          (label, index) =>
+            `<button class="btn-choice" type="button" data-index="${index}" title="${escapeHtml(label)}"><span class="choice-label">${escapeHtml(label)}</span></button>`
+        )
+        .join('') +
+      `<button class="btn-choice btn-choice-none" type="button" data-index="-1" id="choice-none">${escapeHtml(choices.noneLabel)}</button>`
+    : ''
+  const choicesHtml = choices
+    ? `<div class="choices" role="group" id="choices" aria-label="${escapeHtml(choices.groupLabel)}">${choiceButtons}</div>`
+    : ''
+  const actionsHtml = choices
+    ? `<div class="actions">${dismissButton}</div>`
+    : `<div class="actions"><button class="btn-record" id="primary-action">${primaryActionLabel}</button>${dismissButton}</div>`
 
   const html = `<!DOCTYPE html>
 <html lang="${htmlLangForUiLanguage(getMainUiLanguage())}">
@@ -440,6 +520,39 @@ export function showNotificationWindow(options: NotificationOptions): void {
   .btn-x:hover { background: rgba(0,0,0,0.05); color: #62615a; }
   .btn-x svg { width: 12px; height: 12px; }
 
+  .choices {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .btn-choice {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    background: transparent;
+    color: #1A1A17;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-align: left;
+    cursor: pointer;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .btn-choice .choice-label {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .btn-choice:hover { background: rgba(0, 0, 0, 0.05); }
+  .btn-choice:active { transform: scale(0.99); }
+  .btn-choice-none { font-weight: 500; color: #62615a; }
+
   .toast.dark {
     background: rgba(42, 42, 36, 0.96);
     border: 1px solid rgba(245, 245, 240, 0.10);
@@ -454,23 +567,20 @@ export function showNotificationWindow(options: NotificationOptions): void {
   .toast.dark .btn-record:hover { background: #C8C6BC; }
   .toast.dark .btn-x { color: #AAA99F; }
   .toast.dark .btn-x:hover { background: rgba(255,255,255,0.08); color: #C8C6BC; }
+  .toast.dark .btn-choice { color: #F5F5F0; border-color: rgba(245, 245, 240, 0.16); }
+  .toast.dark .btn-choice:hover { background: rgba(255,255,255,0.08); }
+  .toast.dark .btn-choice-none { color: #C8C6BC; }
 </style>
 </head>
 <body>
-  <div class="toast${nativeTheme.shouldUseDarkColors ? ' dark' : ''}">
+  <div class="toast${nativeTheme.shouldUseDarkColors ? ' dark' : ''}"${choices ? ' role="dialog" aria-labelledby="notification-title"' : ''}>
     <div class="dot"></div>
     <div class="text">
-      <div class="title${options.kind === 'meeting-detection' ? ' user-title' : ''}" title="${title}">${title}</div>
+      <div class="title${options.kind === 'meeting-detection' ? ' user-title' : ''}" id="notification-title" title="${title}">${title}</div>
       ${subtitle}
     </div>
-    <div class="actions">
-      <button class="btn-record" id="primary-action">${primaryActionLabel}</button>
-      <button class="btn-x" id="dismiss" aria-label="${escapeHtml(tMain('common.dismiss'))}">
-        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-          <line x1="2" y1="2" x2="10" y2="10"/><line x1="10" y1="2" x2="2" y2="10"/>
-        </svg>
-      </button>
-    </div>
+    ${actionsHtml}
+    ${choicesHtml}
   </div>
   <script>
     const { ipcRenderer } = require('electron');
@@ -483,8 +593,13 @@ export function showNotificationWindow(options: NotificationOptions): void {
       document.querySelector('.title').textContent = copy.title;
       document.querySelector('.title').title = copy.title;
       document.querySelector('.subtitle').textContent = copy.body;
-      document.getElementById('primary-action').textContent = copy.action;
+      const primary = document.getElementById('primary-action');
+      if (primary) primary.textContent = copy.action;
       document.getElementById('dismiss').setAttribute('aria-label', copy.dismiss);
+      const none = document.getElementById('choice-none');
+      if (none && copy.noneLabel) none.textContent = copy.noneLabel;
+      const group = document.getElementById('choices');
+      if (group && copy.groupLabel) group.setAttribute('aria-label', copy.groupLabel);
       reportSize();
     });
     ipcRenderer.on('notification:appearance', (_event, dark) => {
@@ -499,8 +614,16 @@ export function showNotificationWindow(options: NotificationOptions): void {
       toast.classList.add('dismissing');
       toast.addEventListener('animationend', () => ipcRenderer.send(channel), { once: true });
     }
-    document.getElementById('primary-action').onclick = () => dismiss('notification:primary-action');
+    const primaryButton = document.getElementById('primary-action');
+    if (primaryButton) primaryButton.onclick = () => dismiss('notification:primary-action');
     document.getElementById('dismiss').onclick = () => dismiss('notification:dismiss');
+    document.querySelectorAll('.btn-choice').forEach((button) => {
+      button.onclick = () => ipcRenderer.send('notification:choice', Number(button.dataset.index));
+    });
+    // Only a window that has key focus sees this: the chooser can take focus once it is clicked.
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') dismiss('notification:dismiss');
+    });
   </script>
 </body>
 </html>`
