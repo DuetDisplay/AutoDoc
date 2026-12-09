@@ -83,4 +83,21 @@ describe('useCalendarStore upsertAccount', () => {
       account('b')
     ])
   })
+
+  it('drops an older entry for the same provider and email when a reconnect returns a new id', () => {
+    const { upsertAccount } = useCalendarStore.getState()
+    upsertAccount({ ...account('old'), email: 'me@example.com' })
+    upsertAccount(account('other'))
+    upsertAccount({ ...account('new'), email: 'ME@example.com' })
+
+    expect(useCalendarStore.getState().accounts.map((a) => a.id)).toEqual(['other', 'new'])
+  })
+
+  it('keeps accounts without an email apart', () => {
+    const { upsertAccount } = useCalendarStore.getState()
+    upsertAccount({ ...account('a'), email: '' })
+    upsertAccount({ ...account('b'), email: '' })
+
+    expect(useCalendarStore.getState().accounts.map((a) => a.id)).toEqual(['a', 'b'])
+  })
 })

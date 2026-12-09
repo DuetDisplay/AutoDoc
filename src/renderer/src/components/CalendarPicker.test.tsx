@@ -30,16 +30,38 @@ function renderPicker(
   const api = installMockElectronApi(handlers)
   const onReconnect = vi.fn()
   const onExpandedChange = vi.fn()
-  render(
+  const element = (overrides: Partial<React.ComponentProps<typeof CalendarPicker>> = {}) => (
     <CalendarPicker
       account={createCalendarAccount()}
       onReconnect={onReconnect}
       expanded
       onExpandedChange={onExpandedChange}
       {...props}
+      {...overrides}
     />
   )
-  return { api, onReconnect, onExpandedChange }
+  const view = render(element())
+  return {
+    api,
+    onReconnect,
+    onExpandedChange,
+    view,
+    rerenderWith: (overrides: Partial<React.ComponentProps<typeof CalendarPicker>>) =>
+      view.rerender(element(overrides))
+  }
+}
+
+const saves = (api: { invoke: { mock: { calls: unknown[][] } } }) =>
+  api.invoke.mock.calls.filter(([c]) => c === 'calendar:set-selected-calendars')
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
 describe('CalendarPicker', () => {
@@ -134,10 +156,8 @@ describe('CalendarPicker', () => {
     renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
     const primary = await screen.findByRole('checkbox', { name: /Team/ })
     expect(primary).toBeDisabled()
-    expect(primary.closest('label')).toHaveAttribute(
-      'title',
-      'Keep at least one calendar selected.'
-    )
+    const hint = screen.getByText('Keep at least one calendar selected.')
+    expect(primary).toHaveAttribute('aria-describedby', hint.id)
     expect(screen.getByRole('checkbox', { name: /Work/ })).toBeEnabled()
   })
 
@@ -149,10 +169,8 @@ describe('CalendarPicker', () => {
       name: `Calendar c${MAX_SELECTED_CALENDARS}`
     })
     expect(extra).toBeDisabled()
-    expect(extra.closest('label')).toHaveAttribute(
-      'title',
-      `You can choose up to ${MAX_SELECTED_CALENDARS} calendars.`
-    )
+    const hint = screen.getByText(`You can choose up to ${MAX_SELECTED_CALENDARS} calendars.`)
+    expect(extra).toHaveAttribute('aria-describedby', hint.id)
     expect(screen.getByRole('checkbox', { name: 'Calendar c0' })).toBeEnabled()
   })
 
@@ -197,15 +215,140 @@ describe('CalendarPicker', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('shows an error when the list cannot be loaded', async () => {
+  it('shows an error with a retry button when the list cannot be loaded', async () => {
+    let attempts = 0
     renderPicker(
       {},
       {
-        'calendar:list-calendars': () => Promise.reject(new Error('offline'))
+        'calendar:list-calendars': () =>
+          ++attempts === 1 ? Promise.reject(new Error('offline')) : okList(calendars, ['primary'])
       }
     )
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Couldn’t load your calendars. Try again.'
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load your calendars.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('checkbox', { name: /Team/ })).toBeChecked()
+    expect(attempts).toBe(2)
+  })
+
+  it('announces loading as a status', async () => {
+    const pending = deferred<CalendarChoiceList>()
+    renderPicker({}, { 'calendar:list-calendars': () => pending.promise })
+    expect(screen.getByRole('status')).toHaveTextContent('Loading calendars…')
+  })
+
+  it('shows a neutral line instead of an empty panel when a Google account has no list', async () => {
+    renderPicker({}, { 'calendar:list-calendars': { status: 'permission-denied' } })
+    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+  })
+
+  it('disables Reconnect while connecting and shows why a reconnect failed', async () => {
+    renderPicker(
+      { reconnecting: true, reconnectError: 'Could not connect Google Calendar.' },
+      { 'calendar:list-calendars': { status: 'needs-reconnect' } }
+    )
+    expect(await screen.findByRole('button', { name: 'Connecting...' })).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not connect Google Calendar.')
+  })
+
+  it('sends a toggle that is still waiting when the picker unmounts', async () => {
+    const { api, view } = renderPicker(
+      {},
+      { 'calendar:list-calendars': okList(calendars, ['primary']) }
+    )
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Work/ }))
+    expect(saves(api)).toHaveLength(0)
+    view.unmount()
+    expect(saves(api)).toEqual([
+      ['calendar:set-selected-calendars', 'acct-google', ['primary', 'work']]
+    ])
+  })
+
+  it('does not roll back over a newer save when an older one fails late', async () => {
+    const first = deferred<void>()
+    const second = deferred<void>()
+    let call = 0
+    const { api } = renderPicker(
+      {},
+      {
+        'calendar:list-calendars': okList(calendars, ['primary']),
+        'calendar:set-selected-calendars': () => (++call === 1 ? first.promise : second.promise)
+      }
+    )
+    const work = await screen.findByRole('checkbox', { name: /Work/ })
+    fireEvent.click(work)
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    const holidays = screen.getByRole('checkbox', { name: /Holidays/ })
+    fireEvent.click(holidays)
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    expect(saves(api)).toHaveLength(2)
+
+    await act(async () => {
+      first.reject(new Error('late failure'))
+    })
+    expect(work).toBeChecked()
+    expect(holidays).toBeChecked()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => {
+      second.resolve()
+    })
+  })
+
+  it('keeps a pending toggle when the list is refetched after re-expanding', async () => {
+    const { api, rerenderWith } = renderPicker(
+      {},
+      { 'calendar:list-calendars': okList(calendars, ['primary']) }
+    )
+    const work = await screen.findByRole('checkbox', { name: /Work/ })
+    fireEvent.click(work)
+    rerenderWith({ expanded: false })
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    rerenderWith({ expanded: true })
+    // The refetch is stale (it does not know about the toggle) and must not undo it.
+    expect(await screen.findByRole('checkbox', { name: /Work/ })).toBeChecked()
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    expect(saves(api)).toEqual([
+      ['calendar:set-selected-calendars', 'acct-google', ['primary', 'work']]
+    ])
+    expect(screen.getByRole('checkbox', { name: /Work/ })).toBeChecked()
+  })
+
+  it('does not show the previous list while an account is reloaded', async () => {
+    const pending = deferred<CalendarChoiceList>()
+    let call = 0
+    const { rerenderWith } = renderPicker(
+      { reconnected: true },
+      {
+        'calendar:list-calendars': () =>
+          ++call === 1 ? { status: 'needs-reconnect' } : pending.promise
+      }
+    )
+    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+    rerenderWith({ account: createCalendarAccount({ id: 'acct-new' }) })
+    expect(screen.queryByText(/can’t see your calendar list/)).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeInTheDocument()
+  })
+
+  it('moves focus to the disclosure button once a reconnect has reloaded the list', async () => {
+    const { rerenderWith } = renderPicker(
+      {},
+      {
+        'calendar:list-calendars': (id: string) =>
+          id === 'acct-google' ? { status: 'needs-reconnect' } : okList(calendars, ['primary'])
+      }
+    )
+    const reconnect = await screen.findByRole('button', { name: 'Reconnect' })
+    reconnect.focus()
+    fireEvent.click(reconnect)
+    rerenderWith({ account: createCalendarAccount({ id: 'acct-new' }) })
+    await screen.findByRole('checkbox', { name: /Team/ })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveFocus()
     )
   })
 })

@@ -1181,7 +1181,39 @@ describe('Settings Windows meeting languages', () => {
     )
     expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'new-id')
     expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:connect')).toHaveLength(1)
-    expect(screen.getAllByText('team@example.com').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveFocus()
+    )
+  })
+
+  it('never lists a reconnected account twice while the account list refreshes', async () => {
+    const oldAccount = createCalendarAccount({ id: 'old-id' })
+    const newAccount = createCalendarAccount({ id: 'new-id' })
+    let release!: () => void
+    const refreshed = new Promise<unknown>((resolve) => {
+      release = () => resolve([newAccount])
+    })
+    let calls = 0
+    installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': () => (++calls === 1 ? [oldAccount] : refreshed),
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'unsupported' },
+      'calendar:connect': newAccount
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    expect(await screen.findAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /add google calendar/i }))
+    await waitFor(() => expect(calls).toBe(2))
+    expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+    await act(async () => release())
+    expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
   })
 
   it('shows the unavailable text without a reconnect button when the scope is still missing after a reconnect', async () => {

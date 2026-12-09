@@ -6,6 +6,9 @@ import { useT } from '../services/i18n'
 /** How long toggles settle before the full selection is saved. */
 const CALENDAR_SAVE_DEBOUNCE_MS = 600
 
+const SECONDARY_BUTTON_CLASS =
+  'i18n-btn text-[12px] font-medium leading-snug text-ink-muted bg-bg-accent px-3 py-1.5 rounded-lg border border-border-subtle hover:border-ink-muted transition-colors'
+
 interface CalendarPickerProps {
   account: CalendarAccount
   /** Starts the provider's connect flow again; the caller owns it so `onConnected` runs once. */
@@ -14,6 +17,12 @@ interface CalendarPickerProps {
   onExpandedChange: (expanded: boolean) => void
   /** True once this account was (re)connected in this session; a still-missing scope then can't be fixed by reconnecting. */
   reconnected?: boolean
+  /** A connect flow is running; the Reconnect button waits for it. */
+  reconnecting?: boolean
+  /** Why the last connect attempt failed, shown next to the Reconnect button. */
+  reconnectError?: string | null
+  /** Indent under an account row (Settings); onboarding turns it off. */
+  indent?: boolean
 }
 
 type LoadState =
@@ -38,13 +47,20 @@ export function CalendarPicker({
   onReconnect,
   expanded,
   onExpandedChange,
-  reconnected = false
+  reconnected = false,
+  reconnecting = false,
+  reconnectError = null,
+  indent = true
 }: CalendarPickerProps) {
   const t = useT()
   const panelId = useId()
   const [load, setLoad] = useState<LoadState>({ phase: 'idle' })
   const [selected, setSelected] = useState<string[]>([])
   const [saveFailed, setSaveFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const disclosureRef = useRef<HTMLButtonElement>(null)
+  const focusAfterLoadRef = useRef(false)
+  const inFlightRef = useRef(0)
   const savedRef = useRef<string[]>([])
   const pendingRef = useRef<string[] | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -57,16 +73,19 @@ export function CalendarPicker({
 
   const save = useCallback(async (ids: string[], accountId: string, notify: boolean) => {
     const seq = ++saveSeqRef.current
+    inFlightRef.current += 1
     try {
       await window.electronAPI.invoke('calendar:set-selected-calendars', accountId, ids)
-      savedRef.current = ids
+      // A newer save carries the full set again, so only the latest one decides what is saved.
+      if (seq === saveSeqRef.current) savedRef.current = ids
     } catch (err) {
       console.error('Failed to save calendar choice:', err)
-      // A newer toggle will send the full set again; only roll back when nothing newer is queued.
       if (notify && seq === saveSeqRef.current && pendingRef.current === null) {
         setSelected(savedRef.current)
         setSaveFailed(true)
       }
+    } finally {
+      inFlightRef.current -= 1
     }
   }, [])
 
@@ -80,11 +99,16 @@ export function CalendarPicker({
           setLoad({ phase: 'failed' })
           return
         }
-        if (list.status === 'ok') {
+        // A toggle still waiting to be saved (or being saved) is newer than this reply.
+        if (list.status === 'ok' && pendingRef.current === null && inFlightRef.current === 0) {
           savedRef.current = list.selectedIds
           setSelected(list.selectedIds)
         }
         setLoad({ phase: 'loaded', list })
+        if (focusAfterLoadRef.current) {
+          focusAfterLoadRef.current = false
+          disclosureRef.current?.focus()
+        }
       },
       (err) => {
         if (cancelled) return
@@ -94,8 +118,10 @@ export function CalendarPicker({
     )
     return () => {
       cancelled = true
+      // Never show a list from an earlier expand or another account id.
+      setLoad({ phase: 'idle' })
     }
-  }, [supported, expanded, account.id])
+  }, [supported, expanded, account.id, retry])
 
   // Leaving with a toggle still waiting must not lose it.
   useEffect(
@@ -127,11 +153,19 @@ export function CalendarPicker({
   }
 
   const atLimit = selected.length >= MAX_SELECTED_CALENDARS
+  const keepOneId = `${panelId}-keep-one`
+  const limitId = `${panelId}-limit`
+  const handleReconnect = (): void => {
+    // The button disappears once the list reloads; hand focus to the disclosure button.
+    focusAfterLoadRef.current = true
+    onReconnect()
+  }
   const list = load.phase === 'loaded' ? load.list : null
 
   return (
-    <div className="ml-[26px] flex flex-col gap-1">
+    <div className={`flex flex-col gap-1${indent ? ' ml-[26px]' : ''}`}>
       <button
+        ref={disclosureRef}
         type="button"
         aria-expanded={expanded}
         aria-controls={panelId}
@@ -143,11 +177,27 @@ export function CalendarPicker({
       {expanded && (
         <div id={panelId} className="flex flex-col gap-2">
           {load.phase === 'idle' && (
-            <p className="text-[12px] text-ink-muted">{t('settings.calendarsLoading')}</p>
+            <p role="status" className="text-[12px] text-ink-muted">
+              {t('settings.calendarsLoading')}
+            </p>
           )}
           {load.phase === 'failed' && (
-            <p role="alert" className="text-[11px] text-clay-dark text-pretty">
-              {t('settings.calendarsLoadFailed')}
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="min-w-0 flex-1 text-[11px] text-clay-dark text-pretty">
+                {t('settings.calendarsLoadFailed')}
+              </p>
+              <button
+                type="button"
+                onClick={() => setRetry((count) => count + 1)}
+                className={SECONDARY_BUTTON_CLASS}
+              >
+                {t('settings.calendarsRetry')}
+              </button>
+            </div>
+          )}
+          {list && list.status !== 'ok' && list.status !== 'needs-reconnect' && (
+            <p className="text-[12px] text-ink-muted text-pretty">
+              {t('settings.calendarsListUnavailable')}
             </p>
           )}
           {list?.status === 'needs-reconnect' &&
@@ -162,11 +212,17 @@ export function CalendarPicker({
                 </p>
                 <button
                   type="button"
-                  onClick={onReconnect}
-                  className="i18n-btn text-[12px] font-medium leading-snug text-ink-muted bg-bg-accent px-3 py-1.5 rounded-lg border border-border-subtle hover:border-ink-muted transition-colors"
+                  onClick={handleReconnect}
+                  disabled={reconnecting}
+                  className={`${SECONDARY_BUTTON_CLASS} disabled:opacity-50`}
                 >
-                  {t('settings.reconnect')}
+                  {reconnecting ? t('settings.connecting') : t('settings.reconnect')}
                 </button>
+                {reconnectError && (
+                  <p role="alert" className="basis-full text-[11px] text-clay-dark text-pretty">
+                    {reconnectError}
+                  </p>
+                )}
               </div>
             ))}
           {list?.status === 'ok' &&
@@ -179,21 +235,17 @@ export function CalendarPicker({
                   const checked = selected.includes(calendar.id)
                   const isLast = checked && selected.length === 1
                   const blockedByLimit = !checked && atLimit
-                  const title = isLast
-                    ? t('settings.calendarsKeepOne')
-                    : blockedByLimit
-                      ? t('settings.calendarsLimit', { count: MAX_SELECTED_CALENDARS })
-                      : undefined
+                  const describedBy = isLast ? keepOneId : blockedByLimit ? limitId : undefined
                   return (
                     <label
                       key={calendar.id}
-                      title={title}
                       className="flex items-center gap-2 text-[12px] text-ink-muted"
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         disabled={isLast || blockedByLimit}
+                        aria-describedby={describedBy}
                         onChange={(event) => toggle(calendar.id, event.target.checked)}
                       />
                       <span
@@ -212,6 +264,16 @@ export function CalendarPicker({
                 })}
               </fieldset>
             ))}
+          {list?.status === 'ok' && selected.length === 1 && (
+            <p id={keepOneId} className="text-[11px] text-ink-faint text-pretty">
+              {t('settings.calendarsKeepOne')}
+            </p>
+          )}
+          {list?.status === 'ok' && atLimit && (
+            <p id={limitId} className="text-[11px] text-ink-faint text-pretty">
+              {t('settings.calendarsLimit', { count: MAX_SELECTED_CALENDARS })}
+            </p>
+          )}
           {saveFailed && (
             <p role="alert" className="text-[11px] text-clay-dark text-pretty">
               {t('settings.calendarsSaveFailed')}

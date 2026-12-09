@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CalendarStep } from '../CalendarStep'
@@ -77,5 +77,40 @@ describe('CalendarStep', () => {
     await waitFor(() =>
       expect(api.invoke).not.toHaveBeenCalledWith('calendar:list-calendars', expect.anything())
     )
+  })
+
+  it('shows the picker for a Google account that was already connected', async () => {
+    const api = installMockElectronApi({
+      'calendar:get-accounts': [createCalendarAccount()],
+      'calendar:list-calendars': choices
+    })
+    render(<CalendarStep onNext={vi.fn()} />)
+
+    expect(await screen.findByText('Choose your calendars')).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: /Team/ })).toBeChecked()
+    expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-google')
+  })
+
+  it('shows an error and a busy state when reconnecting from the picker fails', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    installMockElectronApi({
+      'calendar:get-accounts': [createCalendarAccount()],
+      'calendar:connect': async () => {
+        await gate
+        throw new Error('denied')
+      },
+      'calendar:list-calendars': { status: 'needs-reconnect' }
+    })
+    const user = userEvent.setup()
+    render(<CalendarStep onNext={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }))
+
+    expect(screen.getByRole('button', { name: 'Connecting...' })).toBeDisabled()
+    await act(async () => release())
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn.t connect/i)
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
   })
 })

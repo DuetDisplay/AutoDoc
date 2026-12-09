@@ -279,7 +279,11 @@ export function Settings() {
 
   const localOutlookAvailable = useLocalOutlookAvailability()
 
-  const { connectingProvider, connect } = useCalendarConnect({
+  const {
+    connectingProvider,
+    connect,
+    error: connectError
+  } = useCalendarConnect({
     onConnected: async (account) => {
       upsertAccount(account)
       if (account.provider === 'google') {
@@ -530,7 +534,7 @@ export function Settings() {
             {accounts.length > 0 && (
               <div className="flex flex-col gap-2 mb-3">
                 {accounts.map((account) => (
-                  <div key={account.id} className="flex flex-col gap-1">
+                  <div key={calendarAccountKey(account)} className="flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-3 min-w-0">
                       {account.provider === 'google' ? (
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -582,6 +586,8 @@ export function Settings() {
                       <CalendarPicker
                         account={account}
                         onReconnect={() => handleConnect('google')}
+                        reconnecting={connectingProvider !== null}
+                        reconnectError={connectError}
                         expanded={expandedCalendarPickers[calendarAccountKey(account)] === true}
                         onExpandedChange={(expanded) =>
                           setExpandedCalendarPickers((current) => ({

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { CalendarEvent, CalendarAccount } from '../../../shared/types'
+import { calendarAccountKey } from '../services/calendar-account-key'
 
 interface CalendarState {
   accounts: CalendarAccount[]
@@ -10,7 +11,7 @@ interface CalendarState {
 
   setAccounts: (accounts: CalendarAccount[]) => void
   addAccount: (account: CalendarAccount) => void
-  /** Replaces the account with the same id, else appends it. */
+  /** Replaces the account with the same id (and drops same provider+email leftovers), else appends it. */
   upsertAccount: (account: CalendarAccount) => void
   removeAccount: (accountId: string) => void
   setConnecting: (connecting: boolean) => void
@@ -31,11 +32,16 @@ export const useCalendarStore = create<CalendarState>((set) => ({
   setAccounts: (accounts) => set({ accounts }),
   addAccount: (account) => set((state) => ({ accounts: [...state.accounts, account] })),
   upsertAccount: (account) =>
-    set((state) =>
-      state.accounts.some((a) => a.id === account.id)
-        ? { accounts: state.accounts.map((a) => (a.id === account.id ? account : a)) }
-        : { accounts: [...state.accounts, account] }
-    ),
+    set((state) => {
+      // A reconnect returns a new id for the same provider and email; the old entry is stale.
+      const key = calendarAccountKey(account)
+      const others = state.accounts.filter(
+        (a) => a.id === account.id || calendarAccountKey(a) !== key
+      )
+      return others.some((a) => a.id === account.id)
+        ? { accounts: others.map((a) => (a.id === account.id ? account : a)) }
+        : { accounts: [...others, account] }
+    }),
   removeAccount: (accountId) =>
     set((state) => ({
       accounts: state.accounts.filter((a) => a.id !== accountId)

@@ -64,15 +64,16 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
               <p className="text-[12px] text-ink-muted mb-2">
                 {t('onboarding.chooseCalendarsHint')}
               </p>
-              <div className="-ml-[26px]">
-                <CalendarPicker
-                  account={googleAccount}
-                  onReconnect={() => handleConnect('google')}
-                  expanded={pickerExpanded}
-                  onExpandedChange={setPickerExpanded}
-                  reconnected={reconnected}
-                />
-              </div>
+              <CalendarPicker
+                account={googleAccount}
+                onReconnect={() => handleConnect('google')}
+                expanded={pickerExpanded}
+                onExpandedChange={setPickerExpanded}
+                reconnected={reconnected}
+                reconnecting={connecting}
+                reconnectError={connectError}
+                indent={false}
+              />
             </div>
           )}
           <button
