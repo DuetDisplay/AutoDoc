@@ -15,7 +15,10 @@ import { I18nProvider } from '../services/i18n'
 import { applyDocumentLanguage } from '../services/document-language'
 import { translate } from '../../../shared/i18n'
 import { UI_LANGUAGE_CODES } from '../../../shared/ui-language'
-import { OUTLOOK_STARTING_MESSAGE } from '../../../shared/calendar-errors'
+import {
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../../shared/calendar-errors'
 import { en } from '../../../shared/i18n/messages/en'
 
 describe('Upcoming', () => {
@@ -157,6 +160,37 @@ describe('Upcoming', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/classic outlook is still starting/i)
     expect(alert).not.toHaveTextContent(/open classic outlook/i)
+  })
+
+  it('tells the user to click into Outlook when it is open but not ready', async () => {
+    installMockElectronApi({
+      'calendar:get-accounts': () => [],
+      'calendar:get-events': () => [],
+      'calendar:get-local-outlook-availability': () => ({
+        platform: 'win32',
+        outlookInstalled: true
+      }),
+      'calendar:connect': () => {
+        throw new Error(
+          `Error invoking remote method 'calendar:connect': Error: ${OUTLOOK_NOT_READY_MESSAGE}`
+        )
+      }
+    })
+
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Outlook (classic) is open but not ready. Click into the Outlook window once, then try again.'
+    )
+    expect(alert).not.toHaveTextContent(/still starting/i)
   })
 
   it('renders "All day" instead of a midnight time range for all-day events', async () => {

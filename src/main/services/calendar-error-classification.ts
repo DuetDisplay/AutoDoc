@@ -29,10 +29,28 @@ export class OutlookNotRunningError extends CalendarTransientError {
 
 /** Outlook has a window but is not attachable over COM yet (late during startup). */
 export class OutlookStartingError extends OutlookNotRunningError {
-  constructor(message: string = OUTLOOK_STARTING_MESSAGE, options?: { cause?: unknown }) {
+  /** Whole seconds the Outlook window has existed, when the script could read it. */
+  readonly outlookRunningSeconds?: number
+
+  constructor(
+    message: string = OUTLOOK_STARTING_MESSAGE,
+    options?: { cause?: unknown; outlookRunningSeconds?: number }
+  ) {
     super(message, options)
     this.name = 'OutlookStartingError'
+    const seconds = options?.outlookRunningSeconds
+    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0) {
+      this.outlookRunningSeconds = seconds
+    }
   }
+}
+
+/** An Outlook window older than this that still cannot be attached has not been focused yet. */
+export const OUTLOOK_NOT_READY_AFTER_SECONDS = 60
+
+/** True when the window's age is known and past the not-ready limit. */
+export function isOutlookNotReadyAge(seconds: number | undefined): boolean {
+  return seconds !== undefined && seconds > OUTLOOK_NOT_READY_AFTER_SECONDS
 }
 
 /** The user refused macOS Calendar access, or allowed only adding events. */
@@ -246,6 +264,10 @@ export function isReconnectRequiredCalendarAuthError(
 
 export function isCalendarTransientError(error: unknown): error is CalendarTransientError {
   return error instanceof CalendarTransientError
+}
+
+export function isOutlookStartingError(error: unknown): error is OutlookStartingError {
+  return error instanceof OutlookStartingError
 }
 
 export function isOutlookNotRunningError(error: unknown): error is OutlookNotRunningError {

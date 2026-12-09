@@ -54,6 +54,11 @@ function calendarStatusLines(
           time === null
             ? t('upcoming.statusOutlookClosed')
             : t('upcoming.statusOutlookClosedSaved', { time })
+      } else if (status.reason === 'outlook-not-ready') {
+        text =
+          time === null
+            ? t('upcoming.statusOutlookNotReady')
+            : t('upcoming.statusOutlookNotReadySaved', { time })
       } else if (status.reason === 'sync-failed') {
         text =
           time === null

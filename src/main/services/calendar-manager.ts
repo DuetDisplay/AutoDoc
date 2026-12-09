@@ -28,6 +28,9 @@ import {
   isCalendarTransientError,
   isGooglePrimaryCalendarMissingError,
   isOutlookNotRunningError,
+  isOutlookStartingError,
+  isOutlookNotReadyAge,
+  OUTLOOK_NOT_READY_AFTER_SECONDS,
   isUnsupportedCalendarAccountError
 } from './calendar-error-classification'
 
@@ -47,6 +50,17 @@ interface LastGood {
   syncedAt: number
   /** The calendar choice the events were read under; a copy is never used under another one. */
   choiceKey: string
+}
+
+/** How often a Local Outlook account that is still starting is read again, and for how long. */
+const QUICK_RETRY_INTERVAL_MS = 20_000
+const QUICK_RETRY_MAX_MS = 15 * 60 * 1000
+
+/** A coarse age for logs; never the exact value. */
+function ageBucket(seconds: number | undefined): string {
+  if (seconds === undefined) return 'unknown'
+  if (seconds <= OUTLOOK_NOT_READY_AFTER_SECONDS) return 'up-to-60s'
+  return seconds <= 300 ? '61-300s' : 'over-300s'
 }
 
 function choiceKeyOf(account: CalendarAccount): string {
@@ -85,6 +99,16 @@ export class CalendarManager {
   // anything for them.
   private leavingAccountIds = new Set<string>()
   private savedEvents: SavedCalendarEventsStore
+  // Local Outlook accounts whose last read was a "starting" error: when AutoDoc first saw it (used
+  // when the script could not tell the Outlook window's age), and the quick re-read chain.
+  private startingFirstSeen = new Map<string, number>()
+  private quickRetries = new Map<string, { timer: ReturnType<typeof setTimeout> | null }>()
+  // One provider read per account at a time, shared by full syncs and quick retries.
+  private accountReads = new Map<
+    string,
+    { choiceKey: string; revision: number; promise: Promise<CalendarEvent[]> }
+  >()
+  private syncCallback: ((events: CalendarEvent[]) => void) | null = null
 
   constructor(options: { savedEvents?: SavedCalendarEventsStore } = {}) {
     this.savedEvents = options.savedEvents ?? new SavedCalendarEventsStore()
@@ -350,6 +374,7 @@ export class CalendarManager {
         await provider.disconnect(accountId)
       }
       await this.clearAccountData(accountId, provider, true)
+      this.clearStarting(accountId)
 
       this.accounts = this.accounts.filter((a) => a.id !== accountId)
       this.saveAccounts()
@@ -392,11 +417,7 @@ export class CalendarManager {
 
     const results = await Promise.allSettled(
       syncableAccounts.map(async (account) => {
-        const provider = this.providers.get(account.provider)
-        if (!provider) return []
-        return provider.fetchUpcomingEvents(account.id, {
-          calendarIds: account.selectedCalendarIds
-        })
+        return this.readAccountUpcoming(account)
       })
     )
 
@@ -418,13 +439,15 @@ export class CalendarManager {
       const result = results[i]
       const account = syncableAccounts[i]
       const provider = this.providers.get(account.provider)
+      const reason = result.status === 'fulfilled' ? undefined : result.reason
+      // Anything but a starting error ends a "starting" streak (and its quick re-reads).
+      if (!isOutlookStartingError(reason) && mayStore(i)) this.clearStarting(account.id)
       if (result.status === 'fulfilled') {
         events.push(...result.value)
         if (mayStore(i)) this.storeGoodRead(account, provider, result.value)
         continue
       }
 
-      const reason = result.reason
       // Checked first, before the transient and generic branches: it is expected, repeats every
       // sync, and must not be reported as a failure each time.
       if (isGooglePrimaryCalendarMissingError(reason)) {
@@ -468,7 +491,11 @@ export class CalendarManager {
           `Transient calendar fetch failure (${account.provider}, account ${i}):`,
           reason instanceof Error ? reason.name : 'unknown'
         )
-        events.push(...this.useLastGood(account, startedChoices[i], reason, mayStore(i)))
+        const record = mayStore(i)
+        const notReady =
+          record && isOutlookStartingError(reason) && this.noteStarting(account, reason)
+        events.push(...this.useLastGood(account, startedChoices[i], reason, record, notReady))
+        if (record && isOutlookStartingError(reason)) this.scheduleQuickRetry(account.id)
         continue
       }
       // Anything else: events are dropped for this cycle as before, and an older copy must not
@@ -511,21 +538,166 @@ export class CalendarManager {
     account: CalendarAccount,
     choiceKey: string,
     reason: unknown,
-    record: boolean
+    record: boolean,
+    startingNotReady = false
   ): CalendarEvent[] {
     const entry = this.lastGood.get(account.id)
     const usable = entry && entry.choiceKey === choiceKey ? entry : null
-    if (record) {
+    // An Outlook that is only just starting is neither "closed" nor "not ready": the notice stays
+    // as it was (none, or an older one) and the last good events keep showing.
+    if (record && (startingNotReady || !isOutlookStartingError(reason))) {
       this.statuses.set(account.id, {
         accountId: account.id,
         provider: account.provider,
-        reason: isOutlookNotRunningError(reason) ? 'outlook-closed' : 'sync-failed',
+        reason: startingNotReady
+          ? 'outlook-not-ready'
+          : isOutlookNotRunningError(reason)
+            ? 'outlook-closed'
+            : 'sync-failed',
         usingSavedCopy: usable !== null,
         syncedAt: usable?.syncedAt ?? null
       })
     }
     const now = Date.now()
     return usable ? usable.events.filter((event) => event.endTime > now) : []
+  }
+
+  /**
+   * One provider read per account at a time: a quick retry and a full sync that overlap share it,
+   * so PowerShell is never started twice for the same account. Shared only under the same account
+   * revision and calendar choice, like the fetch-level sharing.
+   */
+  private readAccountUpcoming(account: CalendarAccount): Promise<CalendarEvent[]> {
+    const choiceKey = choiceKeyOf(account)
+    const existing = this.accountReads.get(account.id)
+    const revision = this.accountRevision
+    if (existing && existing.choiceKey === choiceKey && existing.revision === revision) {
+      return existing.promise
+    }
+    const provider = this.providers.get(account.provider)
+    if (!provider) return Promise.resolve([])
+    const promise: Promise<CalendarEvent[]> = provider
+      .fetchUpcomingEvents(account.id, { calendarIds: account.selectedCalendarIds })
+      .finally(() => {
+        if (this.accountReads.get(account.id)?.promise === promise) {
+          this.accountReads.delete(account.id)
+        }
+      })
+    this.accountReads.set(account.id, { choiceKey, revision, promise })
+    return promise
+  }
+
+  /**
+   * Notes a starting error for an account and says whether Outlook is "not ready": its window has
+   * existed for over a minute (or, when that age is unknown, AutoDoc has seen the error that long).
+   * Logs the reason and an age bucket only when the notice changes.
+   */
+  private noteStarting(
+    account: CalendarAccount,
+    error: { outlookRunningSeconds?: number }
+  ): boolean {
+    const now = Date.now()
+    if (!this.startingFirstSeen.has(account.id)) this.startingFirstSeen.set(account.id, now)
+    const seconds = error.outlookRunningSeconds
+    const notReady =
+      seconds !== undefined
+        ? isOutlookNotReadyAge(seconds)
+        : now - (this.startingFirstSeen.get(account.id) ?? now) >
+          OUTLOOK_NOT_READY_AFTER_SECONDS * 1000
+    if (notReady && this.statuses.get(account.id)?.reason !== 'outlook-not-ready') {
+      logAutodocEvent({
+        area: 'calendar',
+        level: 'warn',
+        message: 'Local Outlook is open but not ready',
+        context: { reason: 'outlook-not-ready', ageBucket: ageBucket(seconds) }
+      })
+    }
+    return notReady
+  }
+
+  /** Forgets the starting streak of an account and stops its quick re-reads. */
+  private clearStarting(accountId: string): void {
+    this.startingFirstSeen.delete(accountId)
+    const retry = this.quickRetries.get(accountId)
+    if (retry?.timer) clearTimeout(retry.timer)
+    this.quickRetries.delete(accountId)
+  }
+
+  /**
+   * While a Local Outlook account keeps answering "starting", reads just that account about every
+   * 20 seconds, so it updates soon after the user clicks into Outlook. One chain per account; the
+   * next wait begins only when a read has finished, so reads never overlap. Stops on any other
+   * result, on disconnect, and after 15 minutes (the normal cycle goes on).
+   */
+  private scheduleQuickRetry(accountId: string): void {
+    if (this.quickRetries.has(accountId)) return
+    const firstSeen = this.startingFirstSeen.get(accountId)
+    if (firstSeen === undefined || Date.now() - firstSeen >= QUICK_RETRY_MAX_MS) return
+    const chain: { timer: ReturnType<typeof setTimeout> | null } = { timer: null }
+    this.quickRetries.set(accountId, chain)
+    const arm = (): void => {
+      chain.timer = setTimeout(() => void tick(), QUICK_RETRY_INTERVAL_MS)
+      // Never keeps the app from quitting.
+      chain.timer.unref?.()
+    }
+    const stop = (): void => {
+      if (this.quickRetries.get(accountId) === chain) this.quickRetries.delete(accountId)
+    }
+    const tick = async (): Promise<void> => {
+      chain.timer = null
+      const account = this.accounts.find((a) => a.id === accountId)
+      const first = this.startingFirstSeen.get(accountId)
+      if (
+        this.quickRetries.get(accountId) !== chain ||
+        !account ||
+        account.syncIssue != null ||
+        !this.isLive(accountId) ||
+        first === undefined ||
+        Date.now() - first >= QUICK_RETRY_MAX_MS
+      ) {
+        stop()
+        return
+      }
+      const revision = this.accountRevision
+      const choiceKey = choiceKeyOf(account)
+      let failure: unknown
+      let failed = false
+      try {
+        await this.readAccountUpcoming(account)
+      } catch (err) {
+        failed = true
+        failure = err
+      }
+      const current = this.accounts.find((a) => a.id === accountId)
+      if (
+        this.quickRetries.get(accountId) !== chain ||
+        this.accountRevision !== revision ||
+        !this.isLive(accountId) ||
+        !current ||
+        choiceKeyOf(current) !== choiceKey
+      ) {
+        // The change that got in the way refreshes (and re-arms) by itself.
+        stop()
+        return
+      }
+      if (failed && isOutlookStartingError(failure)) {
+        const notReady = this.noteStarting(current, failure)
+        this.useLastGood(current, choiceKey, failure, true, notReady)
+        this.emitStatusesIfChanged()
+        arm()
+        return
+      }
+      // Success or another outcome: a normal sync stores it, updates the notice and publishes.
+      stop()
+      void this.fetchUpcomingForSync()
+        .then((events) => {
+          if (events) this.syncCallback?.(events)
+        })
+        .catch((err) => {
+          console.error('Calendar quick retry failed:', err)
+        })
+    }
+    arm()
   }
 
   /** Synchronous, so the provider requests start in the same turn as before. */
@@ -620,6 +792,7 @@ export class CalendarManager {
   }
 
   startSync(callback: (events: CalendarEvent[]) => void): void {
+    this.syncCallback = callback
     // Fetch immediately
     this.fetchUpcomingForSync()
       .then((events) => {
@@ -671,6 +844,8 @@ export class CalendarManager {
   }
 
   stopSync(): void {
+    for (const retry of this.quickRetries.values()) if (retry.timer) clearTimeout(retry.timer)
+    this.quickRetries.clear()
     if (this.syncInterval) {
       clearInterval(this.syncInterval)
       this.syncInterval = null

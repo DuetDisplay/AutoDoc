@@ -215,7 +215,7 @@ describe('CalendarManager last good events and account status', () => {
       expect(fetchUpcoming).toHaveBeenCalledTimes(2)
     })
 
-    it('reports Outlook being closed or starting as outlook-closed, any other failure as sync-failed', async () => {
+    it('reports Outlook being closed as outlook-closed, any other failure as sync-failed', async () => {
       internals(cm).accounts = [account('o1', { provider: 'local-outlook' })]
       const reasonFor = async (failure: Error): Promise<string | undefined> => {
         fetchUpcoming.mockRejectedValueOnce(failure)
@@ -224,7 +224,6 @@ describe('CalendarManager last good events and account status', () => {
       }
 
       expect(await reasonFor(new OutlookNotRunningError('closed'))).toBe('outlook-closed')
-      expect(await reasonFor(new OutlookStartingError())).toBe('outlook-closed')
       expect(await reasonFor(new CalendarTransientError('COM timed out'))).toBe('sync-failed')
     })
 
@@ -255,6 +254,280 @@ describe('CalendarManager last good events and account status', () => {
       expect(cm.getAccountStatuses()).toEqual([])
       expect(changes).toHaveLength(2)
       expect(changes[1]).toEqual([])
+    })
+  })
+
+  describe('Outlook window open but not attachable', () => {
+    const o1 = (): CalendarAccount => account('o1', { provider: 'local-outlook' })
+    const starting = (seconds?: number): OutlookStartingError =>
+      new OutlookStartingError(undefined, { outlookRunningSeconds: seconds })
+
+    beforeEach(() => {
+      vi.useRealTimers()
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+      internals(cm).accounts = [o1()]
+    })
+
+    async function seedGoodRead(): Promise<void> {
+      fetchUpcoming.mockResolvedValueOnce([event('keep', 1, 2, 'o1')])
+      await cm.fetchAllUpcomingEvents()
+    }
+
+    it('under a minute: keeps the events, shows no notice, and never says outlook-closed', async () => {
+      await seedGoodRead()
+      fetchUpcoming.mockRejectedValueOnce(starting(30))
+
+      const events = await cm.fetchAllUpcomingEvents()
+
+      expect(events.map((e) => e.externalId)).toEqual(['keep'])
+      expect(cm.getAccountStatuses()).toEqual([])
+      expect(changes).toEqual([])
+    })
+
+    it('under a minute: leaves an existing notice as it was', async () => {
+      await seedGoodRead()
+      fetchUpcoming.mockRejectedValueOnce(new CalendarTransientError('COM timed out'))
+      await cm.fetchAllUpcomingEvents()
+      fetchUpcoming.mockRejectedValueOnce(starting(10))
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(cm.getAccountStatuses()).toEqual([
+        expect.objectContaining({ reason: 'sync-failed', usingSavedCopy: true })
+      ])
+    })
+
+    it('over a minute: reports outlook-not-ready with the saved copy time, and tells the listener', async () => {
+      await seedGoodRead()
+      vi.setSystemTime(NOW + 10 * 60 * 1000)
+      fetchUpcoming.mockRejectedValueOnce(starting(61))
+
+      const events = await cm.fetchAllUpcomingEvents()
+
+      expect(events.map((e) => e.externalId)).toEqual(['keep'])
+      expect(cm.getAccountStatuses()).toEqual([
+        {
+          accountId: 'o1',
+          provider: 'local-outlook',
+          reason: 'outlook-not-ready',
+          usingSavedCopy: true,
+          syncedAt: NOW
+        }
+      ])
+      expect(changes).toHaveLength(1)
+      expect(internals(cm).accounts[0].syncIssue).toBeUndefined()
+      // Reason and age bucket only.
+      expect(logAutodocEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: { reason: 'outlook-not-ready', ageBucket: '61-300s' }
+        })
+      )
+    })
+
+    it('over a minute with no copy: reports no copy', async () => {
+      fetchUpcoming.mockRejectedValueOnce(starting(500))
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(cm.getAccountStatuses()).toEqual([
+        expect.objectContaining({
+          reason: 'outlook-not-ready',
+          usingSavedCopy: false,
+          syncedAt: null
+        })
+      ])
+    })
+
+    it('unknown age: falls back to when AutoDoc first saw the starting error', async () => {
+      fetchUpcoming.mockRejectedValue(starting())
+      await cm.fetchAllUpcomingEvents()
+      expect(cm.getAccountStatuses()).toEqual([])
+
+      vi.setSystemTime(NOW + 59 * 1000)
+      await cm.fetchAllUpcomingEvents()
+      expect(cm.getAccountStatuses()).toEqual([])
+
+      vi.setSystemTime(NOW + 61 * 1000)
+      await cm.fetchAllUpcomingEvents()
+      expect(cm.getAccountStatuses()).toEqual([
+        expect.objectContaining({ reason: 'outlook-not-ready' })
+      ])
+    })
+
+    it('unknown age: a success in between restarts the first-seen clock', async () => {
+      fetchUpcoming.mockRejectedValueOnce(starting())
+      await cm.fetchAllUpcomingEvents()
+      vi.setSystemTime(NOW + 50 * 1000)
+      fetchUpcoming.mockResolvedValueOnce([])
+      await cm.fetchAllUpcomingEvents()
+      vi.setSystemTime(NOW + 100 * 1000)
+      fetchUpcoming.mockRejectedValueOnce(starting())
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(cm.getAccountStatuses()).toEqual([])
+    })
+
+    it('clears the notice at the next successful read', async () => {
+      fetchUpcoming.mockRejectedValueOnce(starting(90))
+      await cm.fetchAllUpcomingEvents()
+      expect(cm.getAccountStatuses()).toHaveLength(1)
+
+      fetchUpcoming.mockResolvedValueOnce([event('a', 1, 2, 'o1')])
+      await cm.fetchAllUpcomingEvents()
+
+      expect(cm.getAccountStatuses()).toEqual([])
+      expect(changes.at(-1)).toEqual([])
+    })
+
+    it('forgets the notice when the account is disconnected', async () => {
+      fetchUpcoming.mockRejectedValueOnce(starting(90))
+      await cm.fetchAllUpcomingEvents()
+
+      await cm.disconnect('o1')
+
+      expect(cm.getAccountStatuses()).toEqual([])
+    })
+
+    describe('quick retry', () => {
+      const SECOND = 1000
+
+      it('reads only that account about every 20 seconds while it keeps starting', async () => {
+        internals(cm).accounts = [account('g1'), o1()]
+        fetchUpcoming.mockImplementation(async (id: string) => {
+          if (id === 'o1') throw starting(10)
+          return []
+        })
+        await cm.fetchAllUpcomingEvents()
+        const calls = (id: string): number =>
+          fetchUpcoming.mock.calls.filter((c) => c[0] === id).length
+        expect(calls('o1')).toBe(1)
+
+        await vi.advanceTimersByTimeAsync(19 * SECOND)
+        expect(calls('o1')).toBe(1)
+        await vi.advanceTimersByTimeAsync(1 * SECOND)
+        expect(calls('o1')).toBe(2)
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        expect(calls('o1')).toBe(3)
+        expect(calls('g1')).toBe(1)
+      })
+
+      it('stops on success, after one normal sync that updates the account', async () => {
+        fetchUpcoming.mockRejectedValueOnce(starting(90))
+        await cm.fetchAllUpcomingEvents()
+        expect(cm.getAccountStatuses()).toHaveLength(1)
+        fetchUpcoming.mockResolvedValue([event('a', 1, 2, 'o1')])
+
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        const callsAfterSuccess = fetchUpcoming.mock.calls.length
+        expect(cm.getAccountStatuses()).toEqual([])
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(callsAfterSuccess)
+      })
+
+      it('publishes the events after a success when sync is running', async () => {
+        const published: CalendarEvent[][] = []
+        fetchUpcoming.mockRejectedValueOnce(starting(90))
+        cm.startSync((events) => published.push(events))
+        await vi.advanceTimersByTimeAsync(0)
+        fetchUpcoming.mockResolvedValue([event('a', 1, 2, 'o1')])
+
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+
+        expect(published.at(-1)?.map((e) => e.externalId)).toEqual(['a'])
+        cm.stopSync()
+      })
+
+      it('stops on disconnect', async () => {
+        fetchUpcoming.mockRejectedValue(starting(10))
+        await cm.fetchAllUpcomingEvents()
+        await cm.disconnect('o1')
+        const calls = fetchUpcoming.mock.calls.length
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+
+        expect(fetchUpcoming).toHaveBeenCalledTimes(calls)
+      })
+
+      it('stops when the result is no longer a starting error', async () => {
+        fetchUpcoming.mockRejectedValueOnce(starting(10))
+        await cm.fetchAllUpcomingEvents()
+        fetchUpcoming.mockRejectedValue(new OutlookNotRunningError('closed'))
+
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        const calls = fetchUpcoming.mock.calls.length
+        expect(cm.getAccountStatuses()[0]).toMatchObject({ reason: 'outlook-closed' })
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(calls)
+      })
+
+      it('gives up after 15 minutes and leaves the normal cycle', async () => {
+        fetchUpcoming.mockRejectedValue(starting(10))
+        await cm.fetchAllUpcomingEvents()
+
+        await vi.advanceTimersByTimeAsync(15 * 60 * SECOND + 20 * SECOND)
+        const calls = fetchUpcoming.mock.calls.length
+        expect(calls).toBeGreaterThan(40)
+        expect(calls).toBeLessThanOrEqual(47)
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(calls)
+
+        // A normal sync still reads, and does not restart the quick retry.
+        await cm.fetchAllUpcomingEvents()
+        await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(calls + 1)
+      })
+
+      it('never starts a second read while one is in flight', async () => {
+        fetchUpcoming.mockRejectedValueOnce(starting(10))
+        await cm.fetchAllUpcomingEvents()
+        const slow = deferred<CalendarEvent[]>()
+        fetchUpcoming.mockReturnValueOnce(slow.promise)
+
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+
+        // Neither more ticks nor a full sync start another read.
+        await vi.advanceTimersByTimeAsync(60 * SECOND)
+        const shared = cm.fetchAllUpcomingEvents()
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+
+        fetchUpcoming.mockRejectedValue(starting(10))
+        slow.reject(starting(10))
+        await shared
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(3)
+      })
+
+      it('does not keep the app from quitting', async () => {
+        const unref = vi.fn()
+        const realSetTimeout = globalThis.setTimeout
+        const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+          fn: () => void,
+          ms?: number
+        ) => {
+          const handle = realSetTimeout(fn, ms) as unknown as { unref?: () => void }
+          const original = handle.unref?.bind(handle)
+          handle.unref = () => {
+            unref()
+            return original?.() as never
+          }
+          return handle
+        }) as unknown as typeof setTimeout)
+        fetchUpcoming.mockRejectedValue(starting(10))
+
+        await cm.fetchAllUpcomingEvents()
+
+        expect(unref).toHaveBeenCalled()
+        spy.mockRestore()
+        cm.stopSync()
+      })
     })
   })
 

@@ -573,6 +573,12 @@ export const completeEn = {
   'upcoming.statusOutlookClosedSaved':
     'Open Outlook (classic) to update. Showing events from {time}.',
   'upcoming.statusOutlookClosed': 'Open Outlook (classic) to see your events.',
+  'upcoming.statusOutlookNotReadySaved':
+    'Click into the Outlook (classic) window once to update. Showing events from {time}.',
+  'upcoming.statusOutlookNotReady':
+    'Click into the Outlook (classic) window once to see your events.',
+  'upcoming.localOutlookNotReady':
+    'Outlook (classic) is open but not ready. Click into the Outlook window once, then try again.',
   'upcoming.statusOutlookFailedSaved':
     'Outlook (classic) calendar couldn’t update. Showing events from {time}.',
   'upcoming.statusOutlookFailed': 'Outlook (classic) calendar couldn’t update.',

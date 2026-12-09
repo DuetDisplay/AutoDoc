@@ -64,6 +64,16 @@ describe('Upcoming calendar status line', () => {
       'Open Outlook (classic) to see your events.'
     ],
     [
+      'Outlook not ready with a saved copy',
+      status({ reason: 'outlook-not-ready', syncedAt: today }),
+      'Click into the Outlook (classic) window once to update. Showing events from 9:05 AM.'
+    ],
+    [
+      'Outlook not ready without a copy',
+      status({ reason: 'outlook-not-ready', usingSavedCopy: false }),
+      'Click into the Outlook (classic) window once to see your events.'
+    ],
+    [
       'Outlook failed with a copy',
       status({ reason: 'sync-failed', syncedAt: today }),
       `Outlook (classic) calendar couldn’t update. Showing events from 9:05 AM.`

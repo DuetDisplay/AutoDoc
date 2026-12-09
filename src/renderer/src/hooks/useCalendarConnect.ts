@@ -1,7 +1,10 @@
 import { useT } from '../services/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CalendarAccount, CalendarProviderType } from '../../../shared/types'
-import { OUTLOOK_STARTING_MESSAGE } from '../../../shared/calendar-errors'
+import {
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../../shared/calendar-errors'
 import { recordPersistentDiagnosticAction } from '../services/diagnostic-trail'
 
 interface UseCalendarConnectOptions {
@@ -53,7 +56,7 @@ export function useCalendarConnect(
   const t = useT()
   const [connectingProvider, setConnectingProvider] = useState<CalendarProviderType | null>(null)
   const [errorProvider, setErrorProvider] = useState<CalendarProviderType | null>(null)
-  const [outlookStarting, setOutlookStarting] = useState(false)
+  const [outlookStarting, setOutlookStarting] = useState<'starting' | 'not-ready' | null>(null)
   const attemptRef = useRef<symbol | null>(null)
 
   // Keep callbacks in a ref so the connect callback stays stable.
@@ -83,7 +86,7 @@ export function useCalendarConnect(
     attemptRef.current = attemptId
     setConnectingProvider(provider)
     setErrorProvider(null)
-    setOutlookStarting(false)
+    setOutlookStarting(null)
 
     try {
       const account = await window.electronAPI.invoke('calendar:connect', provider)
@@ -101,10 +104,13 @@ export function useCalendarConnect(
       console.error('Failed to connect calendar:', err)
       optionsRef.current.onError?.(provider, err)
       // Electron wraps the main-process message ("Error invoking remote method ..."), so use includes.
+      const message = provider === 'local-outlook' && err instanceof Error ? err.message : ''
       setOutlookStarting(
-        provider === 'local-outlook' &&
-          err instanceof Error &&
-          err.message.includes(OUTLOOK_STARTING_MESSAGE)
+        message.includes(OUTLOOK_NOT_READY_MESSAGE)
+          ? 'not-ready'
+          : message.includes(OUTLOOK_STARTING_MESSAGE)
+            ? 'starting'
+            : null
       )
       setErrorProvider(provider)
     } finally {
@@ -117,7 +123,7 @@ export function useCalendarConnect(
 
   const clearError = useCallback(() => {
     setErrorProvider(null)
-    setOutlookStarting(false)
+    setOutlookStarting(null)
   }, [])
 
   return {
@@ -128,9 +134,11 @@ export function useCalendarConnect(
         ? // Local Outlook has no permission prompt; its usual failure is classic Outlook not
           // running (or still starting), so it always gets its own message (even over a custom
           // formatError).
-          outlookStarting
-          ? t('upcoming.localOutlookStarting')
-          : t('upcoming.connectLocalOutlookFailed')
+          outlookStarting === 'not-ready'
+          ? t('upcoming.localOutlookNotReady')
+          : outlookStarting === 'starting'
+            ? t('upcoming.localOutlookStarting')
+            : t('upcoming.connectLocalOutlookFailed')
         : (options.formatError?.(errorProvider) ??
           t('upcoming.connectFailed', {
             provider:

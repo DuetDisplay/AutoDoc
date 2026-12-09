@@ -76,11 +76,17 @@ export interface CalendarAccount {
 /**
  * Why Upcoming may not be showing a fresh read for an account:
  * - `outlook-closed`: Local Outlook could not be read because Outlook (classic) is not open.
+ * - `outlook-not-ready`: Outlook (classic) is open but cannot be read until the user clicks into
+ *   its window once.
  * - `sync-failed`: a temporary failure (any provider, including a Local Outlook read that failed
  *   for another reason than Outlook being closed).
  * - `primary-missing`: Google's primary calendar was deleted or is disabled for the user.
  */
-export type CalendarStatusReason = 'outlook-closed' | 'sync-failed' | 'primary-missing'
+export type CalendarStatusReason =
+  | 'outlook-closed'
+  | 'outlook-not-ready'
+  | 'sync-failed'
+  | 'primary-missing'
 
 /**
  * A non-blocking, per-account notice for Upcoming. Held in memory only and recomputed on every

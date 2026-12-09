@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { access } from 'node:fs/promises'
-import { OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
+import { OUTLOOK_NOT_READY_MESSAGE, OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
 import type { CalendarAccount, CalendarEvent, CalendarSelfResponse } from '../../shared/types'
 import type { CalendarProvider } from './calendar-types'
 import {
@@ -9,6 +9,7 @@ import {
   CalendarTransientError,
   OutlookNotRunningError,
   OutlookStartingError,
+  isOutlookNotReadyAge,
   ReconnectRequiredCalendarAuthError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
@@ -116,6 +117,17 @@ async function runPowerShell(
   return result.stdout
 }
 
+/**
+ * Seconds the windowed Outlook has been running, from the script's `OUTLOOK_STARTING_ERROR:<n>`
+ * marker. Undefined when the number is missing or not a plain non-negative integer.
+ */
+export function parseOutlookRunningSeconds(detail: string | null | undefined): number | undefined {
+  const match = detail?.match(new RegExp(`${OUTLOOK_STARTING_ERROR}:(\\d{1,9})(?!\\w)`))
+  if (!match) return undefined
+  const seconds = Number(match[1])
+  return Number.isSafeInteger(seconds) ? seconds : undefined
+}
+
 function getStdErrMessage(error: unknown): string | null {
   const stderr = (error as { stderr?: string } | null)?.stderr
   if (!stderr) return null
@@ -135,13 +147,31 @@ function getStdErrMessage(error: unknown): string | null {
 // spawned short-lived -Embedding processes and could leave a hidden Outlook behind a hung one.
 // A read-only process check (an Outlook with a window in this session) tells "still starting"
 // from "not running".
+// Runs when GetActiveObject found no Outlook. A windowed Outlook in this session is "starting"; its
+// age (whole seconds since the earliest StartTime) rides on the marker as `<marker>:<seconds>` so
+// the app can tell a fresh start from an Outlook that never registered itself. The number is left
+// out when StartTime cannot be read (access denied).
+const COM_ATTACH_FAILED_PS = [
+  `if ($null -eq $outlook) {`,
+  `  $sid = (Get-Process -Id $PID).SessionId;`,
+  `  $procs = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 });`,
+  `  if ($procs.Count -gt 0) {`,
+  `    $age = $null;`,
+  `    try { $earliest = @($procs | ForEach-Object { $_.StartTime } | Sort-Object)[0]; $age = [int][Math]::Floor(((Get-Date) - $earliest).TotalSeconds) } catch { $age = $null };`,
+  `    if ($null -ne $age -and $age -ge 0) { throw ($env:AUTODOC_OUTLOOK_STARTING_ERROR + ':' + $age) };`,
+  `    throw $env:AUTODOC_OUTLOOK_STARTING_ERROR`,
+  `  };`,
+  `  throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR`,
+  `};`
+].join(' ')
+
 const COM_ACCOUNT_SCRIPT = [
   `try {`,
   `  $ErrorActionPreference = "Stop";`,
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
   `  $outlook = $null;`,
   `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
-  `  if ($null -eq $outlook) { $sid = (Get-Process -Id $PID).SessionId; $starting = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 }).Count -gt 0; if ($starting) { throw $env:AUTODOC_OUTLOOK_STARTING_ERROR }; throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
+  `  ${COM_ATTACH_FAILED_PS}`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -164,7 +194,7 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
   `  $outlook = $null;`,
   `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
-  `  if ($null -eq $outlook) { $sid = (Get-Process -Id $PID).SessionId; $starting = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 }).Count -gt 0; if ($starting) { throw $env:AUTODOC_OUTLOOK_STARTING_ERROR }; throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
+  `  ${COM_ATTACH_FAILED_PS}`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -401,7 +431,14 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       } catch (error) {
         const detail = getStdErrMessage(error)
         if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
-          throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, { cause: error })
+          // An Outlook window that has existed for over a minute without registering needs a click.
+          const outlookRunningSeconds = parseOutlookRunningSeconds(detail)
+          throw new OutlookStartingError(
+            isOutlookNotReadyAge(outlookRunningSeconds)
+              ? OUTLOOK_NOT_READY_MESSAGE
+              : OUTLOOK_STARTING_MESSAGE,
+            { cause: error, outlookRunningSeconds }
+          )
         }
         if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
           throw new OutlookNotRunningError(
@@ -517,7 +554,10 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
           'Local Outlook (classic) needs to be reconnected to resume calendar sync.'
         )
       } else if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
-        throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, { cause: error })
+        throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, {
+          cause: error,
+          outlookRunningSeconds: parseOutlookRunningSeconds(detail)
+        })
       } else if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
         throw new OutlookNotRunningError(
           'Outlook (classic) is not running. Open Outlook to sync the local calendar.',

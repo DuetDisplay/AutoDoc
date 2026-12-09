@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LocalOutlookCalendarProvider } from '../local-outlook-calendar'
+import { LocalOutlookCalendarProvider, parseOutlookRunningSeconds } from '../local-outlook-calendar'
+import {
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../../shared/calendar-errors'
 import type { CalendarEvent } from '../../../shared/types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
@@ -263,6 +267,90 @@ describe('LocalOutlookCalendarProvider', () => {
     await expect(result).rejects.toThrow(
       'Classic Outlook is still starting. Wait a minute or two, then try again.'
     )
+  })
+
+  describe('how long the Outlook window has existed', () => {
+    it.each([
+      ['OUTLOOK_STARTING_ERROR:75\r\n', 75],
+      ['OUTLOOK_STARTING_ERROR:0', 0],
+      ['OUTLOOK_STARTING_ERROR\r\n', undefined],
+      ['OUTLOOK_STARTING_ERROR:abc', undefined],
+      ['OUTLOOK_STARTING_ERROR:-5', undefined],
+      ['OUTLOOK_STARTING_ERROR:12abc', undefined],
+      ['OUTLOOK_STARTING_ERROR:99999999999999999999', undefined],
+      [null, undefined]
+    ])('parses %j as %s', (detail, expected) => {
+      expect(parseOutlookRunningSeconds(detail)).toBe(expected)
+    })
+
+    it('connect carries the age on the starting error', async () => {
+      usePlatform('win32')
+      respondWithStderr('OUTLOOK_STARTING_ERROR:75\r\n')
+      await expect(new LocalOutlookCalendarProvider().connect()).rejects.toMatchObject({
+        outlookRunningSeconds: 75
+      })
+    })
+
+    it('connect tells an Outlook open for over a minute to be clicked into', async () => {
+      usePlatform('win32')
+      respondWithStderr('OUTLOOK_STARTING_ERROR:61\r\n')
+      await expect(new LocalOutlookCalendarProvider().connect()).rejects.toThrow(
+        OUTLOOK_NOT_READY_MESSAGE
+      )
+    })
+
+    it.each([
+      'OUTLOOK_STARTING_ERROR:60\r\n',
+      'OUTLOOK_STARTING_ERROR:5\r\n',
+      'OUTLOOK_STARTING_ERROR\r\n',
+      'OUTLOOK_STARTING_ERROR:x\r\n'
+    ])('connect keeps the starting message for %j', async (stderr) => {
+      usePlatform('win32')
+      respondWithStderr(stderr)
+      await expect(new LocalOutlookCalendarProvider().connect()).rejects.toThrow(
+        OUTLOOK_STARTING_MESSAGE
+      )
+    })
+
+    it('a calendar read carries the age, or none when it is missing or garbage', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      const read = async (stderr: string): Promise<unknown> => {
+        respondWithStderr(stderr)
+        return provider.fetchUpcomingEvents(account.id).catch((e: OutlookStartingError) => e)
+      }
+
+      expect(await read('OUTLOOK_STARTING_ERROR:300\r\n')).toMatchObject({
+        outlookRunningSeconds: 300
+      })
+      expect(await read('OUTLOOK_STARTING_ERROR\r\n')).toHaveProperty(
+        'outlookRunningSeconds',
+        undefined
+      )
+      expect(await read('OUTLOOK_STARTING_ERROR:oops\r\n')).toHaveProperty(
+        'outlookRunningSeconds',
+        undefined
+      )
+    })
+
+    it('the scripts report the earliest StartTime and still never start Outlook', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      const accountScript = lastSpawnedScript().script
+      respondToEventsWith({ Events: [], Truncated: false })
+      await provider.fetchUpcomingEvents(account.id)
+      const eventsScript = lastSpawnedScript().script
+      expect(eventsScript).not.toBe(accountScript)
+      for (const script of [accountScript, eventsScript]) {
+        expect(script).toContain('$_.StartTime')
+        expect(script).toContain("$env:AUTODOC_OUTLOOK_STARTING_ERROR + ':' + $age")
+        expectAttachOnly(script)
+      }
+    })
   })
 
   describe('while Outlook is closed', () => {
