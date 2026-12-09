@@ -125,7 +125,10 @@ describe('CalendarStep', () => {
     await user.click(await screen.findByRole('button', { name: /connect google/i }))
 
     expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
-    expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
-    expect(screen.queryByText('You can change this later in Settings.')).not.toBeInTheDocument()
+    // The parent hides these one render after the picker reports the list is unavailable.
+    await waitFor(() => {
+      expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
+      expect(screen.queryByText('You can change this later in Settings.')).not.toBeInTheDocument()
+    })
   })
 })
