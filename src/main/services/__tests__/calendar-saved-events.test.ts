@@ -6,7 +6,12 @@ import { SavedCalendarEventsStore } from '../calendar-saved-events'
 import { encryptJSON } from '../crypto'
 import type { CalendarEvent } from '../../../shared/types'
 
-const state = vi.hoisted(() => ({ userData: '', keyUnavailable: false }))
+const state = vi.hoisted(() => ({
+  userData: '',
+  keyUnavailable: false,
+  readError: null as Error | null,
+  writeKeyUnavailable: false
+}))
 const { logAutodocEvent } = vi.hoisted(() => ({ logAutodocEvent: vi.fn() }))
 
 vi.mock('../windows-key-protection', () => ({
@@ -14,7 +19,25 @@ vi.mock('../windows-key-protection', () => ({
   unprotectWindowsRecordingKey: (value: Buffer) => value.subarray(11)
 }))
 
+vi.mock('electron-store', () => ({
+  default: class {
+    get(_key: string, fallback?: unknown) {
+      return fallback
+    }
+    set(): void {
+      // Accounts are never saved in these tests.
+    }
+  }
+}))
+vi.mock('../token-store', () => ({
+  migrateLegacyTokens: () => null,
+  hasTokensForAccount: () => true,
+  loadTokensForAccount: () => null
+}))
+vi.mock('../sentry-reporter', () => ({ captureMessage: vi.fn() }))
+
 vi.mock('electron', () => ({
+  shell: {},
   app: {
     isPackaged: true,
     getPath: vi.fn((name: string) => {
@@ -39,7 +62,13 @@ vi.mock('../crypto', async (importOriginal) => {
     decryptJSON: (file: string) =>
       state.keyUnavailable
         ? Promise.reject(new actual.EncryptionKeyUnavailableError())
-        : actual.decryptJSON(file)
+        : state.readError
+          ? Promise.reject(state.readError)
+          : actual.decryptJSON(file),
+    encryptJSON: (...args: Parameters<typeof actual.encryptJSON>) =>
+      state.writeKeyUnavailable
+        ? Promise.reject(new actual.EncryptionKeyUnavailableError())
+        : actual.encryptJSON(...args)
   }
 })
 
@@ -83,6 +112,8 @@ describe('SavedCalendarEventsStore', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     state.keyUnavailable = false
+    state.readError = null
+    state.writeKeyUnavailable = false
     dir = await fsp.mkdtemp(path.join(root, 'cache-'))
     store = new SavedCalendarEventsStore(() => dir)
   })
@@ -159,9 +190,19 @@ describe('SavedCalendarEventsStore', () => {
       expect(await store.load(ACCOUNT)).toBeNull()
     })
 
+    it('keeps refusing saves after a permanent removal, but not after a plain one', async () => {
+      await store.remove(OTHER)
+      await store.save(OTHER, [event('b', OTHER)], NOW)
+      expect(await exists(fileFor(OTHER))).toBe(true)
+
+      await store.remove(OTHER, { permanent: true })
+      await store.save(OTHER, [event('c', OTHER)], NOW + 1)
+      expect(await exists(fileFor(OTHER))).toBe(false)
+    })
+
     it('is not undone by a save queued before it or made after it', async () => {
       const queued = store.save(ACCOUNT, [event('a')], NOW)
-      await store.remove(ACCOUNT)
+      await store.remove(ACCOUNT, { permanent: true })
       await queued
       await store.save(ACCOUNT, [event('b')], NOW + 1)
       await store.idle()
@@ -174,7 +215,7 @@ describe('SavedCalendarEventsStore', () => {
       await store.save(ACCOUNT, [event('old')], NOW)
       const writing = store.save(ACCOUNT, [event('new')], NOW + 1)
       await new Promise((resolve) => setImmediate(resolve)) // let the write start
-      await store.remove(ACCOUNT)
+      await store.remove(ACCOUNT, { permanent: true })
       await writing
 
       expect(await fsp.readdir(dir)).toEqual([])
@@ -260,6 +301,94 @@ describe('SavedCalendarEventsStore', () => {
       expect(logAutodocEvent.mock.calls[0][0].context.reason).toBe('key-unavailable')
       state.keyUnavailable = false
       expect((await store.load(ACCOUNT))?.events).toHaveLength(1)
+    })
+  })
+
+  describe('a read that fails for a reason that says nothing about the copy', () => {
+    it.each([
+      ['a locked file (EBUSY)', Object.assign(new Error('busy'), { code: 'EBUSY' })],
+      ['a permission error (EPERM)', Object.assign(new Error('denied'), { code: 'EPERM' })],
+      ['an access error (EACCES)', Object.assign(new Error('denied'), { code: 'EACCES' })],
+      ['a key store problem', new Error('Could not write the encryption key store')]
+    ])('keeps the file after %s, and logs a reason only', async (_name, failure) => {
+      await store.save(ACCOUNT, [event('a')], NOW)
+      state.readError = failure
+
+      await expect(store.load(ACCOUNT)).resolves.toBeNull()
+
+      expect(await exists(fileFor(ACCOUNT))).toBe(true)
+      expect(logAutodocEvent.mock.calls).toHaveLength(1)
+      expect(logAutodocEvent.mock.calls[0][0].context).toEqual({
+        provider: 'local-outlook',
+        reason: 'read-failed'
+      })
+      state.readError = null
+      expect((await store.load(ACCOUNT))?.events).toHaveLength(1)
+    })
+
+    it('still deletes a copy whose JSON is broken', async () => {
+      await store.save(ACCOUNT, [event('a')], NOW)
+      state.readError = new SyntaxError('Unexpected token')
+
+      await expect(store.load(ACCOUNT)).resolves.toBeNull()
+
+      expect(await exists(fileFor(ACCOUNT))).toBe(false)
+    })
+  })
+
+  describe('a write while the key is unavailable', () => {
+    it('logs once per run, not on every sync, and never throws', async () => {
+      state.writeKeyUnavailable = true
+
+      await store.save(ACCOUNT, [event('a')], NOW)
+      await store.save(ACCOUNT, [event('b')], NOW + 1)
+      await store.save(ACCOUNT, [event('c')], NOW + 2)
+
+      expect(logAutodocEvent).toHaveBeenCalledTimes(1)
+      expect(logAutodocEvent.mock.calls[0][0].context.reason).toBe('key-unavailable')
+      state.writeKeyUnavailable = false
+      await store.save(ACCOUNT, [event('d')], NOW + 3)
+      expect((await store.load(ACCOUNT))?.events[0].externalId).toBe('d')
+    })
+  })
+
+  describe('with the manager', () => {
+    it('writes the copy again after a non-transient failure removed it', async () => {
+      const { CalendarManager } = await import('../calendar-manager')
+      const manager = new CalendarManager({ savedEvents: store })
+      const fetchUpcoming = vi.fn()
+      const internals = manager as unknown as {
+        providers: Map<string, unknown>
+        accounts: unknown[]
+      }
+      internals.providers.set('local-outlook', {
+        providerType: 'local-outlook',
+        persistsLastGood: true,
+        disconnect: vi.fn(),
+        fetchUpcomingEvents: fetchUpcoming,
+        fetchRecentEvents: vi.fn()
+      })
+      internals.accounts = [
+        { id: ACCOUNT, provider: 'local-outlook', email: 'u@example.test', connectedAt: 1 }
+      ]
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+      fetchUpcoming.mockResolvedValueOnce([event('first')])
+      await manager.fetchAllUpcomingEvents()
+      await store.idle()
+      expect(await exists(fileFor(ACCOUNT))).toBe(true)
+
+      // A failure that is not temporary forgets the copy, and the file with it...
+      fetchUpcoming.mockRejectedValueOnce(new TypeError('Cannot read properties of null'))
+      await manager.fetchAllUpcomingEvents()
+      expect(await exists(fileFor(ACCOUNT))).toBe(false)
+
+      // ...but the account keeps syncing, so the next good read saves again.
+      fetchUpcoming.mockResolvedValueOnce([event('second')])
+      await manager.fetchAllUpcomingEvents()
+      await store.idle()
+
+      expect((await store.load(ACCOUNT))?.events.map((e) => e.externalId)).toEqual(['second'])
     })
   })
 

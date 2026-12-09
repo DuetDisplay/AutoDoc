@@ -98,8 +98,8 @@ function getStdErrMessage(error: unknown): string | null {
 // Attach to a running Outlook instead of creating one: New-Object -ComObject launches a hidden
 // OUTLOOK.EXE -Embedding when Outlook is closed, which blocked the user from opening Outlook.
 // Outlook only becomes attachable once its window has lost focus after starting, so a sync that
-// runs while a just-opened Outlook still has focus reports "not running" and serves the cached
-// events; the next sync attaches. A New-Object fallback for that case was tried and dropped: it
+// runs while a just-opened Outlook still has focus reports "not running" (the manager then shows
+// the last good events and says they are old); the next sync attaches. A New-Object fallback for that case was tried and dropped: it
 // spawned short-lived -Embedding processes and could leave a hidden Outlook behind a hung one.
 // A read-only process check (an Outlook with a window in this session) tells "still starting"
 // from "not running".
@@ -348,12 +348,16 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     try {
       let raw: ComOutlookAccount
       try {
-        raw = JSON.parse(
+        const parsed: unknown = JSON.parse(
           await runPowerShell(COM_ACCOUNT_SCRIPT, {
             AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR,
             AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
           })
-        ) as ComOutlookAccount
+        )
+        if (typeof parsed !== 'object' || parsed === null) {
+          throw new Error('Unexpected output from the local Outlook profile read')
+        }
+        raw = parsed as ComOutlookAccount
       } catch (error) {
         const detail = getStdErrMessage(error)
         if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
@@ -458,7 +462,13 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
         AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR,
         AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
       })
-      payload = JSON.parse(stdout) as ComEventsPayload
+      const parsed: unknown = JSON.parse(stdout)
+      // PowerShell prints `null` when it has nothing to serialise: handled below as a temporary
+      // failure, like empty or broken output.
+      if (typeof parsed !== 'object' || parsed === null) {
+        throw new Error('Unexpected output from the local Outlook calendar read')
+      }
+      payload = parsed as ComEventsPayload
     } catch (error) {
       const detail = getStdErrMessage(error)
 

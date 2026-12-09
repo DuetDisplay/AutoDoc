@@ -132,7 +132,8 @@ export class CalendarManager {
     const hadCopy = this.lastGood.delete(accountId)
     this.statuses.delete(accountId)
     if (provider?.persistsLastGood && (hadCopy || alwaysDeleteFile)) {
-      await this.savedEvents.remove(accountId)
+      // Only an account that left stays removed; one that keeps syncing saves again.
+      await this.savedEvents.remove(accountId, { permanent: alwaysDeleteFile })
     }
   }
 
@@ -214,6 +215,8 @@ export class CalendarManager {
       this.lastGood.set(account.id, {
         events: saved.events.filter((event) => event.endTime > now),
         syncedAt: saved.syncedAt,
+        // Only providers without a calendar choice save a copy, so the choice cannot have changed
+        // while the app was closed: stamp the current one instead of storing it in the file.
         choiceKey: choiceKeyOf(account)
       })
     }

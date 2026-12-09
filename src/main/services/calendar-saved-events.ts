@@ -28,7 +28,7 @@ const ACCOUNT_ID_PATTERN = new RegExp(`^${UUID}$`, 'i')
 const FILE_PATTERN = new RegExp(`^${FILE_PREFIX}(${UUID})\\.enc$`, 'i')
 const TEMP_FILE_PATTERN = new RegExp(`^${FILE_PREFIX}(${UUID})\\.enc\\.[0-9a-f]{12}\\.enc$`, 'i')
 
-type LogReason = 'key-unavailable' | 'unreadable' | 'write-failed' | 'delete-failed'
+type LogReason = 'key-unavailable' | 'unreadable' | 'read-failed' | 'write-failed' | 'delete-failed'
 
 function logReason(reason: LogReason): void {
   logAutodocEvent({
@@ -41,6 +41,19 @@ function logReason(reason: LogReason): void {
 
 function isNodeErrorWithCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code
+}
+
+/**
+ * A copy that can never be read: not our file format, failed authentication (changed or damaged
+ * bytes), or bad JSON. Anything else (a file locked by antivirus, a key store that could not be
+ * read, permissions) says nothing about the copy, so the file is kept.
+ */
+function isUnusableCopyError(error: unknown): boolean {
+  if (error instanceof SyntaxError) return true
+  const message = error instanceof Error ? error.message : ''
+  return (
+    message === 'Invalid encrypted JSON payload' || /unable to authenticate data/i.test(message)
+  )
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -69,10 +82,11 @@ interface Writer {
 
 export class SavedCalendarEventsStore {
   private writers = new Map<string, Writer>()
-  // Account IDs are never reused, so a removed account stays removed: a write that was queued or
-  // in flight when it was removed must not bring the file back.
+  // Accounts whose copy is being removed, or was removed for good (disconnected or replaced:
+  // their IDs are never reused). Saves for them are refused so a write cannot bring the file back.
   private removed = new Set<string>()
   private activeWrites = 0
+  private keyUnavailableLogged = false
 
   /**
    * @param getDirectory resolved on every call, never at import time, so the path follows
@@ -119,8 +133,14 @@ export class SavedCalendarEventsStore {
             { version: FORMAT_VERSION, accountId, syncedAt: next.syncedAt, events: next.events },
             this.filePath(accountId)
           )
-        } catch {
-          logReason('write-failed')
+        } catch (error) {
+          if (error instanceof EncryptionKeyUnavailableError) {
+            // Every sync would hit this until the key is restored: say so once per run.
+            if (!this.keyUnavailableLogged) logReason('key-unavailable')
+            this.keyUnavailableLogged = true
+          } else {
+            logReason('write-failed')
+          }
         } finally {
           this.activeWrites--
         }
@@ -143,6 +163,11 @@ export class SavedCalendarEventsStore {
       if (error instanceof EncryptionKeyUnavailableError) {
         // The key may come back (a restored key store), so keep the file.
         logReason('key-unavailable')
+        return null
+      }
+      if (!isUnusableCopyError(error)) {
+        // Say nothing about the copy itself (locked file, key store problem): keep it.
+        logReason('read-failed')
         return null
       }
       // Bad header, failed authentication, bad JSON: it can never be read, and the next
@@ -169,16 +194,25 @@ export class SavedCalendarEventsStore {
     return { events: saved.events, syncedAt: saved.syncedAt }
   }
 
-  /** Deletes the saved copy and keeps it deleted. Waits for a write in flight. Never rejects. */
-  async remove(accountId: string): Promise<void> {
+  /**
+   * Deletes the saved copy. Waits for a write in flight, and refuses saves while it runs.
+   * With `permanent` (the account was disconnected or replaced) saves stay refused; without it
+   * (the account keeps syncing) the next successful read writes a copy again. Never rejects.
+   */
+  async remove(accountId: string, options: { permanent?: boolean } = {}): Promise<void> {
     if (!ACCOUNT_ID_PATTERN.test(accountId)) return
+    const wasRemoved = this.removed.has(accountId)
     this.removed.add(accountId)
-    const writer = this.writers.get(accountId)
-    if (writer) {
-      writer.pending = null
-      await writer.running
+    try {
+      const writer = this.writers.get(accountId)
+      if (writer) {
+        writer.pending = null
+        await writer.running
+      }
+      await this.deleteFile(this.filePath(accountId))
+    } finally {
+      if (!options.permanent && !wasRemoved) this.removed.delete(accountId)
     }
-    await this.deleteFile(this.filePath(accountId))
   }
 
   /**

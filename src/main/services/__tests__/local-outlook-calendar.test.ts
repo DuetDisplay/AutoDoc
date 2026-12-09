@@ -329,6 +329,23 @@ describe('LocalOutlookCalendarProvider', () => {
       )
     })
 
+    it.each(['null', '', 'not json', '42'])(
+      'treats events output %j as a temporary failure, not a crash',
+      async (stdout) => {
+        const { provider, account } = await connectedProvider()
+        responses.push({
+          matches: (file, args) => file === 'powershell.exe' && args.includes('-EncodedCommand'),
+          stdout
+        })
+
+        const result = provider.fetchUpcomingEvents(account.id)
+
+        await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
+        await expect(result).rejects.not.toBeInstanceOf(TypeError)
+        await expect(result).rejects.not.toBeInstanceOf(OutlookNotRunningError)
+      }
+    )
+
     it('reports generic transient failures apart from Outlook being closed', async () => {
       const { provider, account } = await connectedProvider()
       respondWithStderr('COM exploded\r\n')
@@ -344,6 +361,17 @@ describe('LocalOutlookCalendarProvider', () => {
 
     const provider = new LocalOutlookCalendarProvider()
     await expect(provider.connect()).rejects.toThrow(/Could not read the local Outlook profile/)
+  })
+
+  it('treats a null profile read as a temporary failure, not a crash', async () => {
+    usePlatform('win32')
+    respondToAccountWith('null')
+
+    const provider = new LocalOutlookCalendarProvider()
+    const result = provider.connect()
+
+    await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
+    await expect(result).rejects.toThrow(/Could not read the local Outlook profile/)
   })
 
   it('rejects connection on non-Windows platforms', async () => {

@@ -316,7 +316,7 @@ describe('CalendarManager last good events and account status', () => {
 
       await cm.fetchAllUpcomingEvents()
 
-      expect(saved.remove).toHaveBeenCalledWith(LOCAL_ID)
+      expect(saved.remove).toHaveBeenCalledWith(LOCAL_ID, { permanent: false })
     })
   })
 
@@ -543,7 +543,7 @@ describe('CalendarManager last good events and account status', () => {
 
     it('deletes the saved copy when the account is disconnected', async () => {
       await cm.disconnect(LOCAL_ID)
-      expect(saved.remove).toHaveBeenCalledWith(LOCAL_ID)
+      expect(saved.remove).toHaveBeenCalledWith(LOCAL_ID, { permanent: true })
     })
 
     it('does not bring the copy back when a read finishes while the account is disconnecting', async () => {
@@ -581,7 +581,7 @@ describe('CalendarManager last good events and account status', () => {
 
       await cm.connect('local-outlook')
 
-      expect(saved.remove).toHaveBeenCalledWith(LOCAL_ID)
+      expect(saved.remove).toHaveBeenCalledWith(LOCAL_ID, { permanent: true })
     })
   })
 })
