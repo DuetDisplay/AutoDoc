@@ -16,6 +16,8 @@ import { applyDocumentLanguage } from '../services/document-language'
 import { translate } from '../../../shared/i18n'
 import { UI_LANGUAGE_CODES } from '../../../shared/ui-language'
 import {
+  MACOS_CALENDAR_NOT_ANSWERED_MESSAGE,
+  MACOS_CALENDAR_PERMISSION_MESSAGE,
   OUTLOOK_NOT_READY_MESSAGE,
   OUTLOOK_STARTING_MESSAGE
 } from '../../../shared/calendar-errors'
@@ -110,10 +112,7 @@ describe('Upcoming', () => {
     installMockElectronApi({
       'calendar:get-accounts': () => [],
       'calendar:get-events': () => [],
-      'calendar:get-local-outlook-availability': () => ({
-        platform: 'win32',
-        outlookInstalled: true
-      }),
+      'calendar:get-local-sources': () => ({ localOutlook: true, macosCalendar: false }),
       'calendar:connect': () => {
         throw new Error('Outlook (classic) is not running')
       }
@@ -137,10 +136,7 @@ describe('Upcoming', () => {
     installMockElectronApi({
       'calendar:get-accounts': () => [],
       'calendar:get-events': () => [],
-      'calendar:get-local-outlook-availability': () => ({
-        platform: 'win32',
-        outlookInstalled: true
-      }),
+      'calendar:get-local-sources': () => ({ localOutlook: true, macosCalendar: false }),
       'calendar:connect': () => {
         throw new Error(
           `Error invoking remote method 'calendar:connect': Error: ${OUTLOOK_STARTING_MESSAGE}`
@@ -166,10 +162,7 @@ describe('Upcoming', () => {
     installMockElectronApi({
       'calendar:get-accounts': () => [],
       'calendar:get-events': () => [],
-      'calendar:get-local-outlook-availability': () => ({
-        platform: 'win32',
-        outlookInstalled: true
-      }),
+      'calendar:get-local-sources': () => ({ localOutlook: true, macosCalendar: false }),
       'calendar:connect': () => {
         throw new Error(
           `Error invoking remote method 'calendar:connect': Error: ${OUTLOOK_NOT_READY_MESSAGE}`
@@ -191,6 +184,111 @@ describe('Upcoming', () => {
       'Outlook (classic) is open but not ready. Click into the Outlook window once, then try again.'
     )
     expect(alert).not.toHaveTextContent(/still starting/i)
+  })
+
+  describe('macOS Calendar (local)', () => {
+    const renderConnectState = (handlers: Record<string, unknown> = {}) => {
+      const api = installMockElectronApi({
+        'calendar:get-accounts': () => [],
+        'calendar:get-events': () => [],
+        'calendar:get-local-sources': () => ({ localOutlook: false, macosCalendar: true }),
+        ...handlers
+      })
+      render(
+        <MemoryRouter>
+          <Upcoming />
+        </MemoryRouter>
+      )
+      return api
+    }
+    const wrapped = (message: string): Error =>
+      new Error(`Error invoking remote method 'calendar:connect': Error: ${message}`)
+
+    it('offers Connect macOS Calendar (local) on a Mac', async () => {
+      renderConnectState()
+
+      expect(
+        await screen.findByRole('button', { name: 'Connect macOS Calendar (local)' })
+      ).toBeEnabled()
+      expect(screen.queryByRole('button', { name: /local outlook/i })).not.toBeInTheDocument()
+    })
+
+    it('shows nothing about macOS on Windows', async () => {
+      installMockElectronApi({
+        'calendar:get-accounts': () => [],
+        'calendar:get-events': () => [],
+        'calendar:get-local-sources': () => ({ localOutlook: true, macosCalendar: false }),
+        'calendar:connect': () => {
+          throw new Error('Outlook (classic) is not running')
+        }
+      })
+      const { container } = render(
+        <MemoryRouter>
+          <Upcoming />
+        </MemoryRouter>
+      )
+
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+      await screen.findByRole('alert')
+
+      expect(container.textContent).not.toMatch(/macos|privacy settings|system settings/i)
+    })
+
+    it('shows the permission message with an Open Privacy Settings button that opens the Calendars pane', async () => {
+      const api = renderConnectState({
+        'calendar:connect': () => {
+          throw wrapped(MACOS_CALENDAR_PERMISSION_MESSAGE)
+        }
+      })
+
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent(
+        'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.'
+      )
+      expect(alert).not.toHaveTextContent(/microsoft/i)
+      await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+    })
+
+    it('says an unanswered prompt was not answered, with no Open Privacy Settings button', async () => {
+      renderConnectState({
+        'calendar:connect': () => {
+          throw wrapped(MACOS_CALENDAR_NOT_ANSWERED_MESSAGE)
+        }
+      })
+
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The calendar access request wasn’t answered. Try connecting again.'
+      )
+      expect(
+        screen.queryByRole('button', { name: 'Open Privacy Settings' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('names macOS Calendar, not Microsoft Outlook, for any other failure', async () => {
+      renderConnectState({
+        'calendar:connect': () => {
+          throw new Error('Could not read the calendar')
+        }
+      })
+
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent("We couldn't connect macOS Calendar (local).")
+      expect(alert).not.toHaveTextContent(/microsoft outlook/i)
+      expect(
+        screen.queryByRole('button', { name: 'Open Privacy Settings' })
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('renders "All day" instead of a midnight time range for all-day events', async () => {

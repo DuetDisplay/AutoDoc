@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CalendarStep } from '../CalendarStep'
+import { MACOS_CALENDAR_PERMISSION_MESSAGE } from '../../../../../shared/calendar-errors'
 import {
   createCalendarAccount,
   installMockElectronApi,
@@ -129,6 +130,93 @@ describe('CalendarStep', () => {
     await waitFor(() => {
       expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
       expect(screen.queryByText('You can change this later in Settings.')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('macOS Calendar (local)', () => {
+    const macAccount = createCalendarAccount({
+      id: 'acct-mac',
+      provider: 'macos-calendar',
+      email: ''
+    })
+    const macChoices = {
+      status: 'ok' as const,
+      calendars: [
+        {
+          id: 'icloud-1',
+          title: 'Home',
+          color: null,
+          sourceTitle: 'iCloud',
+          kind: 'owned' as const,
+          defaultSelected: true
+        }
+      ],
+      selectedIds: ['icloud-1']
+    }
+
+    it('puts macOS Calendar (local) first on a Mac, ahead of the sign-in providers', async () => {
+      installMockElectronApi({
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true }
+      })
+      render(<CalendarStep onNext={vi.fn()} />)
+
+      await screen.findByRole('button', { name: 'Connect macOS Calendar (local)' })
+      const names = screen
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+        .filter((text) => text?.startsWith('Connect'))
+      expect(names[0]).toBe('Connect macOS Calendar (local)')
+      expect(names).toHaveLength(3)
+    })
+
+    it('shows nothing about macOS on Windows', async () => {
+      installMockElectronApi({
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: true, macosCalendar: false }
+      })
+      const { container } = render(<CalendarStep onNext={vi.fn()} />)
+
+      await screen.findByRole('button', { name: /connect local outlook/i })
+      expect(screen.queryByRole('button', { name: /macos/i })).not.toBeInTheDocument()
+      expect(container.textContent).not.toMatch(/macos/i)
+    })
+
+    it('shows the calendar picker after macOS Calendar connects', async () => {
+      const api = installMockElectronApi({
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': macAccount,
+        'calendar:list-calendars': macChoices
+      })
+      const user = userEvent.setup()
+      render(<CalendarStep onNext={vi.fn()} />)
+      await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
+
+      expect(await screen.findByText('Choose your calendars')).toBeInTheDocument()
+      expect(await screen.findByRole('checkbox', { name: /Home/ })).toBeChecked()
+      expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-mac')
+    })
+
+    it('shows the refused-permission message with Open Privacy Settings', async () => {
+      const api = installMockElectronApi({
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          throw new Error(
+            `Error invoking remote method 'calendar:connect': Error: ${MACOS_CALENDAR_PERMISSION_MESSAGE}`
+          )
+        }
+      })
+      const user = userEvent.setup()
+      render(<CalendarStep onNext={vi.fn()} />)
+      await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.'
+      )
+      await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
     })
   })
 })

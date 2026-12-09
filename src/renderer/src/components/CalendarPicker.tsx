@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { CalendarAccount, CalendarChoice, CalendarChoiceList } from '../../../shared/types'
 import { MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
 import { useT } from '../services/i18n'
+import { supportsCalendarChoice } from '../services/calendar-provider-labels'
+import { OpenCalendarPrivacySettingsButton } from './OpenCalendarPrivacySettingsButton'
 
 /** How long toggles settle before the full selection is saved. */
 const CALENDAR_SAVE_DEBOUNCE_MS = 600
@@ -76,7 +78,7 @@ export function CalendarPicker({
   useEffect(() => {
     accountIdRef.current = account.id
   }, [account.id])
-  const supported = account.provider === 'google'
+  const supported = supportsCalendarChoice(account.provider)
 
   const save = useCallback(async (ids: string[], accountId: string, notify: boolean) => {
     const seq = ++saveSeqRef.current
@@ -173,6 +175,10 @@ export function CalendarPicker({
     }, CALENDAR_SAVE_DEBOUNCE_MS)
   }
 
+  // macOS Calendar: every saved calendar is gone, so nothing is read until one is chosen again.
+  // Ticking one clears the notice; a failed save puts the empty choice (and the notice) back.
+  const showChoiceGone =
+    list?.status === 'ok' && list.savedChoiceGone === true && selected.length === 0
   const atLimit = selected.length >= MAX_SELECTED_CALENDARS
   const keepOneId = `${panelId}-keep-one`
   const limitId = `${panelId}-limit`
@@ -215,11 +221,24 @@ export function CalendarPicker({
               </button>
             </div>
           )}
-          {list && list.status !== 'ok' && list.status !== 'needs-reconnect' && (
-            <p className="text-[12px] text-ink-muted text-pretty">
-              {t('settings.calendarsListUnavailable')}
-            </p>
+          {list?.status === 'permission-denied' && account.provider === 'macos-calendar' && (
+            <div className="flex flex-col items-start gap-1">
+              <p role="alert" className="text-[12px] text-ink-muted text-pretty">
+                {t('settings.calendarsPermissionDenied')}
+              </p>
+              <OpenCalendarPrivacySettingsButton
+                className={`${SECONDARY_BUTTON_CLASS} self-start`}
+              />
+            </div>
           )}
+          {list &&
+            list.status !== 'ok' &&
+            list.status !== 'needs-reconnect' &&
+            !(list.status === 'permission-denied' && account.provider === 'macos-calendar') && (
+              <p className="text-[12px] text-ink-muted text-pretty">
+                {t('settings.calendarsListUnavailable')}
+              </p>
+            )}
           {list?.status === 'needs-reconnect' &&
             (reconnected ? (
               <p className="text-[12px] text-ink-muted text-pretty">
@@ -245,11 +264,16 @@ export function CalendarPicker({
                 )}
               </div>
             ))}
+          {showChoiceGone && (
+            <p role="status" className="text-[12px] text-ink-muted text-pretty">
+              {t('settings.calendarsChoiceGone')}
+            </p>
+          )}
           {list?.status === 'ok' &&
             groupBySource(list.calendars).map((group) => (
               <fieldset key={group.title ?? ''} className="flex flex-col gap-1 border-0 p-0 m-0">
                 <legend className="text-[11px] font-semibold text-ink-faint mb-1">
-                  {group.title ?? account.email}
+                  {group.title || account.email || t('settings.macosCalendarAccount')}
                 </legend>
                 {group.items.map((calendar) => {
                   const checked = selected.includes(calendar.id)

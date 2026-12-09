@@ -357,7 +357,8 @@ export default function App() {
     videoDisabled
   })
 
-  const { events, setAccounts, setEvents, beginSync, endSync } = useCalendarStore()
+  const { events, setAccounts, setEvents, beginSync, endSync, subscribeAccounts } =
+    useCalendarStore()
   const recordingPickerOpen = useRecordingPickerStore((state) => state.isOpen)
   const permissionToastVisible = useToastStore((state) => state.activeToast !== null)
   const transcriptionFailures = useRef<Record<string, string>>({})
@@ -503,13 +504,17 @@ export default function App() {
     const unsubscribeConnection = window.electronAPI.on('calendar:connection-changed', () => {
       void syncCalendarState()
     })
+    // An account marked as needing attention clears, or macOS Calendar resumes, without the
+    // user connecting again.
+    const unsubscribeAccounts = subscribeAccounts()
 
     return () => {
       cancelled = true
       unsubscribeEvents()
       unsubscribeConnection()
+      unsubscribeAccounts()
     }
-  }, [beginSync, endSync, setAccounts, setEvents])
+  }, [beginSync, endSync, setAccounts, setEvents, subscribeAccounts])
 
   useEffect(() => {
     const unsubscribe = window.electronAPI.on('feedback:critical-ui-changed', (visible) => {

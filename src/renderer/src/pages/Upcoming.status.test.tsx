@@ -89,6 +89,16 @@ describe('Upcoming calendar status line', () => {
       `Google Calendar couldn’t update. Showing events from 9:05 AM.`
     ],
     [
+      'macOS Calendar failed with a copy',
+      status({ provider: 'macos-calendar', reason: 'sync-failed', syncedAt: today }),
+      `macOS Calendar (local) couldn’t update. Showing events from 9:05 AM.`
+    ],
+    [
+      'macOS Calendar failed without a copy',
+      status({ provider: 'macos-calendar', reason: 'sync-failed', usingSavedCopy: false }),
+      'macOS Calendar (local) couldn’t update.'
+    ],
+    [
       'Microsoft failed without a copy',
       status({ provider: 'microsoft', reason: 'sync-failed', usingSavedCopy: false }),
       'Microsoft Outlook couldn’t update.'
@@ -125,6 +135,34 @@ describe('Upcoming calendar status line', () => {
     })
     expect(region.querySelectorAll('p')).toHaveLength(0)
     expect(screen.queryByText(/couldn’t update/)).not.toBeInTheDocument()
+  })
+
+  it('says where to allow macOS Calendar when its account needs access, and drops the line once it resumes', async () => {
+    const mac = createCalendarAccount({
+      id: 'acct-mac',
+      provider: 'macos-calendar',
+      email: '',
+      syncIssue: 'reconnect-required'
+    })
+    installMockElectronApi({
+      'calendar:get-accounts': () => [mac],
+      'calendar:get-events': () => [],
+      'calendar:get-status': () => []
+    })
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+    const accessOff =
+      'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.'
+    expect(await lineText(accessOff)).toBeInTheDocument()
+
+    await act(async () => {
+      useCalendarStore.getState().setAccounts([{ ...mac, syncIssue: null }])
+    })
+
+    expect(screen.queryByText(accessOff)).not.toBeInTheDocument()
   })
 
   it('shows no line for a primary-missing status', async () => {

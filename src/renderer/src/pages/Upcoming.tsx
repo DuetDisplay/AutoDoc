@@ -10,7 +10,9 @@ import { useRecordingActions } from '../hooks/useRecording'
 import { useToastStore } from '../stores/toast'
 import { trackEvent } from '../services/analytics'
 import { recordDiagnosticAction } from '../services/diagnostic-trail'
+import { getCalendarProviderName } from '../services/calendar-provider-labels'
 import type {
+  CalendarAccount,
   CalendarAccountStatus,
   CalendarEvent,
   CalendarProviderType
@@ -40,11 +42,19 @@ function formatSavedCopyTime(syncedAt: number, locale: string, now: Date): strin
 /** One quiet line per affected account; accounts with nothing to say yield no line. */
 function calendarStatusLines(
   statuses: CalendarAccountStatus[],
+  accounts: CalendarAccount[],
   t: Translate,
   locale: string
 ): { key: string; text: string }[] {
   const now = new Date()
   const lines: { key: string; text: string }[] = []
+  // macOS Calendar access turned off in System Settings: the account stays connected but cannot
+  // be read. It resumes on its own once access is back, so the line says where to allow it.
+  for (const account of accounts) {
+    if (account.provider === 'macos-calendar' && account.syncIssue === 'reconnect-required') {
+      lines.push({ key: account.id, text: t('settings.syncReconnectRequiredMacos') })
+    }
+  }
   for (const status of statuses) {
     const time = status.syncedAt === null ? null : formatSavedCopyTime(status.syncedAt, locale, now)
     let text: string | null = null
@@ -66,8 +76,7 @@ function calendarStatusLines(
             : t('upcoming.statusOutlookFailedSaved', { time })
       }
     } else if (status.reason === 'sync-failed') {
-      const provider =
-        status.provider === 'google' ? t('upcoming.googleCalendar') : t('upcoming.microsoftOutlook')
+      const provider = getCalendarProviderName(status.provider, t)
       text =
         time === null
           ? t('upcoming.statusProviderFailed', { provider })
@@ -89,6 +98,7 @@ export function Upcoming({
   const [calendarEventsChecked, setCalendarEventsChecked] = useState(false)
   const [feedbackCalendarReady, setFeedbackCalendarReady] = useState(false)
   const {
+    accounts,
     events,
     isSyncing,
     statuses,
@@ -106,6 +116,7 @@ export function Upcoming({
   const {
     connectingProvider,
     error: calendarConnectError,
+    errorKind: calendarConnectErrorKind,
     connect
   } = useCalendarConnect({
     onConnected: async (account, provider) => {
@@ -295,9 +306,9 @@ export function Upcoming({
     }
   }, [dayTick])
   const statusLines = useMemo(
-    () => calendarStatusLines(statuses, t, dateLocale),
+    () => calendarStatusLines(statuses, accounts, t, dateLocale),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick re-reads the current day
-    [statuses, t, dateLocale, dayTick]
+    [statuses, accounts, t, dateLocale, dayTick]
   )
 
   const groupedEvents = useMemo(() => {
@@ -382,6 +393,7 @@ export function Upcoming({
           isConnecting={isConnecting}
           connectingProvider={connectingProvider}
           error={calendarConnectError}
+          errorKind={calendarConnectErrorKind}
           onConnect={handleConnect}
         />
       ) : events.length === 0 ? (

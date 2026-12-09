@@ -13,7 +13,7 @@ import { CalendarPicker } from '../components/CalendarPicker'
 import { calendarAccountKey } from '../services/calendar-account-key'
 import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
-import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
+import { useLocalCalendarSources } from '../hooks/useLocalCalendarSources'
 import type { UpdateStatus } from '../../../preload/ipc.d'
 import type {
   AppRuntimeInfo,
@@ -54,7 +54,9 @@ import { APPEARANCE_MODES } from '../../../shared/appearance'
 import { UI_LANGUAGE_NATIVE_LABELS } from '../../../shared/ui-language'
 import { useI18n } from '../services/i18n'
 import { useAppearance } from '../services/theme'
-import { OutlookClassicIcon } from '../components/OutlookClassicIcon'
+import { CalendarProviderIcon } from '../components/CalendarProviderIcon'
+import { OpenCalendarPrivacySettingsButton } from '../components/OpenCalendarPrivacySettingsButton'
+import { supportsCalendarChoice } from '../services/calendar-provider-labels'
 
 const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
   ? lazy(() =>
@@ -67,7 +69,11 @@ const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
 function getCalendarAccountLabel(
   account: CalendarAccount,
   t: (
-    key: 'settings.googleAccount' | 'settings.microsoftAccount' | 'settings.localOutlookAccount'
+    key:
+      | 'settings.googleAccount'
+      | 'settings.microsoftAccount'
+      | 'settings.localOutlookAccount'
+      | 'settings.macosCalendarAccount'
   ) => string
 ): string {
   const email = account.email.trim()
@@ -75,13 +81,16 @@ function getCalendarAccountLabel(
     return email
   }
 
-  if (account.provider === 'google') {
-    return t('settings.googleAccount')
+  switch (account.provider) {
+    case 'google':
+      return t('settings.googleAccount')
+    case 'local-outlook':
+      return t('settings.localOutlookAccount')
+    case 'macos-calendar':
+      return t('settings.macosCalendarAccount')
+    case 'microsoft':
+      return t('settings.microsoftAccount')
   }
-  if (account.provider === 'local-outlook') {
-    return t('settings.localOutlookAccount')
-  }
-  return t('settings.microsoftAccount')
 }
 
 function getCalendarSyncIssueMessage(
@@ -91,15 +100,23 @@ function getCalendarSyncIssueMessage(
       | 'settings.syncUnsupportedMailbox'
       | 'settings.syncReconnectRequired'
       | 'settings.syncReconnectRequiredGoogle'
+      | 'settings.syncReconnectRequiredMacos'
   ) => string
 ): string | null {
   if (account.syncIssue === 'unsupported-mailbox') {
     return t('settings.syncUnsupportedMailbox')
   }
   if (account.syncIssue === 'reconnect-required') {
-    return account.provider === 'google'
-      ? t('settings.syncReconnectRequiredGoogle')
-      : t('settings.syncReconnectRequired')
+    // Each provider recovers differently: Google and Microsoft sign in again, macOS Calendar
+    // needs access allowed in System Settings (and then resumes by itself).
+    switch (account.provider) {
+      case 'google':
+        return t('settings.syncReconnectRequiredGoogle')
+      case 'macos-calendar':
+        return t('settings.syncReconnectRequiredMacos')
+      default:
+        return t('settings.syncReconnectRequired')
+    }
   }
 
   return null
@@ -283,17 +300,20 @@ export function Settings() {
     window.electronAPI.invoke('calendar:get-accounts').then(setAccounts)
   }, [setAccounts])
 
-  const localOutlookAvailable = useLocalOutlookAvailability()
+  const { localOutlook: localOutlookAvailable, macosCalendar: macosCalendarAvailable } =
+    useLocalCalendarSources()
 
   const {
     connectingProvider,
     connect,
     error: connectError,
-    errorProvider: connectErrorProvider
+    errorProvider: connectErrorProvider,
+    errorKind: connectErrorKind
   } = useCalendarConnect({
     onConnected: async (account) => {
       upsertAccount(account)
-      if (account.provider === 'google') {
+      if (supportsCalendarChoice(account.provider)) {
+        // Show what was ticked by default straight away.
         const key = calendarAccountKey(account)
         setReconnectedCalendars((current) => ({ ...current, [key]: true }))
         setExpandedCalendarPickers((current) => ({ ...current, [key]: true }))
@@ -545,37 +565,7 @@ export function Settings() {
                 {accounts.map((account) => (
                   <div key={calendarAccountKey(account)} className="flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-3 min-w-0">
-                      {account.provider === 'google' ? (
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                          <path
-                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
-                            fill="#4285F4"
-                          />
-                          <path
-                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                            fill="#34A853"
-                          />
-                          <path
-                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18A10.96 10.96 0 0 0 1 12c0 1.77.42 3.45 1.18 4.93l3.66-2.84z"
-                            fill="#FBBC05"
-                          />
-                          <path
-                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                            fill="#EA4335"
-                          />
-                        </svg>
-                      ) : account.provider === 'microsoft' ? (
-                        <svg width="14" height="14" viewBox="0 0 23 23" fill="none">
-                          <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-                          <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
-                          <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
-                          <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
-                        </svg>
-                      ) : account.provider === 'local-outlook' ? (
-                        <OutlookClassicIcon />
-                      ) : (
-                        <></>
-                      )}
+                      <CalendarProviderIcon provider={account.provider} />
                       <span className="min-w-0 flex-1 text-[12px] text-ink-muted [overflow-wrap:anywhere]">
                         {getCalendarAccountLabel(account, t)}
                       </span>
@@ -591,6 +581,12 @@ export function Settings() {
                         {getCalendarSyncIssueMessage(account, t)}
                       </p>
                     )}
+                    {account.provider === 'macos-calendar' &&
+                      account.syncIssue === 'reconnect-required' && (
+                        <div className="ml-[26px]">
+                          <OpenCalendarPrivacySettingsButton className="i18n-btn text-[12px] font-medium leading-snug text-ink-muted bg-bg-accent px-3 py-1.5 rounded-lg border border-border-subtle hover:border-ink-muted transition-colors" />
+                        </div>
+                      )}
                     {account.provider === 'google' &&
                       calendarStatuses.some(
                         (status) =>
@@ -605,12 +601,14 @@ export function Settings() {
                             : t('settings.calendarPrimaryMissing')}
                         </p>
                       )}
-                    {account.provider === 'google' && (
+                    {supportsCalendarChoice(account.provider) && (
                       <CalendarPicker
                         account={account}
-                        onReconnect={() => handleConnect('google')}
-                        reconnecting={connectingProvider === 'google'}
-                        reconnectError={connectErrorProvider === 'google' ? connectError : null}
+                        onReconnect={() => handleConnect(account.provider)}
+                        reconnecting={connectingProvider === account.provider}
+                        reconnectError={
+                          connectErrorProvider === account.provider ? connectError : null
+                        }
                         expanded={expandedCalendarPickers[calendarAccountKey(account)] === true}
                         onExpandedChange={(expanded) =>
                           setExpandedCalendarPickers((current) => ({
@@ -639,24 +637,7 @@ export function Settings() {
                 disabled={connectingProvider !== null}
                 className={CALENDAR_CONNECT_BUTTON_CLASS}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
-                    fill="#4285F4"
-                  />
-                  <path
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    fill="#34A853"
-                  />
-                  <path
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18A10.96 10.96 0 0 0 1 12c0 1.77.42 3.45 1.18 4.93l3.66-2.84z"
-                    fill="#FBBC05"
-                  />
-                  <path
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                    fill="#EA4335"
-                  />
-                </svg>
+                <CalendarProviderIcon provider="google" />
                 {connectingProvider === 'google'
                   ? t('settings.connecting')
                   : t('settings.addGoogle')}
@@ -666,12 +647,7 @@ export function Settings() {
                 disabled={connectingProvider !== null}
                 className={CALENDAR_CONNECT_BUTTON_CLASS}
               >
-                <svg width="14" height="14" viewBox="0 0 23 23" fill="none">
-                  <rect x="1" y="1" width="10" height="10" fill="#F25022" />
-                  <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
-                  <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />
-                  <rect x="12" y="12" width="10" height="10" fill="#FFB900" />
-                </svg>
+                <CalendarProviderIcon provider="microsoft" />
                 {connectingProvider === 'microsoft'
                   ? t('settings.connecting')
                   : t('settings.addMicrosoft')}
@@ -682,13 +658,38 @@ export function Settings() {
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
-                  <OutlookClassicIcon />
+                  <CalendarProviderIcon provider="local-outlook" />
                   {connectingProvider === 'local-outlook'
                     ? t('settings.connecting')
                     : t('settings.addLocalOutlook')}
                 </button>
               )}
+              {macosCalendarAvailable && (
+                <button
+                  onClick={() => handleConnect('macos-calendar')}
+                  disabled={connectingProvider !== null}
+                  className={CALENDAR_CONNECT_BUTTON_CLASS}
+                >
+                  <CalendarProviderIcon provider="macos-calendar" />
+                  {connectingProvider === 'macos-calendar'
+                    ? t('settings.connecting')
+                    : t('settings.addMacosCalendar')}
+                </button>
+              )}
             </div>
+            {connectErrorProvider === 'macos-calendar' && connectError && (
+              <div
+                role="alert"
+                className="mt-3 max-w-[420px] text-[12px] leading-relaxed text-clay-dark text-pretty [overflow-wrap:anywhere]"
+              >
+                {connectError}
+                {connectErrorKind === 'permission-denied' && (
+                  <div>
+                    <OpenCalendarPrivacySettingsButton />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div
             ref={meetingLanguageSection}

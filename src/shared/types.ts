@@ -53,11 +53,6 @@ export interface Segment {
 
 export type AutoRecordMode = 'off' | 'once' | 'series'
 
-export interface LocalOutlookAvailability {
-  platform: NodeJS.Platform
-  outlookInstalled: boolean
-}
-
 export type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
 
 /**

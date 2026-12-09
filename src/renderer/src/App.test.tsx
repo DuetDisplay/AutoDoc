@@ -178,6 +178,34 @@ describe('App', () => {
     })
   })
 
+  it('follows pushed account changes, so macOS Calendar resumes without a reconnect', async () => {
+    const mac = createCalendarAccount({
+      id: 'acct-mac',
+      provider: 'macos-calendar',
+      email: '',
+      syncIssue: 'reconnect-required'
+    })
+    const api = installMockElectronApi({
+      'prefs:get-onboarding-complete': true,
+      'prefs:get-analytics-consent': false,
+      'calendar:get-accounts': [mac],
+      'calendar:get-events': []
+    })
+
+    render(<App />)
+
+    const accessOff = await screen.findByText(
+      'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.'
+    )
+    expect(accessOff).toBeInTheDocument()
+
+    act(() => {
+      api.emit('calendar:accounts-updated', [{ ...mac, syncIssue: null }])
+    })
+
+    await waitFor(() => expect(accessOff).not.toBeInTheDocument())
+  })
+
   it('closes the "Which meeting is this?" step when main starts an auto-record, but leaves a window step alone', async () => {
     const api = installMockElectronApi({
       'prefs:get-onboarding-complete': true,

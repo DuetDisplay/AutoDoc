@@ -1,5 +1,5 @@
 import { translate } from '../../../shared/i18n'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -7,6 +7,8 @@ import type {
   WindowsMeetingLanguageAvailabilityInfo
 } from '../../../shared/meeting-language'
 import { Settings } from './Settings'
+import { useCalendarStore } from '../stores/calendar'
+import { MACOS_CALENDAR_PERMISSION_MESSAGE } from '../../../shared/calendar-errors'
 import { I18nProvider } from '../services/i18n'
 import { ThemeProvider } from '../services/theme'
 import * as analytics from '../services/analytics'
@@ -1383,5 +1385,151 @@ describe('Settings Windows meeting languages', () => {
     await act(async () => release())
     await screen.findByRole('button', { name: /add microsoft/i })
     expect(screen.queryByText(/couldn.t connect/i)).not.toBeInTheDocument()
+  })
+
+  describe('macOS Calendar (local)', () => {
+    const base = {
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-events': []
+    }
+    const macAccount = (overrides: Partial<ReturnType<typeof createCalendarAccount>> = {}) =>
+      createCalendarAccount({
+        id: 'acct-mac',
+        provider: 'macos-calendar',
+        email: '',
+        ...overrides
+      })
+    const wrapped = (message: string): Error =>
+      new Error(`Error invoking remote method 'calendar:connect': Error: ${message}`)
+
+    it('offers Add macOS Calendar (local) on a Mac and not on Windows', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true }
+      })
+      const mac = render(<Settings />)
+      expect(
+        await screen.findByRole('button', { name: 'Add macOS Calendar (local)' })
+      ).toBeEnabled()
+      expect(screen.queryByRole('button', { name: /local outlook/i })).not.toBeInTheDocument()
+      mac.unmount()
+
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: true, macosCalendar: false }
+      })
+      render(<Settings />)
+      await screen.findByRole('button', { name: /add local outlook/i })
+      expect(screen.queryByRole('button', { name: /macos/i })).not.toBeInTheDocument()
+      expect(screen.queryByTestId('macos-calendar-icon')).not.toBeInTheDocument()
+      // The whole Calendars section (other Settings text may name macOS for unrelated reasons).
+      const section = screen.getByRole('heading', { name: 'Calendars' }).parentElement!
+      expect(section.textContent).not.toMatch(/macos/i)
+    })
+
+    it('labels an account without an email "macOS Calendar (local)" with a calendar icon, not "Microsoft account"', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:list-calendars': { status: 'ok', calendars: [], selectedIds: [] }
+      })
+      render(<Settings />)
+
+      const row = (await screen.findByText('macOS Calendar (local)')).parentElement!
+      expect(within(row).getByTestId('macos-calendar-icon')).toBeInTheDocument()
+      expect(screen.queryByText('Microsoft account')).not.toBeInTheDocument()
+    })
+
+    it('shows access-off guidance with an Open Privacy Settings button, and clears it when the account resumes', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount({ syncIssue: 'reconnect-required' })],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      const guidance =
+        'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.'
+      expect(await screen.findByText(guidance)).toBeInTheDocument()
+      expect(
+        screen.queryByText(/Microsoft Outlook needs to be reconnected/)
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+
+      // Main pushes the account list once access is back; App feeds it to the store.
+      await act(async () => {
+        useCalendarStore.getState().setAccounts([macAccount({ syncIssue: null })])
+      })
+
+      expect(screen.queryByText(guidance)).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Open Privacy Settings' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('opens the calendar picker straight after the first connect', async () => {
+      const connected = macAccount()
+      const state = { accounts: [] as (typeof connected)[] }
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': () => state.accounts,
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          state.accounts = [connected]
+          return connected
+        },
+        'calendar:list-calendars': {
+          status: 'ok',
+          calendars: [
+            {
+              id: 'cal-1',
+              title: 'Work',
+              color: null,
+              sourceTitle: 'iCloud',
+              kind: 'owned',
+              defaultSelected: true
+            }
+          ],
+          selectedIds: ['cal-1']
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
+
+      expect(await screen.findByRole('checkbox', { name: /Work/ })).toBeChecked()
+    })
+
+    it('explains a refused permission under the add buttons and opens the privacy pane from there', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          throw wrapped(MACOS_CALENDAR_PERMISSION_MESSAGE)
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.'
+      )
+      await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+    })
   })
 })

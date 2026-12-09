@@ -201,19 +201,6 @@ export function registerCalendarIpc(
     }
   })
 
-  // Superseded by `calendar:get-local-sources`; the renderer still calls it until its hook
-  // moves over, and the handler is removed then.
-  ipcMain.handle('calendar:get-local-outlook-availability', async () => {
-    if (isE2E) {
-      return { platform: 'win32' as const, outlookInstalled: true }
-    }
-
-    return {
-      platform: process.platform,
-      outlookInstalled: isLocalOutlookSupportedPlatform() ? await isOutlookInstalled() : false
-    }
-  })
-
   ipcMain.handle('calendar:list-calendars', async (_event, accountId: unknown) => {
     if (typeof accountId !== 'string') throw new Error('Invalid calendar account')
     if (isE2E) return getE2ECalendarChoices(accountId)

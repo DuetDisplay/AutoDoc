@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useCalendarStore } from '../calendar'
 import { createElectronApiMock } from '../../test/fixtures'
-import type { CalendarAccountStatus } from '../../../../shared/types'
+import type { CalendarAccount, CalendarAccountStatus } from '../../../../shared/types'
 
 const resetStore = () =>
   useCalendarStore.setState({
@@ -169,5 +169,44 @@ describe('useCalendarStore statuses', () => {
     await useCalendarStore.getState().refreshStatuses()
     expect(useCalendarStore.getState().statuses).toEqual([sample('fresh')])
     unsubscribe()
+  })
+})
+
+describe('useCalendarStore accounts push', () => {
+  const mac = (syncIssue: 'reconnect-required' | null): CalendarAccount => ({
+    id: 'acct-mac',
+    provider: 'macos-calendar',
+    email: '',
+    connectedAt: 1,
+    syncIssue
+  })
+
+  beforeEach(() => {
+    resetStore()
+  })
+
+  it('replaces the accounts with each push, so a cleared reconnect-required clears here too', () => {
+    const api = createElectronApiMock({})
+    window.electronAPI = api as never
+    const unsubscribe = useCalendarStore.getState().subscribeAccounts()
+    useCalendarStore.getState().setAccounts([mac('reconnect-required')])
+
+    api.emit('calendar:accounts-updated', [mac(null)])
+
+    expect(useCalendarStore.getState().accounts).toEqual([mac(null)])
+    unsubscribe()
+  })
+
+  it('stops following pushes after unsubscribe and ignores a malformed payload', () => {
+    const api = createElectronApiMock({})
+    window.electronAPI = api as never
+    const unsubscribe = useCalendarStore.getState().subscribeAccounts()
+    api.emit('calendar:accounts-updated', undefined)
+    expect(useCalendarStore.getState().accounts).toEqual([])
+
+    unsubscribe()
+    api.emit('calendar:accounts-updated', [mac(null)])
+
+    expect(useCalendarStore.getState().accounts).toEqual([])
   })
 })

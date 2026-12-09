@@ -666,6 +666,14 @@ describe('calendar IPC', () => {
 
       await expect(sources()).resolves.toEqual({ localOutlook: false, macosCalendar: false })
     })
+
+    it('no longer registers the old Local Outlook availability channel', () => {
+      registerCalendarIpc({ ...managerStatusStubs() } as unknown as CalendarManager)
+
+      const channels = handle.mock.calls.map(([channel]) => channel)
+      expect(channels).toContain('calendar:get-local-sources')
+      expect(channels).not.toContain('calendar:get-local-outlook-availability')
+    })
   })
 
   describe('which reads count as the user asking', () => {

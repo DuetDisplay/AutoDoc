@@ -394,4 +394,111 @@ describe('CalendarPicker', () => {
     await screen.findByText(/can’t see your calendar list/)
     expect(onUnavailableChange).toHaveBeenLastCalledWith(true)
   })
+
+  describe('macOS Calendar (local)', () => {
+    const macAccount = createCalendarAccount({
+      id: 'acct-mac',
+      provider: 'macos-calendar',
+      email: ''
+    })
+    const macCalendars = [
+      choice('icloud-1', { title: 'Home', sourceTitle: 'iCloud', defaultSelected: true }),
+      choice('icloud-2', { title: 'Work', sourceTitle: 'iCloud' })
+    ]
+
+    it('offers the picker for a macOS Calendar account, grouped by its source', async () => {
+      const { api } = renderPicker(
+        { account: macAccount },
+        { 'calendar:list-calendars': okList(macCalendars, ['icloud-1']) }
+      )
+
+      const group = await screen.findByRole('group', { name: 'iCloud' })
+      expect(within(group).getByRole('checkbox', { name: /Home/ })).toBeChecked()
+      expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-mac')
+    })
+
+    it('says "Your calendars changed. Choose again." with nothing ticked when the saved choice is gone', async () => {
+      renderPicker(
+        { account: macAccount },
+        {
+          'calendar:list-calendars': {
+            ...okList(macCalendars, []),
+            savedChoiceGone: true
+          } satisfies CalendarChoiceList
+        }
+      )
+
+      expect(await screen.findByText('Your calendars changed. Choose again.')).toBeInTheDocument()
+      expect(await screen.findByRole('checkbox', { name: /Home/ })).not.toBeChecked()
+      expect(screen.getByRole('checkbox', { name: /Work/ })).not.toBeChecked()
+    })
+
+    it('drops the notice once a calendar is ticked, and saves the new choice', async () => {
+      const { api } = renderPicker(
+        { account: macAccount },
+        {
+          'calendar:list-calendars': { ...okList(macCalendars, []), savedChoiceGone: true }
+        }
+      )
+      await screen.findByText('Your calendars changed. Choose again.')
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Work/ }))
+      await act(async () => {
+        vi.advanceTimersByTime(600)
+      })
+
+      expect(screen.queryByText('Your calendars changed. Choose again.')).not.toBeInTheDocument()
+      expect(saves(api)).toEqual([['calendar:set-selected-calendars', 'acct-mac', ['icloud-2']]])
+    })
+
+    it('brings the notice back when saving the new choice fails', async () => {
+      renderPicker(
+        { account: macAccount },
+        {
+          'calendar:list-calendars': { ...okList(macCalendars, []), savedChoiceGone: true },
+          'calendar:set-selected-calendars': () => Promise.reject(new Error('disk full'))
+        }
+      )
+      await screen.findByText('Your calendars changed. Choose again.')
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Work/ }))
+      await act(async () => {
+        vi.advanceTimersByTime(600)
+      })
+
+      await screen.findByText('Your calendars changed. Choose again.')
+    })
+
+    it('does not show the notice for an ordinary list', async () => {
+      renderPicker(
+        { account: macAccount },
+        { 'calendar:list-calendars': okList(macCalendars, ['icloud-1']) }
+      )
+
+      await screen.findByRole('group', { name: 'iCloud' })
+      expect(screen.queryByText('Your calendars changed. Choose again.')).not.toBeInTheDocument()
+    })
+
+    it('explains denied access and opens the Calendars privacy pane', async () => {
+      const { api } = renderPicker(
+        { account: macAccount },
+        { 'calendar:list-calendars': { status: 'permission-denied' } }
+      )
+
+      expect(
+        await screen.findByText(
+          'AutoDoc can’t read your calendars. Allow it in System Settings › Privacy & Security › Calendars.'
+        )
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+    })
+  })
+
+  it('does not show the macOS notice for a Google list', async () => {
+    renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+
+    await screen.findByRole('group', { name: 'team@example.com' })
+    expect(screen.queryByText('Your calendars changed. Choose again.')).not.toBeInTheDocument()
+  })
 })

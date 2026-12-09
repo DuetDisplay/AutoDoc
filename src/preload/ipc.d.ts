@@ -181,7 +181,6 @@ export interface IpcInvokeEvents {
   'feedback:record-action': [impressionId: string, action: FeedbackPromptAction]
   'qa:feedback-prompt:get-state': []
   'qa:feedback-prompt:set-scenario': [scenario: FeedbackPromptQAScenario]
-  'calendar:get-local-outlook-availability': []
   'calendar:get-local-sources': []
   'calendar:connect': [providerType: CalendarProviderType]
   'calendar:cancel-connect': []
@@ -415,7 +414,6 @@ export interface IpcInvokeReturns {
   'calendar:get-status': CalendarAccountStatus[]
   'calendar:sync': CalendarEvent[]
   'calendar:set-auto-record': void
-  'calendar:get-local-outlook-availability': LocalOutlookAvailability
   'calendar:get-local-sources': LocalCalendarSources
   'permissions:check': { screen: boolean; microphone: boolean }
   'permissions:request-microphone-access': boolean

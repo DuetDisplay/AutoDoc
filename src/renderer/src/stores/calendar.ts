@@ -23,6 +23,11 @@ interface CalendarState {
   refreshStatuses: () => Promise<void>
   /** Loads the statuses and follows pushes; the last unsubscribe clears them. */
   subscribeStatuses: () => () => void
+  /**
+   * Follows the main process's pushes of the full account list. Accounts change without the user
+   * acting: marked as needing attention, or resumed when macOS Calendar access comes back.
+   */
+  subscribeAccounts: () => () => void
   /** Registers an in-flight calendar fetch under a caller-owned token; idempotent per token. */
   beginSync: (token: object) => void
   /** Releases one fetch's ownership; a no-op for tokens already released or stale. */
@@ -92,6 +97,10 @@ export const useCalendarStore = create<CalendarState>((set, get) => ({
       }
     }
   },
+  subscribeAccounts: () =>
+    window.electronAPI.on('calendar:accounts-updated', (accounts) => {
+      if (Array.isArray(accounts)) get().setAccounts(accounts)
+    }),
   beginSync: (token) =>
     set((state) => {
       if (state.syncTokens.includes(token)) return {}
