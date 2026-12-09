@@ -2267,7 +2267,7 @@ export function registerRecordingIpc(
                   meetingSourceId: trackingContext.meetingSourceId,
                   providerId: trackingContext.providerId,
                   recordingIntent: trackingContext.recordingIntent,
-                  selectionEventId: trackingContext.selectionEventId ?? null
+                  hasSelectionEvent: trackingContext.selectionEventId != null
                 }
               : null,
             meetingLanguage

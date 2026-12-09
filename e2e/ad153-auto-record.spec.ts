@@ -329,8 +329,8 @@ test('a Slack huddle auto-records on the huddle window and attaches to the timed
       .poll(() => findLogged(dir, 'Recording calendar attachment'))
       .toMatchObject({
         phase: 'recording_started',
-        selectionEventId: 'timed-meeting',
-        matchedEventId: 'timed-meeting',
+        hasSelectionEvent: true,
+        hasMatchedEvent: true,
         matchedIsAllDay: false,
         matchesSelection: true
       })
@@ -338,24 +338,26 @@ test('a Slack huddle auto-records on the huddle window and attaches to the timed
       providerId: 'slack',
       activeProcessNames: ['com.tinyspeck.slackmacgap']
     })
-    const candidates = findLogged(dir, 'Calendar candidates changed')
+    // Enums, booleans and counts only: the all-day event is not a candidate, and the one timed
+    // meeting is chosen because auto-record is on for it.
+    const candidates = findLogged(
+      dir,
+      'Calendar candidates changed',
+      (context) => context.selectionKind === 'chosen'
+    )
     expect(candidates).toMatchObject({
-      chosenEventId: 'timed-meeting',
-      chosenRule: 'only_timed_candidate'
+      selectionKind: 'chosen',
+      rule: 'auto_record',
+      startsSoon: false,
+      candidateCount: 1
     })
     expect(candidates?.candidates).toEqual([
-      expect.objectContaining({ eventId: 'all-day', isAllDay: true, autoRecordEnabled: false }),
-      expect.objectContaining({
-        eventId: 'timed-meeting',
-        isAllDay: false,
-        autoRecordEnabled: true,
-        hasMeetingUrl: false
-      })
+      expect.objectContaining({ autoRecord: true, startsSoon: false, isBlock: false })
     ])
     const decision = findLogged(dir, 'renderer_diagnostic:auto_record_decision')?.details
     expect(decision).toMatchObject({
       outcome: 'auto_start',
-      eventId: 'timed-meeting',
+      hasEventId: true,
       chosenIndex: 0
     })
     expect(decision.candidates).toHaveLength(2)
@@ -368,14 +370,17 @@ test('a Slack huddle auto-records on the huddle window and attaches to the timed
     expect(decision.candidates[1]).toMatchObject({ slackMainWindowName: true })
     expect(decision.candidates[0].score).toBeGreaterThan(decision.candidates[1].score)
     expect(findLogged(dir, 'renderer_diagnostic:auto_record_start_outcome')?.details).toMatchObject(
-      { outcome: 'started', eventId: 'timed-meeting' }
+      { outcome: 'started', hasEventId: true }
     )
     expect(
       findLogged(dir, 'Notification banner shown', (c) => c.bannerKind === 'recording_started')
-    ).toMatchObject({ eventId: 'timed-meeting' })
+    ).toMatchObject({ hasCalendarEvent: true })
     // No window title, event title, attendee or URL may reach the log.
     const { raw } = readAutodocLog(dir)
     expect(raw).not.toContain('Testing Autodoc')
+    // Calendar event ids must not reach the log either.
+    expect(raw).not.toContain('timed-meeting')
+    expect(raw).not.toContain('"all-day"')
     expect(raw).not.toContain('Jamal')
 
     // A silent automatic start must not teach AutoDoc to prefer that window next time.

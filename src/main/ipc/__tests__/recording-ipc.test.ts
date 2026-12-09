@@ -2478,6 +2478,40 @@ describe.runIf(process.platform !== 'win32')(
   }
 )
 
+describe('recording start failure diagnostics', () => {
+  it('logs whether a selection event exists, never its id', async () => {
+    vi.clearAllMocks()
+    registerRecordingIpc(
+      {
+        getState: vi.fn(() => ({ isRecording: false })),
+        startRecording: vi.fn().mockRejectedValue(new Error('capture exploded')),
+        completeProcessingHandoff: vi.fn(),
+        stopRecording: vi.fn()
+      } as any,
+      {} as any,
+      {} as any,
+      { isConnected: vi.fn(() => true), fetchAllRecentEvents: vi.fn().mockResolvedValue([]) } as any
+    )
+    const start = handle.mock.calls.findLast(([channel]) => channel === 'recording:start')?.[1]
+    await expect(
+      start({}, 'window:1', 'Jamal - Slack', {
+        meetingSourceId: 'window:1',
+        meetingSourceName: 'Jamal - Slack',
+        providerId: 'slack',
+        recordingIntent: 'meeting',
+        selectionEventId: 'secret-event-id'
+      })
+    ).rejects.toThrow('capture exploded')
+    const call = logAutodocFailure.mock.calls.find(
+      ([entry]) => entry.message === 'Failed to start recording'
+    )
+    expect(call).toBeDefined()
+    expect(call![0].context.trackingContext).toMatchObject({ hasSelectionEvent: true })
+    expect(call![0].context.trackingContext).not.toHaveProperty('selectionEventId')
+    expect(JSON.stringify(call![0].context)).not.toContain('secret-event-id')
+  })
+})
+
 describe('recording calendar event choice', () => {
   const startedAt = new Date(2026, 5, 15, 10, 55).getTime()
   const syntheticEvent = (id: string, title: string): CalendarEvent =>
