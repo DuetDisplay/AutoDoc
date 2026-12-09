@@ -471,6 +471,14 @@ describe('recording IPC source handling', () => {
         )
 
         stopActiveRecording()
+        if (process.platform === 'win32') {
+          // Windows holds the no-media check back until the renderer finalizes the stop.
+          const finalize = handle.mock.calls.findLast(
+            ([channel]) => channel === 'recording:finalize-stop'
+          )?.[1]
+          expect(finalize).toBeTypeOf('function')
+          await finalize(null, 'meeting-rapid-abort')
+        }
 
         await vi.waitFor(() => {
           expect(logAutodocEvent).toHaveBeenCalledWith(
