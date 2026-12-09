@@ -569,5 +569,15 @@ export const completeEn = {
   'announcement.done': 'Done',
   'announcement.meetingLanguageBody': 'Transcripts and notes now support {count} languages!',
   'announcement.meetingLanguageDescription':
-    'Choose the language spoken in your meetings. New transcripts and notes will use this language.'
+    'Choose the language spoken in your meetings. New transcripts and notes will use this language.',
+  'upcoming.statusOutlookClosedSaved':
+    'Open Outlook (classic) to update. Showing events from {time}.',
+  'upcoming.statusOutlookClosed': 'Open Outlook (classic) to see your events.',
+  'upcoming.statusOutlookFailedSaved':
+    'Outlook (classic) calendar couldn’t update. Showing events from {time}.',
+  'upcoming.statusOutlookFailed': 'Outlook (classic) calendar couldn’t update.',
+  'upcoming.statusProviderFailedSaved': '{provider} couldn’t update. Showing events from {time}.',
+  'upcoming.statusProviderFailed': '{provider} couldn’t update.',
+  'settings.calendarPrimaryMissing':
+    'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.'
 } as const

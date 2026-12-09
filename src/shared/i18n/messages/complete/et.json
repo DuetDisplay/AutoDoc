@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Transkriptsioonid ja märkmed toetavad nüüd {count} keelt!",
   "announcement.meetingLanguageDescription": "Valige koosolekutel räägitav keel. Uued transkriptsioonid ja märkmed koostatakse selles keeles.",
   "askAi.indexingPreparingAnnouncement": "Koosolekuid valmistatakse ette tehisarult küsimiseks.",
-  "askAi.indexingPausedAnnouncement": "Koosolekute ettevalmistus tehisarult küsimiseks on peatatud, kuni koosolekut salvestatakse või märkmeid koostatakse."
+  "askAi.indexingPausedAnnouncement": "Koosolekute ettevalmistus tehisarult küsimiseks on peatatud, kuni koosolekut salvestatakse või märkmeid koostatakse.",
+  "upcoming.statusOutlookClosedSaved": "Värskendamiseks ava Outlook (classic). Kuvatakse sündmused seisuga {time}.",
+  "upcoming.statusOutlookClosed": "Sündmuste nägemiseks ava Outlook (classic).",
+  "upcoming.statusOutlookFailedSaved": "Outlooki (classic) kalendrit ei õnnestunud värskendada. Kuvatakse sündmused seisuga {time}.",
+  "upcoming.statusOutlookFailed": "Outlooki (classic) kalendrit ei õnnestunud värskendada.",
+  "upcoming.statusProviderFailedSaved": "Värskendamine ebaõnnestus: {provider}. Kuvatakse sündmused seisuga {time}.",
+  "upcoming.statusProviderFailed": "Värskendamine ebaõnnestus: {provider}.",
+  "settings.calendarPrimaryMissing": "Selle konto peamist kalendrit ei leitud. Kontrolli seda Google’i kalendris või vali muud kalendrid."
 }

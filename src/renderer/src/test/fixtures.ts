@@ -81,7 +81,8 @@ export function resetRendererStores(): void {
     isConnecting: false,
     events: [],
     isSyncing: false,
-    syncTokens: []
+    syncTokens: [],
+    statuses: []
   })
   useChatStore.setState({ messages: [], draftInput: '', meetingScope: null })
   useSearchStore.setState({ query: '', results: [], searched: false })

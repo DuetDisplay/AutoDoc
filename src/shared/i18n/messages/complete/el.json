@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Οι απομαγνητοφωνήσεις και οι σημειώσεις υποστηρίζουν πλέον {count} γλώσσες!",
   "announcement.meetingLanguageDescription": "Επιλέξτε τη γλώσσα που χρησιμοποιείται στις συναντήσεις σας. Οι νέες απομαγνητοφωνήσεις και σημειώσεις θα είναι σε αυτή τη γλώσσα.",
   "askAi.indexingPreparingAnnouncement": "Προετοιμασία των συσκέψεών σας για το Ρωτήστε το AI.",
-  "askAi.indexingPausedAnnouncement": "Η προετοιμασία για το Ρωτήστε το AI έχει παύσει όσο γίνεται εγγραφή σύσκεψης ή δημιουργούνται σημειώσεις."
+  "askAi.indexingPausedAnnouncement": "Η προετοιμασία για το Ρωτήστε το AI έχει παύσει όσο γίνεται εγγραφή σύσκεψης ή δημιουργούνται σημειώσεις.",
+  "upcoming.statusOutlookClosedSaved": "Ανοίξτε το Outlook (classic) για ενημέρωση. Εμφανίζονται συμβάντα από {time}.",
+  "upcoming.statusOutlookClosed": "Ανοίξτε το Outlook (classic) για να δείτε τα συμβάντα σας.",
+  "upcoming.statusOutlookFailedSaved": "Δεν ήταν δυνατή η ενημέρωση του ημερολογίου του Outlook (classic). Εμφανίζονται συμβάντα από {time}.",
+  "upcoming.statusOutlookFailed": "Δεν ήταν δυνατή η ενημέρωση του ημερολογίου του Outlook (classic).",
+  "upcoming.statusProviderFailedSaved": "Δεν ήταν δυνατή η ενημέρωση: {provider}. Εμφανίζονται συμβάντα από {time}.",
+  "upcoming.statusProviderFailed": "Δεν ήταν δυνατή η ενημέρωση: {provider}.",
+  "settings.calendarPrimaryMissing": "Δεν βρέθηκε το κύριο ημερολόγιο αυτού του λογαριασμού. Ελέγξτε το στο Google Ημερολόγιο ή επιλέξτε άλλα ημερολόγια."
 }

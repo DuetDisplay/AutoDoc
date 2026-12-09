@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Le trascrizioni e le note ora sono disponibili in {count} lingue!",
   "announcement.meetingLanguageDescription": "Scegli la lingua parlata nelle tue riunioni. Le nuove trascrizioni e note useranno questa lingua.",
   "askAi.indexingPreparingAnnouncement": "Preparazione delle riunioni per Chiedi all’IA.",
-  "askAi.indexingPausedAnnouncement": "La preparazione per Chiedi all’IA è in pausa mentre si registra una riunione o si preparano le note."
+  "askAi.indexingPausedAnnouncement": "La preparazione per Chiedi all’IA è in pausa mentre si registra una riunione o si preparano le note.",
+  "upcoming.statusOutlookClosedSaved": "Apri Outlook (classic) per aggiornare. Vengono mostrati gli eventi di {time}.",
+  "upcoming.statusOutlookClosed": "Apri Outlook (classic) per vedere i tuoi eventi.",
+  "upcoming.statusOutlookFailedSaved": "Impossibile aggiornare il calendario di Outlook (classic). Vengono mostrati gli eventi di {time}.",
+  "upcoming.statusOutlookFailed": "Impossibile aggiornare il calendario di Outlook (classic).",
+  "upcoming.statusProviderFailedSaved": "Impossibile aggiornare {provider}. Vengono mostrati gli eventi di {time}.",
+  "upcoming.statusProviderFailed": "Impossibile aggiornare {provider}.",
+  "settings.calendarPrimaryMissing": "Impossibile trovare il calendario principale di questo account. Controllalo in Google Calendar o scegli altri calendari."
 }

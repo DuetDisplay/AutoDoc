@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Расшифровки и заметки теперь доступны на {count} языках!",
   "announcement.meetingLanguageDescription": "Выберите язык, на котором говорят на ваших встречах. Новые расшифровки и заметки будут на этом языке.",
   "askAi.indexingPreparingAnnouncement": "Подготовка встреч для функции «Спросить ИИ».",
-  "askAi.indexingPausedAnnouncement": "Подготовка для «Спросить ИИ» приостановлена, пока записывается встреча или создаются заметки."
+  "askAi.indexingPausedAnnouncement": "Подготовка для «Спросить ИИ» приостановлена, пока записывается встреча или создаются заметки.",
+  "upcoming.statusOutlookClosedSaved": "Откройте Outlook (classic) для обновления. Показаны события по состоянию на {time}.",
+  "upcoming.statusOutlookClosed": "Откройте Outlook (classic), чтобы увидеть свои события.",
+  "upcoming.statusOutlookFailedSaved": "Не удалось обновить календарь Outlook (classic). Показаны события по состоянию на {time}.",
+  "upcoming.statusOutlookFailed": "Не удалось обновить календарь Outlook (classic).",
+  "upcoming.statusProviderFailedSaved": "Не удалось обновить {provider}. Показаны события по состоянию на {time}.",
+  "upcoming.statusProviderFailed": "Не удалось обновить {provider}.",
+  "settings.calendarPrimaryMissing": "Не удалось найти основной календарь этой учётной записи. Проверьте его в Google Календаре или выберите другие календари."
 }

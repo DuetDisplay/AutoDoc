@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useCalendarStore } from '../calendar'
+import { createElectronApiMock } from '../../test/fixtures'
+import type { CalendarAccountStatus } from '../../../../shared/types'
 
 const resetStore = () =>
   useCalendarStore.setState({
@@ -7,7 +9,8 @@ const resetStore = () =>
     isConnecting: false,
     events: [],
     isSyncing: false,
-    syncTokens: []
+    syncTokens: [],
+    statuses: []
   })
 
 describe('useCalendarStore syncing ownership', () => {
@@ -107,5 +110,62 @@ describe('useCalendarStore upsertAccount', () => {
     upsertAccount({ ...account('b'), email: 'Unknown@Gmail.com' })
 
     expect(useCalendarStore.getState().accounts.map((a) => a.id)).toEqual(['a', 'b'])
+  })
+})
+
+describe('useCalendarStore statuses', () => {
+  const sample = (accountId: string): CalendarAccountStatus => ({
+    accountId,
+    provider: 'google',
+    reason: 'sync-failed',
+    usingSavedCopy: true,
+    syncedAt: 1
+  })
+
+  beforeEach(() => {
+    resetStore()
+    useCalendarStore.setState({ statuses: [] })
+  })
+
+  it('loads statuses with the getter on subscribe', async () => {
+    const api = createElectronApiMock({ 'calendar:get-status': () => [sample('a')] })
+    window.electronAPI = api as never
+    const unsubscribe = useCalendarStore.getState().subscribeStatuses()
+    await vi.waitFor(() => expect(useCalendarStore.getState().statuses).toEqual([sample('a')]))
+    expect(api.invoke).toHaveBeenCalledWith('calendar:get-status')
+    unsubscribe()
+  })
+
+  it('applies pushed statuses and stops after unsubscribe', async () => {
+    const api = createElectronApiMock({ 'calendar:get-status': () => [] })
+    window.electronAPI = api as never
+    const unsubscribe = useCalendarStore.getState().subscribeStatuses()
+    await vi.waitFor(() => expect(api.invoke).toHaveBeenCalled())
+
+    api.emit('calendar:status-updated', [sample('b')])
+    expect(useCalendarStore.getState().statuses).toEqual([sample('b')])
+
+    unsubscribe()
+    api.emit('calendar:status-updated', [sample('c')])
+    expect(useCalendarStore.getState().statuses).toEqual([sample('b')])
+  })
+
+  it('refreshes on demand, and a push beats an older in-flight read', async () => {
+    let resolveRead: (value: CalendarAccountStatus[]) => void = () => {}
+    const api = createElectronApiMock({
+      'calendar:get-status': () => new Promise((resolve) => (resolveRead = resolve))
+    })
+    window.electronAPI = api as never
+    const unsubscribe = useCalendarStore.getState().subscribeStatuses()
+    api.emit('calendar:status-updated', [sample('new')])
+    resolveRead([sample('old')])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(useCalendarStore.getState().statuses).toEqual([sample('new')])
+
+    api.setHandler('calendar:get-status', () => [sample('fresh')])
+    await useCalendarStore.getState().refreshStatuses()
+    expect(useCalendarStore.getState().statuses).toEqual([sample('fresh')])
+    unsubscribe()
   })
 })

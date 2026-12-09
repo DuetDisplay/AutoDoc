@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Prepisi in zapiski zdaj podpirajo {count} jezikov!",
   "announcement.meetingLanguageDescription": "Izberite jezik, ki ga govorite na sestankih. Novi prepisi in zapiski bodo v tem jeziku.",
   "askAi.indexingPreparingAnnouncement": "Priprava sestankov za Vprašaj AI.",
-  "askAi.indexingPausedAnnouncement": "Priprava za Vprašaj AI je ustavljena, medtem ko se snema sestanek ali ustvarjajo zapiski."
+  "askAi.indexingPausedAnnouncement": "Priprava za Vprašaj AI je ustavljena, medtem ko se snema sestanek ali ustvarjajo zapiski.",
+  "upcoming.statusOutlookClosedSaved": "Za posodobitev odprite Outlook (classic). Prikazani so dogodki iz {time}.",
+  "upcoming.statusOutlookClosed": "Odprite Outlook (classic), da si ogledate svoje dogodke.",
+  "upcoming.statusOutlookFailedSaved": "Koledarja Outlook (classic) ni bilo mogoče posodobiti. Prikazani so dogodki iz {time}.",
+  "upcoming.statusOutlookFailed": "Koledarja Outlook (classic) ni bilo mogoče posodobiti.",
+  "upcoming.statusProviderFailedSaved": "Posodobitev ni uspela: {provider}. Prikazani so dogodki iz {time}.",
+  "upcoming.statusProviderFailed": "Posodobitev ni uspela: {provider}.",
+  "settings.calendarPrimaryMissing": "Glavnega koledarja tega računa ni mogoče najti. Preverite ga v Google Koledarju ali izberite druge koledarje."
 }

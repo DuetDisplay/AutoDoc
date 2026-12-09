@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Розшифровки та нотатки тепер доступні {count} мовами!",
   "announcement.meetingLanguageDescription": "Виберіть мову, якою розмовляють на ваших зустрічах. Нові розшифровки та нотатки будуть цією мовою.",
   "askAi.indexingPreparingAnnouncement": "Підготовка зустрічей для функції «Запитати ШІ».",
-  "askAi.indexingPausedAnnouncement": "Підготовку для «Запитати ШІ» призупинено, поки записується зустріч або створюються нотатки."
+  "askAi.indexingPausedAnnouncement": "Підготовку для «Запитати ШІ» призупинено, поки записується зустріч або створюються нотатки.",
+  "upcoming.statusOutlookClosedSaved": "Відкрийте Outlook (classic), щоб оновити. Показано події станом на {time}.",
+  "upcoming.statusOutlookClosed": "Відкрийте Outlook (classic), щоб побачити свої події.",
+  "upcoming.statusOutlookFailedSaved": "Не вдалося оновити календар Outlook (classic). Показано події станом на {time}.",
+  "upcoming.statusOutlookFailed": "Не вдалося оновити календар Outlook (classic).",
+  "upcoming.statusProviderFailedSaved": "Не вдалося оновити {provider}. Показано події станом на {time}.",
+  "upcoming.statusProviderFailed": "Не вдалося оновити {provider}.",
+  "settings.calendarPrimaryMissing": "Не вдалося знайти основний календар цього облікового запису. Перевірте його в Google Календарі або виберіть інші календарі."
 }

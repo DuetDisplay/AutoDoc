@@ -463,6 +463,41 @@ describe('Settings', () => {
     expect(screen.queryByText(/Microsoft Outlook needs to be reconnected/)).not.toBeInTheDocument()
   })
 
+  it('shows the main-calendar notice only on the Google account that lost it, without a reconnect prompt', async () => {
+    installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-accounts': [
+        createCalendarAccount({ id: 'acct-a', provider: 'google', email: 'a@gmail.com' }),
+        createCalendarAccount({ id: 'acct-b', provider: 'google', email: 'b@gmail.com' })
+      ],
+      'calendar:get-events': [],
+      'calendar:get-status': [
+        {
+          accountId: 'acct-b',
+          provider: 'google',
+          reason: 'primary-missing',
+          usingSavedCopy: false,
+          syncedAt: null
+        }
+      ]
+    })
+
+    render(<Settings />)
+
+    expect(await screen.findByText('b@gmail.com')).toBeInTheDocument()
+    const notices = await screen.findAllByText(
+      'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.'
+    )
+    expect(notices).toHaveLength(1)
+    expect(screen.getByTestId('calendar-primary-missing')).toBe(notices[0])
+    expect(screen.queryByText(/needs to be reconnected/)).not.toBeInTheDocument()
+  })
+
   it('removes downloaded AI components from settings', async () => {
     let storageInfo = createStorageInfo()
 

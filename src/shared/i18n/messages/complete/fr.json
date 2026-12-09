@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Les transcriptions et les notes sont désormais disponibles en {count} langues !",
   "announcement.meetingLanguageDescription": "Choisissez la langue parlée pendant vos réunions. Les nouvelles transcriptions et notes utiliseront cette langue.",
   "askAi.indexingPreparingAnnouncement": "Préparation de vos réunions pour Demander à l’IA.",
-  "askAi.indexingPausedAnnouncement": "La préparation pour Demander à l’IA est en pause pendant l’enregistrement d’une réunion ou la création des notes."
+  "askAi.indexingPausedAnnouncement": "La préparation pour Demander à l’IA est en pause pendant l’enregistrement d’une réunion ou la création des notes.",
+  "upcoming.statusOutlookClosedSaved": "Ouvrez Outlook (classic) pour actualiser. Affichage des événements de {time}.",
+  "upcoming.statusOutlookClosed": "Ouvrez Outlook (classic) pour voir vos événements.",
+  "upcoming.statusOutlookFailedSaved": "Impossible d’actualiser le calendrier Outlook (classic). Affichage des événements de {time}.",
+  "upcoming.statusOutlookFailed": "Impossible d’actualiser le calendrier Outlook (classic).",
+  "upcoming.statusProviderFailedSaved": "Impossible d’actualiser {provider}. Affichage des événements de {time}.",
+  "upcoming.statusProviderFailed": "Impossible d’actualiser {provider}.",
+  "settings.calendarPrimaryMissing": "Impossible de trouver le calendrier principal de ce compte. Vérifiez-le dans Google Agenda ou choisissez d’autres calendriers."
 }

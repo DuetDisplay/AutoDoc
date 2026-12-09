@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Přepisy a poznámky nyní podporují {count} jazyků!",
   "announcement.meetingLanguageDescription": "Vyberte jazyk, kterým se na schůzkách mluví. Nové přepisy a poznámky budou v tomto jazyce.",
   "askAi.indexingPreparingAnnouncement": "Příprava vašich schůzek pro Zeptat se AI.",
-  "askAi.indexingPausedAnnouncement": "Příprava pro Zeptat se AI je pozastavena, zatímco se nahrává schůzka nebo vytvářejí poznámky."
+  "askAi.indexingPausedAnnouncement": "Příprava pro Zeptat se AI je pozastavena, zatímco se nahrává schůzka nebo vytvářejí poznámky.",
+  "upcoming.statusOutlookClosedSaved": "Pro aktualizaci otevřete Outlook (classic). Zobrazují se události z {time}.",
+  "upcoming.statusOutlookClosed": "Pokud chcete vidět své události, otevřete Outlook (classic).",
+  "upcoming.statusOutlookFailedSaved": "Kalendář Outlook (classic) se nepodařilo aktualizovat. Zobrazují se události z {time}.",
+  "upcoming.statusOutlookFailed": "Kalendář Outlook (classic) se nepodařilo aktualizovat.",
+  "upcoming.statusProviderFailedSaved": "{provider} se nepodařilo aktualizovat. Zobrazují se události z {time}.",
+  "upcoming.statusProviderFailed": "{provider} se nepodařilo aktualizovat.",
+  "settings.calendarPrimaryMissing": "Hlavní kalendář tohoto účtu se nepodařilo najít. Zkontrolujte ho v Kalendáři Google nebo vyberte jiné kalendáře."
 }

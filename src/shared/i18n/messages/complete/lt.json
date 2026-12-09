@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Transkripcijos ir užrašai dabar palaiko {count} kalbas!",
   "announcement.meetingLanguageDescription": "Pasirinkite kalbą, kuria kalbama susitikimuose. Naujos transkripcijos ir užrašai bus kuriami šia kalba.",
   "askAi.indexingPreparingAnnouncement": "Susitikimų paruošimas funkcijai Klausti DI.",
-  "askAi.indexingPausedAnnouncement": "Paruošimas funkcijai Klausti DI sustabdytas, kol įrašomas susitikimas arba rengiamos pastabos."
+  "askAi.indexingPausedAnnouncement": "Paruošimas funkcijai Klausti DI sustabdytas, kol įrašomas susitikimas arba rengiamos pastabos.",
+  "upcoming.statusOutlookClosedSaved": "Norėdami atnaujinti, atidarykite „Outlook“ (classic). Rodomi įvykiai, gauti {time}.",
+  "upcoming.statusOutlookClosed": "Norėdami matyti savo įvykius, atidarykite „Outlook“ (classic).",
+  "upcoming.statusOutlookFailedSaved": "Nepavyko atnaujinti „Outlook“ (classic) kalendoriaus. Rodomi įvykiai, gauti {time}.",
+  "upcoming.statusOutlookFailed": "Nepavyko atnaujinti „Outlook“ (classic) kalendoriaus.",
+  "upcoming.statusProviderFailedSaved": "Nepavyko atnaujinti: {provider}. Rodomi įvykiai, gauti {time}.",
+  "upcoming.statusProviderFailed": "Nepavyko atnaujinti: {provider}.",
+  "settings.calendarPrimaryMissing": "Nepavyko rasti pagrindinio šios paskyros kalendoriaus. Patikrinkite jį „Google“ kalendoriuje arba pasirinkite kitus kalendorius."
 }

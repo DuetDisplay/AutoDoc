@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Транскрипциите и бележките вече поддържат {count} езика!",
   "announcement.meetingLanguageDescription": "Изберете езика, на който се говори в срещите ви. Новите транскрипции и бележки ще бъдат на този език.",
   "askAi.indexingPreparingAnnouncement": "Подготовка на срещите ви за „Попитай ИИ“.",
-  "askAi.indexingPausedAnnouncement": "Подготовката за „Попитай ИИ“ е спряна, докато се записва среща или се създават бележки."
+  "askAi.indexingPausedAnnouncement": "Подготовката за „Попитай ИИ“ е спряна, докато се записва среща или се създават бележки.",
+  "upcoming.statusOutlookClosedSaved": "Отворете Outlook (classic), за да обновите. Показват се събития от {time}.",
+  "upcoming.statusOutlookClosed": "Отворете Outlook (classic), за да видите събитията си.",
+  "upcoming.statusOutlookFailedSaved": "Календарът на Outlook (classic) не можа да се обнови. Показват се събития от {time}.",
+  "upcoming.statusOutlookFailed": "Календарът на Outlook (classic) не можа да се обнови.",
+  "upcoming.statusProviderFailedSaved": "{provider} не можа да се обнови. Показват се събития от {time}.",
+  "upcoming.statusProviderFailed": "{provider} не можа да се обнови.",
+  "settings.calendarPrimaryMissing": "Основният календар на този акаунт не е намерен. Проверете го в Google Календар или изберете други календари."
 }

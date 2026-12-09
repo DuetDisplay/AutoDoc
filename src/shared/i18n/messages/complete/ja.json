@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "文字起こしとノートが{count}言語に対応しました！",
   "announcement.meetingLanguageDescription": "会議で話す言語を選択してください。新しい文字起こしとノートは、この言語で作成されます。",
   "askAi.indexingPreparingAnnouncement": "AIに質問できるよう会議を準備しています。",
-  "askAi.indexingPausedAnnouncement": "会議の録音中またはノートの作成中のため、AIに質問するための準備を一時停止しています。"
+  "askAi.indexingPausedAnnouncement": "会議の録音中またはノートの作成中のため、AIに質問するための準備を一時停止しています。",
+  "upcoming.statusOutlookClosedSaved": "更新するには Outlook (classic) を開いてください。{time} の予定を表示しています。",
+  "upcoming.statusOutlookClosed": "予定を表示するには Outlook (classic) を開いてください。",
+  "upcoming.statusOutlookFailedSaved": "Outlook (classic) のカレンダーを更新できませんでした。{time} の予定を表示しています。",
+  "upcoming.statusOutlookFailed": "Outlook (classic) のカレンダーを更新できませんでした。",
+  "upcoming.statusProviderFailedSaved": "{provider} を更新できませんでした。{time} の予定を表示しています。",
+  "upcoming.statusProviderFailed": "{provider} を更新できませんでした。",
+  "settings.calendarPrimaryMissing": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認するか、他のカレンダーを選択してください。"
 }

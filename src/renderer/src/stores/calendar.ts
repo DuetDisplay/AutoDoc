@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { CalendarEvent, CalendarAccount } from '../../../shared/types'
+import type { CalendarEvent, CalendarAccount, CalendarAccountStatus } from '../../../shared/types'
 import { calendarAccountKey } from '../services/calendar-account-key'
 
 interface CalendarState {
@@ -8,6 +8,8 @@ interface CalendarState {
   events: CalendarEvent[]
   isSyncing: boolean
   syncTokens: object[]
+  /** Per-account notices from the main process; absent entries mean the last read succeeded. */
+  statuses: CalendarAccountStatus[]
 
   setAccounts: (accounts: CalendarAccount[]) => void
   addAccount: (account: CalendarAccount) => void
@@ -16,18 +18,27 @@ interface CalendarState {
   removeAccount: (accountId: string) => void
   setConnecting: (connecting: boolean) => void
   setEvents: (events: CalendarEvent[]) => void
+  setStatuses: (statuses: CalendarAccountStatus[]) => void
+  /** Reads the current statuses; ignored if a push arrived while the read was in flight. */
+  refreshStatuses: () => Promise<void>
+  /** Loads the statuses and follows pushes. Returns the unsubscribe function. */
+  subscribeStatuses: () => () => void
   /** Registers an in-flight calendar fetch under a caller-owned token; idempotent per token. */
   beginSync: (token: object) => void
   /** Releases one fetch's ownership; a no-op for tokens already released or stale. */
   endSync: (token: object) => void
 }
 
-export const useCalendarStore = create<CalendarState>((set) => ({
+// Bumped on every push so an older getter response cannot overwrite newer pushed data.
+let statusPushVersion = 0
+
+export const useCalendarStore = create<CalendarState>((set, get) => ({
   accounts: [],
   isConnecting: false,
   events: [],
   isSyncing: false,
   syncTokens: [],
+  statuses: [],
 
   setAccounts: (accounts) => set({ accounts }),
   addAccount: (account) => set((state) => ({ accounts: [...state.accounts, account] })),
@@ -48,6 +59,26 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     })),
   setConnecting: (connecting) => set({ isConnecting: connecting }),
   setEvents: (events) => set({ events }),
+  setStatuses: (statuses) => set({ statuses }),
+  refreshStatuses: async () => {
+    const versionAtStart = statusPushVersion
+    try {
+      const statuses = await window.electronAPI.invoke('calendar:get-status')
+      if (versionAtStart === statusPushVersion && Array.isArray(statuses)) {
+        get().setStatuses(statuses)
+      }
+    } catch {
+      // The notice is optional; keep whatever is shown.
+    }
+  },
+  subscribeStatuses: () => {
+    const unsubscribe = window.electronAPI.on('calendar:status-updated', (statuses) => {
+      statusPushVersion += 1
+      get().setStatuses(statuses)
+    })
+    void get().refreshStatuses()
+    return unsubscribe
+  },
   beginSync: (token) =>
     set((state) => {
       if (state.syncTokens.includes(token)) return {}

@@ -133,6 +133,8 @@ export function Settings() {
   const online = useOnlineStatus()
   const {
     accounts,
+    statuses: calendarStatuses,
+    subscribeStatuses,
     setAccounts,
     upsertAccount,
     removeAccount,
@@ -141,6 +143,7 @@ export function Settings() {
     beginSync,
     endSync
   } = useCalendarStore()
+  useEffect(() => subscribeStatuses(), [subscribeStatuses])
   // Keyed by provider + email, not account id: a reconnect returns a new id and must not collapse the picker.
   const [expandedCalendarPickers, setExpandedCalendarPickers] = useState<Record<string, boolean>>(
     {}
@@ -583,6 +586,18 @@ export function Settings() {
                         {getCalendarSyncIssueMessage(account, t)}
                       </p>
                     )}
+                    {account.provider === 'google' &&
+                      calendarStatuses.some(
+                        (status) =>
+                          status.accountId === account.id && status.reason === 'primary-missing'
+                      ) && (
+                        <p
+                          className="text-[11px] text-clay-dark ml-[26px] text-pretty"
+                          data-testid="calendar-primary-missing"
+                        >
+                          {t('settings.calendarPrimaryMissing')}
+                        </p>
+                      )}
                     {account.provider === 'google' && (
                       <CalendarPicker
                         account={account}

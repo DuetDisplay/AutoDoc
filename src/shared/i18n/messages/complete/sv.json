@@ -471,5 +471,12 @@
   "announcement.meetingLanguageBody": "Transkriptioner och anteckningar stöder nu {count} språk!",
   "announcement.meetingLanguageDescription": "Välj det språk som talas på dina möten. Nya transkriptioner och anteckningar kommer att använda detta språk.",
   "askAi.indexingPreparingAnnouncement": "Dina möten förbereds för Fråga AI.",
-  "askAi.indexingPausedAnnouncement": "Förberedelsen för Fråga AI är pausad medan ett möte spelas in eller anteckningar skapas."
+  "askAi.indexingPausedAnnouncement": "Förberedelsen för Fråga AI är pausad medan ett möte spelas in eller anteckningar skapas.",
+  "upcoming.statusOutlookClosedSaved": "Öppna Outlook (classic) för att uppdatera. Visar händelser från {time}.",
+  "upcoming.statusOutlookClosed": "Öppna Outlook (classic) för att se dina händelser.",
+  "upcoming.statusOutlookFailedSaved": "Kalendern i Outlook (classic) kunde inte uppdateras. Visar händelser från {time}.",
+  "upcoming.statusOutlookFailed": "Kalendern i Outlook (classic) kunde inte uppdateras.",
+  "upcoming.statusProviderFailedSaved": "{provider} kunde inte uppdateras. Visar händelser från {time}.",
+  "upcoming.statusProviderFailed": "{provider} kunde inte uppdateras.",
+  "settings.calendarPrimaryMissing": "Det går inte att hitta kontots huvudkalender. Kontrollera den i Google Kalender eller välj andra kalendrar."
 }

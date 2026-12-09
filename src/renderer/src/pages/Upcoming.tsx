@@ -10,13 +10,68 @@ import { useRecordingActions } from '../hooks/useRecording'
 import { useToastStore } from '../stores/toast'
 import { trackEvent } from '../services/analytics'
 import { recordDiagnosticAction } from '../services/diagnostic-trail'
-import type { CalendarEvent, CalendarProviderType } from '../../../shared/types'
+import type {
+  CalendarAccountStatus,
+  CalendarEvent,
+  CalendarProviderType
+} from '../../../shared/types'
 import { ROUTES } from '../../../shared/constants'
 import { FeedbackPromptSlot } from '../components/FeedbackPromptSlot'
 import { useI18n } from '../services/i18n'
 import { dateLocaleForUiLanguage } from '../../../shared/ui-language'
 
 let calendarToastShown = false
+
+type Translate = ReturnType<typeof useI18n>['t']
+
+/** Local time, with the date when the copy is from an earlier day. */
+function formatSavedCopyTime(syncedAt: number, locale: string, now: Date): string {
+  const at = new Date(syncedAt)
+  return at.toDateString() === now.toDateString()
+    ? at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+    : at.toLocaleString(locale, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+      })
+}
+
+/** One quiet line per affected account; accounts with nothing to say yield no line. */
+function calendarStatusLines(
+  statuses: CalendarAccountStatus[],
+  t: Translate,
+  locale: string
+): { key: string; text: string }[] {
+  const now = new Date()
+  const lines: { key: string; text: string }[] = []
+  for (const status of statuses) {
+    const time = status.syncedAt === null ? null : formatSavedCopyTime(status.syncedAt, locale, now)
+    let text: string | null = null
+    if (status.provider === 'local-outlook') {
+      if (status.reason === 'outlook-closed') {
+        text =
+          time === null
+            ? t('upcoming.statusOutlookClosed')
+            : t('upcoming.statusOutlookClosedSaved', { time })
+      } else if (status.reason === 'sync-failed') {
+        text =
+          time === null
+            ? t('upcoming.statusOutlookFailed')
+            : t('upcoming.statusOutlookFailedSaved', { time })
+      }
+    } else if (status.reason === 'sync-failed') {
+      const provider =
+        status.provider === 'google' ? t('upcoming.googleCalendar') : t('upcoming.microsoftOutlook')
+      text =
+        time === null
+          ? t('upcoming.statusProviderFailed', { provider })
+          : t('upcoming.statusProviderFailedSaved', { provider, time })
+    }
+    if (text !== null) lines.push({ key: status.accountId, text })
+  }
+  return lines
+}
 
 export function Upcoming({
   feedbackPromptSuppressed = false
@@ -31,12 +86,15 @@ export function Upcoming({
   const {
     events,
     isSyncing,
+    statuses,
     setAccounts,
     addAccount,
     setConnecting,
     setEvents,
     beginSync,
-    endSync
+    endSync,
+    refreshStatuses,
+    subscribeStatuses
   } = useCalendarStore()
   const isConnected = useCalendarStore(selectIsConnected)
 
@@ -58,6 +116,7 @@ export function Upcoming({
       try {
         const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
         setEvents(fetchedEvents)
+        void refreshStatuses()
       } finally {
         endSync(syncToken)
       }
@@ -87,6 +146,7 @@ export function Upcoming({
             const fetchedEvents = await window.electronAPI.invoke('calendar:get-events')
             if (cancelled) return
             setEvents(fetchedEvents)
+            void refreshStatuses()
           } finally {
             endSync(syncToken)
           }
@@ -104,12 +164,14 @@ export function Upcoming({
     const unsubscribe = window.electronAPI.on('calendar:events-updated', (updatedEvents) => {
       setEvents(updatedEvents)
     })
+    const unsubscribeStatuses = subscribeStatuses()
 
     return () => {
       cancelled = true
       unsubscribe()
+      unsubscribeStatuses()
     }
-  }, [beginSync, endSync, setAccounts, setEvents])
+  }, [beginSync, endSync, refreshStatuses, setAccounts, setEvents, subscribeStatuses])
 
   useEffect(() => {
     // Only show calendar toast after we've confirmed the connection status.
@@ -163,6 +225,7 @@ export function Upcoming({
     try {
       const syncedEvents = await window.electronAPI.invoke('calendar:sync')
       setEvents(syncedEvents)
+      void refreshStatuses()
     } catch (err) {
       console.error('Calendar sync failed:', err)
       trackEvent('calendar_sync_failed', {
@@ -209,6 +272,11 @@ export function Upcoming({
   })
   const todayLabel = t('upcoming.today')
   const tomorrowLabel = t('upcoming.tomorrow')
+
+  const statusLines = useMemo(
+    () => calendarStatusLines(statuses, t, dateLocale),
+    [statuses, t, dateLocale]
+  )
 
   const groupedEvents = useMemo(() => {
     const now = new Date()
@@ -272,6 +340,20 @@ export function Upcoming({
         surface="upcoming"
         suppressed={feedbackPromptSuppressed || !feedbackCalendarReady || isConnecting || isSyncing}
       />
+
+      {isConnected && (
+        // Always mounted so assistive tech only announces text that changes.
+        <div role="status" className="px-6 empty:hidden min-w-0" data-testid="calendar-status">
+          {statusLines.map((line) => (
+            <p
+              key={line.key}
+              className="text-[11px] text-ink-faint pt-3 text-pretty [overflow-wrap:anywhere]"
+            >
+              {line.text}
+            </p>
+          ))}
+        </div>
+      )}
 
       {!isConnected ? (
         <ConnectCalendar
