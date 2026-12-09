@@ -5,8 +5,7 @@ import type {
   CalendarProviderType
 } from '../../shared/types'
 
-/** Most calendars one account may read; bounds API fan-out on every sync. */
-export const MAX_SELECTED_CALENDARS = 25
+export { MAX_SELECTED_CALENDARS } from '../../shared/calendar-limits'
 
 export interface CalendarFetchOptions {
   /** The account's saved calendar choice; undefined means the provider default. */

@@ -42,6 +42,18 @@ export const en = {
   'settings.addMicrosoft': 'Add Microsoft Outlook',
   'settings.addLocalOutlook': 'Add Local Outlook (classic)',
   'settings.connecting': 'Connecting...',
+  'settings.chooseCalendars': 'Choose calendars',
+  'settings.calendarsLoading': 'Loading calendars…',
+  'settings.calendarsLoadFailed': 'Couldn’t load your calendars. Try again.',
+  'settings.calendarsSaveFailed': 'Couldn’t save your calendar choice. Try again.',
+  'settings.calendarsReconnectGoogle': 'To choose calendars, reconnect Google Calendar and allow AutoDoc to see your calendar list.',
+  'settings.reconnect': 'Reconnect',
+  'settings.calendarsKeepOne': 'Keep at least one calendar selected.',
+  'settings.calendarsLimit': 'You can choose up to {count} calendars.',
+  'settings.calendarsListUnavailable': 'AutoDoc can’t see your calendar list for this account, so it reads only your main calendar.',
+  'settings.calendarMain': 'main',
+  'onboarding.chooseCalendarsTitle': 'Choose your calendars',
+  'onboarding.chooseCalendarsHint': 'You can change this later in Settings.',
   'settings.syncUnsupportedMailbox':
     'Calendar sync is unavailable for this Microsoft mailbox type.',
   'settings.syncReconnectRequired':
