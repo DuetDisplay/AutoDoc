@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} kon niet worden bijgewerkt. Afspraken van {time} worden getoond.",
   "upcoming.statusProviderFailed": "{provider} kon niet worden bijgewerkt.",
   "settings.calendarPrimaryMissing": "De hoofdagenda van dit account is niet gevonden. Controleer die in Google Agenda of kies andere agenda’s.",
-  "settings.calendarPrimaryMissingCheck": "De hoofdagenda van dit account is niet gevonden. Controleer die in Google Agenda."
+  "settings.calendarPrimaryMissingCheck": "De hoofdagenda van dit account is niet gevonden. Controleer die in Google Agenda.",
+  "settings.addMacosCalendar": "macOS Agenda (lokaal) toevoegen",
+  "settings.macosCalendarAccount": "macOS Agenda (lokaal)",
+  "settings.syncReconnectRequiredMacos": "Toegang tot agenda’s staat uit. Geef AutoDoc toegang via Systeeminstellingen › Privacy en beveiliging › Agenda’s, dan wordt de synchronisatie hervat.",
+  "settings.calendarsPermissionDenied": "AutoDoc kan je agenda’s niet lezen. Geef toegang via Systeeminstellingen › Privacy en beveiliging › Agenda’s.",
+  "settings.openPrivacySettings": "Privacy-instellingen openen",
+  "settings.calendarsChoiceGone": "Je agenda’s zijn gewijzigd. Kies opnieuw.",
+  "upcoming.connectMacosCalendar": "macOS Agenda (lokaal) verbinden",
+  "upcoming.macosCalendar": "macOS Agenda (lokaal)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc heeft toegang tot je agenda’s nodig. Sta dit toe in Systeeminstellingen en probeer het opnieuw.",
+  "upcoming.macosCalendarNotAnswered": "Het verzoek om toegang tot agenda’s is niet beantwoord. Probeer opnieuw verbinding te maken."
 }

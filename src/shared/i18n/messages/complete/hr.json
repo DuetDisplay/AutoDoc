@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "Ažuriranje nije uspjelo: {provider}. Prikazuju se događaji, stanje od {time}.",
   "upcoming.statusProviderFailed": "Ažuriranje nije uspjelo: {provider}.",
   "settings.calendarPrimaryMissing": "Glavni kalendar ovog računa nije pronađen. Provjerite ga u Google Kalendaru ili odaberite druge kalendare.",
-  "settings.calendarPrimaryMissingCheck": "Glavni kalendar ovog računa nije pronađen. Provjerite ga u Google Kalendaru."
+  "settings.calendarPrimaryMissingCheck": "Glavni kalendar ovog računa nije pronađen. Provjerite ga u Google Kalendaru.",
+  "settings.addMacosCalendar": "Dodaj Kalendar macOS (lokalni)",
+  "settings.macosCalendarAccount": "Kalendar macOS (lokalni)",
+  "settings.syncReconnectRequiredMacos": "Pristup kalendarima je isključen. Dopustite AutoDocu pristup u odjeljku Postavke sustava › Privatnost i sigurnost › Kalendari i sinkronizacija će se nastaviti.",
+  "settings.calendarsPermissionDenied": "AutoDoc ne može čitati vaše kalendare. Dopustite pristup u odjeljku Postavke sustava › Privatnost i sigurnost › Kalendari.",
+  "settings.openPrivacySettings": "Otvori postavke privatnosti",
+  "settings.calendarsChoiceGone": "Vaši su se kalendari promijenili. Odaberite ponovno.",
+  "upcoming.connectMacosCalendar": "Poveži Kalendar macOS (lokalni)",
+  "upcoming.macosCalendar": "Kalendar macOS (lokalni)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDocu je potreban pristup vašim kalendarima. Dopustite ga u Postavkama sustava i pokušajte ponovno.",
+  "upcoming.macosCalendarNotAnswered": "Zahtjev za pristup kalendarima ostao je bez odgovora. Pokušajte se ponovno povezati."
 }

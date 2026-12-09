@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} kunde inte uppdateras. Visar händelser från {time}.",
   "upcoming.statusProviderFailed": "{provider} kunde inte uppdateras.",
   "settings.calendarPrimaryMissing": "Det går inte att hitta kontots huvudkalender. Kontrollera den i Google Kalender eller välj andra kalendrar.",
-  "settings.calendarPrimaryMissingCheck": "Det går inte att hitta kontots huvudkalender. Kontrollera den i Google Kalender."
+  "settings.calendarPrimaryMissingCheck": "Det går inte att hitta kontots huvudkalender. Kontrollera den i Google Kalender.",
+  "settings.addMacosCalendar": "Lägg till macOS Kalender (lokal)",
+  "settings.macosCalendarAccount": "macOS Kalender (lokal)",
+  "settings.syncReconnectRequiredMacos": "Åtkomsten till kalendrar är avstängd. Tillåt AutoDoc i Systeminställningar › Integritet och säkerhet › Kalendrar så återupptas synkroniseringen.",
+  "settings.calendarsPermissionDenied": "AutoDoc kan inte läsa dina kalendrar. Tillåt det i Systeminställningar › Integritet och säkerhet › Kalendrar.",
+  "settings.openPrivacySettings": "Öppna integritetsinställningar",
+  "settings.calendarsChoiceGone": "Dina kalendrar har ändrats. Välj igen.",
+  "upcoming.connectMacosCalendar": "Anslut macOS Kalender (lokal)",
+  "upcoming.macosCalendar": "macOS Kalender (lokal)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc behöver åtkomst till dina kalendrar. Tillåt det i Systeminställningar och försök igen.",
+  "upcoming.macosCalendarNotAnswered": "Begäran om kalenderåtkomst besvarades inte. Försök ansluta igen."
 }

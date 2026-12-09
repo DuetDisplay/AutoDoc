@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} kunne ikke opdateres. Viser begivenheder fra {time}.",
   "upcoming.statusProviderFailed": "{provider} kunne ikke opdateres.",
   "settings.calendarPrimaryMissing": "Kontoens hovedkalender blev ikke fundet. Tjek den i Google Kalender, eller vælg andre kalendere.",
-  "settings.calendarPrimaryMissingCheck": "Kontoens hovedkalender blev ikke fundet. Tjek den i Google Kalender."
+  "settings.calendarPrimaryMissingCheck": "Kontoens hovedkalender blev ikke fundet. Tjek den i Google Kalender.",
+  "settings.addMacosCalendar": "Tilføj macOS Kalender (lokal)",
+  "settings.macosCalendarAccount": "macOS Kalender (lokal)",
+  "settings.syncReconnectRequiredMacos": "Adgang til kalendere er slået fra. Giv AutoDoc adgang i Systemindstillinger › Anonymitet og sikkerhed › Kalendere, så genoptages synkroniseringen.",
+  "settings.calendarsPermissionDenied": "AutoDoc kan ikke læse dine kalendere. Giv adgang i Systemindstillinger › Anonymitet og sikkerhed › Kalendere.",
+  "settings.openPrivacySettings": "Åbn indstillinger for anonymitet",
+  "settings.calendarsChoiceGone": "Dine kalendere er ændret. Vælg igen.",
+  "upcoming.connectMacosCalendar": "Tilslut macOS Kalender (lokal)",
+  "upcoming.macosCalendar": "macOS Kalender (lokal)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc har brug for adgang til dine kalendere. Giv adgang i Systemindstillinger, og prøv igen.",
+  "upcoming.macosCalendarNotAnswered": "Anmodningen om adgang til kalendere blev ikke besvaret. Prøv at oprette forbindelse igen."
 }

@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "No se pudo actualizar {provider}. Se muestran los eventos de {time}.",
   "upcoming.statusProviderFailed": "No se pudo actualizar {provider}.",
   "settings.calendarPrimaryMissing": "No se encuentra el calendario principal de esta cuenta. Compruébalo en Google Calendar o elige otros calendarios.",
-  "settings.calendarPrimaryMissingCheck": "No se encuentra el calendario principal de esta cuenta. Compruébalo en Google Calendar."
+  "settings.calendarPrimaryMissingCheck": "No se encuentra el calendario principal de esta cuenta. Compruébalo en Google Calendar.",
+  "settings.addMacosCalendar": "Añadir Calendario de macOS (local)",
+  "settings.macosCalendarAccount": "Calendario de macOS (local)",
+  "settings.syncReconnectRequiredMacos": "El acceso a los calendarios está desactivado. Permite el acceso a AutoDoc en Ajustes del Sistema › Privacidad y seguridad › Calendarios y la sincronización se reanudará.",
+  "settings.calendarsPermissionDenied": "AutoDoc no puede leer tus calendarios. Permite el acceso en Ajustes del Sistema › Privacidad y seguridad › Calendarios.",
+  "settings.openPrivacySettings": "Abrir ajustes de privacidad",
+  "settings.calendarsChoiceGone": "Tus calendarios han cambiado. Elige de nuevo.",
+  "upcoming.connectMacosCalendar": "Conectar Calendario de macOS (local)",
+  "upcoming.macosCalendar": "Calendario de macOS (local)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc necesita acceso a tus calendarios. Permítelo en Ajustes del Sistema y vuelve a intentarlo.",
+  "upcoming.macosCalendarNotAnswered": "No se respondió a la solicitud de acceso a los calendarios. Vuelve a intentar la conexión."
 }

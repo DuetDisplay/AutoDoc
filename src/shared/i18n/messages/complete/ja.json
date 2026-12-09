@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} を更新できませんでした。{time} の予定を表示しています。",
   "upcoming.statusProviderFailed": "{provider} を更新できませんでした。",
   "settings.calendarPrimaryMissing": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認するか、他のカレンダーを選択してください。",
-  "settings.calendarPrimaryMissingCheck": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認してください。"
+  "settings.calendarPrimaryMissingCheck": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認してください。",
+  "settings.addMacosCalendar": "macOS カレンダー (ローカル) を追加",
+  "settings.macosCalendarAccount": "macOS カレンダー (ローカル)",
+  "settings.syncReconnectRequiredMacos": "カレンダーへのアクセスがオフになっています。システム設定 › プライバシーとセキュリティ › カレンダーで AutoDoc を許可すると、同期が再開されます。",
+  "settings.calendarsPermissionDenied": "AutoDoc がカレンダーを読み取れません。システム設定 › プライバシーとセキュリティ › カレンダーで許可してください。",
+  "settings.openPrivacySettings": "プライバシー設定を開く",
+  "settings.calendarsChoiceGone": "カレンダーが変更されました。もう一度選択してください。",
+  "upcoming.connectMacosCalendar": "macOS カレンダー (ローカル) を接続",
+  "upcoming.macosCalendar": "macOS カレンダー (ローカル)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc にはカレンダーへのアクセスが必要です。システム設定で許可してから、もう一度お試しください。",
+  "upcoming.macosCalendarNotAnswered": "カレンダーへのアクセス要求に応答がありませんでした。もう一度接続してください。"
 }

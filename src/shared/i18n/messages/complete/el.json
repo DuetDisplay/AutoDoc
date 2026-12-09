@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "Δεν ήταν δυνατή η ενημέρωση: {provider}. Εμφανίζονται συμβάντα από {time}.",
   "upcoming.statusProviderFailed": "Δεν ήταν δυνατή η ενημέρωση: {provider}.",
   "settings.calendarPrimaryMissing": "Δεν βρέθηκε το κύριο ημερολόγιο αυτού του λογαριασμού. Ελέγξτε το στο Google Ημερολόγιο ή επιλέξτε άλλα ημερολόγια.",
-  "settings.calendarPrimaryMissingCheck": "Δεν βρέθηκε το κύριο ημερολόγιο αυτού του λογαριασμού. Ελέγξτε το στο Google Ημερολόγιο."
+  "settings.calendarPrimaryMissingCheck": "Δεν βρέθηκε το κύριο ημερολόγιο αυτού του λογαριασμού. Ελέγξτε το στο Google Ημερολόγιο.",
+  "settings.addMacosCalendar": "Προσθήκη: Ημερολόγιο macOS (τοπικό)",
+  "settings.macosCalendarAccount": "Ημερολόγιο macOS (τοπικό)",
+  "settings.syncReconnectRequiredMacos": "Η πρόσβαση στα ημερολόγια είναι απενεργοποιημένη. Επιτρέψτε την πρόσβαση στο AutoDoc στο Ρυθμίσεις συστήματος › Απόρρητο και ασφάλεια › Ημερολόγια και ο συγχρονισμός θα συνεχιστεί.",
+  "settings.calendarsPermissionDenied": "Το AutoDoc δεν μπορεί να διαβάσει τα ημερολόγιά σας. Επιτρέψτε την πρόσβαση στο Ρυθμίσεις συστήματος › Απόρρητο και ασφάλεια › Ημερολόγια.",
+  "settings.openPrivacySettings": "Άνοιγμα ρυθμίσεων απορρήτου",
+  "settings.calendarsChoiceGone": "Τα ημερολόγιά σας άλλαξαν. Επιλέξτε ξανά.",
+  "upcoming.connectMacosCalendar": "Σύνδεση: Ημερολόγιο macOS (τοπικό)",
+  "upcoming.macosCalendar": "Ημερολόγιο macOS (τοπικό)",
+  "upcoming.macosCalendarPermissionDenied": "Το AutoDoc χρειάζεται πρόσβαση στα ημερολόγιά σας. Επιτρέψτε την στις Ρυθμίσεις συστήματος και δοκιμάστε ξανά.",
+  "upcoming.macosCalendarNotAnswered": "Το αίτημα πρόσβασης στα ημερολόγια δεν απαντήθηκε. Δοκιμάστε να συνδεθείτε ξανά."
 }

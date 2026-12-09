@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} nu a putut fi actualizat. Se afișează evenimentele din {time}.",
   "upcoming.statusProviderFailed": "{provider} nu a putut fi actualizat.",
   "settings.calendarPrimaryMissing": "Nu se găsește calendarul principal al acestui cont. Verifică-l în Google Calendar sau alege alte calendare.",
-  "settings.calendarPrimaryMissingCheck": "Nu se găsește calendarul principal al acestui cont. Verifică-l în Google Calendar."
+  "settings.calendarPrimaryMissingCheck": "Nu se găsește calendarul principal al acestui cont. Verifică-l în Google Calendar.",
+  "settings.addMacosCalendar": "Adaugă Calendar macOS (local)",
+  "settings.macosCalendarAccount": "Calendar macOS (local)",
+  "settings.syncReconnectRequiredMacos": "Accesul la calendare este dezactivat. Permite accesul pentru AutoDoc în Setări de sistem › Confidențialitate și securitate › Calendare și sincronizarea se reia.",
+  "settings.calendarsPermissionDenied": "AutoDoc nu poate citi calendarele tale. Permite accesul în Setări de sistem › Confidențialitate și securitate › Calendare.",
+  "settings.openPrivacySettings": "Deschide setările de confidențialitate",
+  "settings.calendarsChoiceGone": "Calendarele tale s-au schimbat. Alege din nou.",
+  "upcoming.connectMacosCalendar": "Conectează Calendar macOS (local)",
+  "upcoming.macosCalendar": "Calendar macOS (local)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc are nevoie de acces la calendarele tale. Permite-l în Setări de sistem, apoi încearcă din nou.",
+  "upcoming.macosCalendarNotAnswered": "Cererea de acces la calendare nu a primit răspuns. Încearcă să te conectezi din nou."
 }

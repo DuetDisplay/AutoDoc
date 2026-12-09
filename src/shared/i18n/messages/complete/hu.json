@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "Nem sikerült frissíteni: {provider}. Az események állapota: {time}.",
   "upcoming.statusProviderFailed": "Nem sikerült frissíteni: {provider}.",
   "settings.calendarPrimaryMissing": "Nem található a fiók elsődleges naptára. Ellenőrizze a Google Naptárban, vagy válasszon más naptárakat.",
-  "settings.calendarPrimaryMissingCheck": "Nem található a fiók elsődleges naptára. Ellenőrizze a Google Naptárban."
+  "settings.calendarPrimaryMissingCheck": "Nem található a fiók elsődleges naptára. Ellenőrizze a Google Naptárban.",
+  "settings.addMacosCalendar": "macOS Naptár (helyi) hozzáadása",
+  "settings.macosCalendarAccount": "macOS Naptár (helyi)",
+  "settings.syncReconnectRequiredMacos": "A naptárakhoz való hozzáférés ki van kapcsolva. Engedélyezze az AutoDoc hozzáférését itt: Rendszerbeállítások › Adatvédelem és biztonság › Naptárak, és a szinkronizálás folytatódik.",
+  "settings.calendarsPermissionDenied": "Az AutoDoc nem tudja olvasni a naptárait. Engedélyezze a hozzáférést itt: Rendszerbeállítások › Adatvédelem és biztonság › Naptárak.",
+  "settings.openPrivacySettings": "Adatvédelmi beállítások megnyitása",
+  "settings.calendarsChoiceGone": "A naptárai megváltoztak. Válasszon újra.",
+  "upcoming.connectMacosCalendar": "macOS Naptár (helyi) csatlakoztatása",
+  "upcoming.macosCalendar": "macOS Naptár (helyi)",
+  "upcoming.macosCalendarPermissionDenied": "Az AutoDocnak hozzáférésre van szüksége a naptáraihoz. Engedélyezze a Rendszerbeállításokban, majd próbálja újra.",
+  "upcoming.macosCalendarNotAnswered": "A naptár-hozzáférési kérésre nem érkezett válasz. Próbáljon meg újra csatlakozni."
 }

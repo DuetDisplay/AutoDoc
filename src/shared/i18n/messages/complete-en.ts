@@ -591,5 +591,19 @@ export const completeEn = {
   'settings.calendarPrimaryMissingCheck':
     'Can’t find this account’s main calendar. Check it in Google Calendar.',
   'settings.calendarPrimaryMissing':
-    'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.'
+    'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.',
+  'settings.addMacosCalendar': 'Add macOS Calendar (local)',
+  'settings.macosCalendarAccount': 'macOS Calendar (local)',
+  'settings.syncReconnectRequiredMacos':
+    'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.',
+  'settings.calendarsPermissionDenied':
+    'AutoDoc can’t read your calendars. Allow it in System Settings › Privacy & Security › Calendars.',
+  'settings.openPrivacySettings': 'Open Privacy Settings',
+  'settings.calendarsChoiceGone': 'Your calendars changed. Choose again.',
+  'upcoming.connectMacosCalendar': 'Connect macOS Calendar (local)',
+  'upcoming.macosCalendar': 'macOS Calendar (local)',
+  'upcoming.macosCalendarPermissionDenied':
+    'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.',
+  'upcoming.macosCalendarNotAnswered':
+    'The calendar access request wasn’t answered. Try connecting again.'
 } as const

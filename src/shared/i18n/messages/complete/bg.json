@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} не можа да се обнови. Показват се събития от {time}.",
   "upcoming.statusProviderFailed": "{provider} не можа да се обнови.",
   "settings.calendarPrimaryMissing": "Основният календар на този акаунт не е намерен. Проверете го в Google Календар или изберете други календари.",
-  "settings.calendarPrimaryMissingCheck": "Основният календар на този акаунт не е намерен. Проверете го в Google Календар."
+  "settings.calendarPrimaryMissingCheck": "Основният календар на този акаунт не е намерен. Проверете го в Google Календар.",
+  "settings.addMacosCalendar": "Добави Календар на macOS (локален)",
+  "settings.macosCalendarAccount": "Календар на macOS (локален)",
+  "settings.syncReconnectRequiredMacos": "Достъпът до календарите е изключен. Разрешете на AutoDoc достъп в Системни настройки › Поверителност и сигурност › Календари и синхронизирането ще продължи.",
+  "settings.calendarsPermissionDenied": "AutoDoc не може да чете вашите календари. Разрешете достъп в Системни настройки › Поверителност и сигурност › Календари.",
+  "settings.openPrivacySettings": "Отвори настройките за поверителност",
+  "settings.calendarsChoiceGone": "Вашите календари са променени. Изберете отново.",
+  "upcoming.connectMacosCalendar": "Свържи Календар на macOS (локален)",
+  "upcoming.macosCalendar": "Календар на macOS (локален)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc се нуждае от достъп до вашите календари. Разрешете го в Системни настройки и опитайте отново.",
+  "upcoming.macosCalendarNotAnswered": "Заявката за достъп до календарите остана без отговор. Опитайте да се свържете отново."
 }

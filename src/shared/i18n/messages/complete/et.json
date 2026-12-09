@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "Värskendamine ebaõnnestus: {provider}. Kuvatakse sündmused seisuga {time}.",
   "upcoming.statusProviderFailed": "Värskendamine ebaõnnestus: {provider}.",
   "settings.calendarPrimaryMissing": "Selle konto peamist kalendrit ei leitud. Kontrolli seda Google’i kalendris või vali muud kalendrid.",
-  "settings.calendarPrimaryMissingCheck": "Selle konto peamist kalendrit ei leitud. Kontrolli seda Google’i kalendris."
+  "settings.calendarPrimaryMissingCheck": "Selle konto peamist kalendrit ei leitud. Kontrolli seda Google’i kalendris.",
+  "settings.addMacosCalendar": "Lisa macOS-i kalender (kohalik)",
+  "settings.macosCalendarAccount": "macOS-i kalender (kohalik)",
+  "settings.syncReconnectRequiredMacos": "Juurdepääs kalenditele on välja lülitatud. Luba AutoDocile juurdepääs jaotises Süsteemisätted › Privaatsus ja turvalisus › Kalendrid, siis sünkroonimine jätkub.",
+  "settings.calendarsPermissionDenied": "AutoDoc ei saa su kalendreid lugeda. Luba juurdepääs jaotises Süsteemisätted › Privaatsus ja turvalisus › Kalendrid.",
+  "settings.openPrivacySettings": "Ava privaatsusseaded",
+  "settings.calendarsChoiceGone": "Sinu kalendrid muutusid. Vali uuesti.",
+  "upcoming.connectMacosCalendar": "Ühenda macOS-i kalender (kohalik)",
+  "upcoming.macosCalendar": "macOS-i kalender (kohalik)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc vajab juurdepääsu sinu kalendritele. Luba see süsteemisätetes ja proovi uuesti.",
+  "upcoming.macosCalendarNotAnswered": "Kalendrile juurdepääsu taotlusele ei vastatud. Proovi uuesti ühendada."
 }

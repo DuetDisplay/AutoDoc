@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} 无法更新。当前显示的是 {time} 的日程。",
   "upcoming.statusProviderFailed": "{provider} 无法更新。",
   "settings.calendarPrimaryMissing": "找不到此账号的主日历。请在 Google 日历中检查，或选择其他日历。",
-  "settings.calendarPrimaryMissingCheck": "找不到此账号的主日历。请在 Google 日历中检查。"
+  "settings.calendarPrimaryMissingCheck": "找不到此账号的主日历。请在 Google 日历中检查。",
+  "settings.addMacosCalendar": "添加macOS 日历（本地）",
+  "settings.macosCalendarAccount": "macOS 日历（本地）",
+  "settings.syncReconnectRequiredMacos": "日历访问已关闭。请在系统设置 › 隐私与安全性 › 日历中允许 AutoDoc，同步将随即恢复。",
+  "settings.calendarsPermissionDenied": "AutoDoc 无法读取你的日历。请在系统设置 › 隐私与安全性 › 日历中允许访问。",
+  "settings.openPrivacySettings": "打开隐私设置",
+  "settings.calendarsChoiceGone": "你的日历已更改。请重新选择。",
+  "upcoming.connectMacosCalendar": "连接macOS 日历（本地）",
+  "upcoming.macosCalendar": "macOS 日历（本地）",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc 需要访问你的日历。请在系统设置中允许，然后重试。",
+  "upcoming.macosCalendarNotAnswered": "日历访问请求未得到回应。请重新尝试连接。"
 }

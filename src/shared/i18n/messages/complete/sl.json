@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "Posodobitev ni uspela: {provider}. Prikazani so dogodki, stanje od {time}.",
   "upcoming.statusProviderFailed": "Posodobitev ni uspela: {provider}.",
   "settings.calendarPrimaryMissing": "Glavnega koledarja tega računa ni mogoče najti. Preverite ga v Google Koledarju ali izberite druge koledarje.",
-  "settings.calendarPrimaryMissingCheck": "Glavnega koledarja tega računa ni mogoče najti. Preverite ga v Google Koledarju."
+  "settings.calendarPrimaryMissingCheck": "Glavnega koledarja tega računa ni mogoče najti. Preverite ga v Google Koledarju.",
+  "settings.addMacosCalendar": "Dodaj Koledar macOS (lokalni)",
+  "settings.macosCalendarAccount": "Koledar macOS (lokalni)",
+  "settings.syncReconnectRequiredMacos": "Dostop do koledarjev je izklopljen. Dovolite AutoDoc dostop v razdelku Sistemske nastavitve › Zasebnost in varnost › Koledarji, nato se sinhronizacija nadaljuje.",
+  "settings.calendarsPermissionDenied": "AutoDoc ne more brati vaših koledarjev. Dovolite dostop v razdelku Sistemske nastavitve › Zasebnost in varnost › Koledarji.",
+  "settings.openPrivacySettings": "Odpri nastavitve zasebnosti",
+  "settings.calendarsChoiceGone": "Vaši koledarji so se spremenili. Izberite znova.",
+  "upcoming.connectMacosCalendar": "Poveži Koledar macOS (lokalni)",
+  "upcoming.macosCalendar": "Koledar macOS (lokalni)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc potrebuje dostop do vaših koledarjev. Dovolite ga v sistemskih nastavitvah in poskusite znova.",
+  "upcoming.macosCalendarNotAnswered": "Zahteva za dostop do koledarjev je ostala brez odgovora. Poskusite se znova povezati."
 }

@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "Päivitys epäonnistui: {provider}. Näytetään tapahtumat ajalta {time}.",
   "upcoming.statusProviderFailed": "Päivitys epäonnistui: {provider}.",
   "settings.calendarPrimaryMissing": "Tilin pääkalenteria ei löydy. Tarkista se Google-kalenterista tai valitse muita kalentereita.",
-  "settings.calendarPrimaryMissingCheck": "Tilin pääkalenteria ei löydy. Tarkista se Google-kalenterista."
+  "settings.calendarPrimaryMissingCheck": "Tilin pääkalenteria ei löydy. Tarkista se Google-kalenterista.",
+  "settings.addMacosCalendar": "Lisää macOS-kalenteri (paikallinen)",
+  "settings.macosCalendarAccount": "macOS-kalenteri (paikallinen)",
+  "settings.syncReconnectRequiredMacos": "Kalenterien käyttö on pois päältä. Salli AutoDocin pääsy kohdassa Järjestelmäasetukset › Yksityisyys ja suojaus › Kalenterit, niin synkronointi jatkuu.",
+  "settings.calendarsPermissionDenied": "AutoDoc ei voi lukea kalenteriasi. Salli pääsy kohdassa Järjestelmäasetukset › Yksityisyys ja suojaus › Kalenterit.",
+  "settings.openPrivacySettings": "Avaa yksityisyysasetukset",
+  "settings.calendarsChoiceGone": "Kalenterisi ovat muuttuneet. Valitse uudelleen.",
+  "upcoming.connectMacosCalendar": "Yhdistä macOS-kalenteri (paikallinen)",
+  "upcoming.macosCalendar": "macOS-kalenteri (paikallinen)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc tarvitsee pääsyn kalentereihisi. Salli pääsy Järjestelmäasetuksissa ja yritä uudelleen.",
+  "upcoming.macosCalendarNotAnswered": "Kalenterien käyttöpyyntöön ei vastattu. Yritä yhdistää uudelleen."
 }

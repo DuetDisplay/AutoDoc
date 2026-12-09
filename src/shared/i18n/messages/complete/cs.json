@@ -486,5 +486,15 @@
   "upcoming.statusProviderFailedSaved": "{provider} se nepodařilo aktualizovat. Zobrazují se události z {time}.",
   "upcoming.statusProviderFailed": "{provider} se nepodařilo aktualizovat.",
   "settings.calendarPrimaryMissing": "Hlavní kalendář tohoto účtu se nepodařilo najít. Zkontrolujte ho v Kalendáři Google nebo vyberte jiné kalendáře.",
-  "settings.calendarPrimaryMissingCheck": "Hlavní kalendář tohoto účtu se nepodařilo najít. Zkontrolujte ho v Kalendáři Google."
+  "settings.calendarPrimaryMissingCheck": "Hlavní kalendář tohoto účtu se nepodařilo najít. Zkontrolujte ho v Kalendáři Google.",
+  "settings.addMacosCalendar": "Přidat Kalendář macOS (místní)",
+  "settings.macosCalendarAccount": "Kalendář macOS (místní)",
+  "settings.syncReconnectRequiredMacos": "Přístup ke kalendářům je vypnutý. Povolte AutoDoc přístup v části Nastavení systému › Soukromí a zabezpečení › Kalendáře a synchronizace se obnoví.",
+  "settings.calendarsPermissionDenied": "AutoDoc nemůže číst vaše kalendáře. Povolte přístup v části Nastavení systému › Soukromí a zabezpečení › Kalendáře.",
+  "settings.openPrivacySettings": "Otevřít nastavení soukromí",
+  "settings.calendarsChoiceGone": "Vaše kalendáře se změnily. Vyberte znovu.",
+  "upcoming.connectMacosCalendar": "Připojit Kalendář macOS (místní)",
+  "upcoming.macosCalendar": "Kalendář macOS (místní)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc potřebuje přístup k vašim kalendářům. Povolte jej v Nastavení systému a zkuste to znovu.",
+  "upcoming.macosCalendarNotAnswered": "Žádost o přístup ke kalendářům zůstala bez odpovědi. Zkuste se připojit znovu."
 }
