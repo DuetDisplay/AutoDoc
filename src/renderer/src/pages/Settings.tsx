@@ -9,6 +9,8 @@ import { SpeechLicenses } from '../components/SpeechLicenses'
 import { MeetingLanguagePicker } from '../components/MeetingLanguagePicker'
 import { UiLanguagePicker } from '../components/UiLanguagePicker'
 import { useCalendarStore } from '../stores/calendar'
+import { CalendarPicker } from '../components/CalendarPicker'
+import { calendarAccountKey } from '../services/calendar-account-key'
 import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
 import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
@@ -132,13 +134,18 @@ export function Settings() {
   const {
     accounts,
     setAccounts,
-    addAccount,
+    upsertAccount,
     removeAccount,
     setConnecting,
     setEvents,
     beginSync,
     endSync
   } = useCalendarStore()
+  // Keyed by provider + email, not account id: a reconnect returns a new id and must not collapse the picker.
+  const [expandedCalendarPickers, setExpandedCalendarPickers] = useState<Record<string, boolean>>(
+    {}
+  )
+  const [reconnectedCalendars, setReconnectedCalendars] = useState<Record<string, boolean>>({})
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -274,7 +281,18 @@ export function Settings() {
 
   const { connectingProvider, connect } = useCalendarConnect({
     onConnected: async (account) => {
-      addAccount(account)
+      upsertAccount(account)
+      if (account.provider === 'google') {
+        const key = calendarAccountKey(account)
+        setReconnectedCalendars((current) => ({ ...current, [key]: true }))
+        setExpandedCalendarPickers((current) => ({ ...current, [key]: true }))
+      }
+      // A reconnect replaces the old account (new id), so take the list from the main process.
+      try {
+        setAccounts(await window.electronAPI.invoke('calendar:get-accounts'))
+      } catch (err) {
+        console.error('Failed to refresh calendar accounts:', err)
+      }
       trackEvent('calendar_connected', { provider: account.provider })
       // Mirror Upcoming: the first fetch (local Outlook over COM) can take
       // seconds; keep the calendar surfaced as syncing, not as "no events".
@@ -559,6 +577,20 @@ export function Settings() {
                       <p className="text-[11px] text-clay-dark ml-[26px] text-pretty">
                         {getCalendarSyncIssueMessage(account, t)}
                       </p>
+                    )}
+                    {account.provider === 'google' && (
+                      <CalendarPicker
+                        account={account}
+                        onReconnect={() => handleConnect('google')}
+                        expanded={expandedCalendarPickers[calendarAccountKey(account)] === true}
+                        onExpandedChange={(expanded) =>
+                          setExpandedCalendarPickers((current) => ({
+                            ...current,
+                            [calendarAccountKey(account)]: expanded
+                          }))
+                        }
+                        reconnected={reconnectedCalendars[calendarAccountKey(account)] === true}
+                      />
                     )}
                   </div>
                 ))}

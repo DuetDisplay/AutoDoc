@@ -1130,4 +1130,79 @@ describe('Settings Windows meeting languages', () => {
       expect(api.invoke).toHaveBeenCalledWith('prefs:set-ui-language', 'ko')
     })
   })
+
+  it('keeps the calendar picker expanded and refreshes the account list after a reconnect', async () => {
+    const oldAccount = createCalendarAccount({ id: 'old-id' })
+    const newAccount = createCalendarAccount({ id: 'new-id' })
+    const state = { accounts: [oldAccount] }
+    const choices = {
+      status: 'ok' as const,
+      calendars: [
+        {
+          id: 'primary',
+          title: 'Team calendar',
+          color: null,
+          sourceTitle: 'team@example.com',
+          kind: 'primary' as const,
+          defaultSelected: true
+        }
+      ],
+      selectedIds: ['primary']
+    }
+    const api = installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': () => state.accounts,
+      'calendar:get-events': [],
+      'calendar:list-calendars': (id: string) =>
+        id === 'old-id' ? { status: 'needs-reconnect' } : choices,
+      // A reconnect returns a new id; the main process already dropped the old one.
+      'calendar:connect': () => {
+        state.accounts = [newAccount]
+        return newAccount
+      }
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    expect(
+      await screen.findByText(/reconnect Google Calendar and allow AutoDoc/)
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reconnect' }))
+
+    expect(await screen.findByRole('checkbox', { name: /Team calendar/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'new-id')
+    expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:connect')).toHaveLength(1)
+    expect(screen.getAllByText('team@example.com').length).toBeGreaterThan(0)
+  })
+
+  it('shows the unavailable text without a reconnect button when the scope is still missing after a reconnect', async () => {
+    const account = createCalendarAccount()
+    installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': [account],
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'needs-reconnect' },
+      'calendar:connect': account
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }))
+
+    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+  })
 })

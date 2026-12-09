@@ -10,6 +10,8 @@ interface CalendarState {
 
   setAccounts: (accounts: CalendarAccount[]) => void
   addAccount: (account: CalendarAccount) => void
+  /** Replaces the account with the same id, else appends it. */
+  upsertAccount: (account: CalendarAccount) => void
   removeAccount: (accountId: string) => void
   setConnecting: (connecting: boolean) => void
   setEvents: (events: CalendarEvent[]) => void
@@ -28,6 +30,12 @@ export const useCalendarStore = create<CalendarState>((set) => ({
 
   setAccounts: (accounts) => set({ accounts }),
   addAccount: (account) => set((state) => ({ accounts: [...state.accounts, account] })),
+  upsertAccount: (account) =>
+    set((state) =>
+      state.accounts.some((a) => a.id === account.id)
+        ? { accounts: state.accounts.map((a) => (a.id === account.id ? account : a)) }
+        : { accounts: [...state.accounts, account] }
+    ),
   removeAccount: (accountId) =>
     set((state) => ({
       accounts: state.accounts.filter((a) => a.id !== accountId)

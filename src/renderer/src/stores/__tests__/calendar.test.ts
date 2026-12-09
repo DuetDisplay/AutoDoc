@@ -60,3 +60,27 @@ describe('useCalendarStore syncing ownership', () => {
     expect(useCalendarStore.getState().syncTokens).toEqual([])
   })
 })
+
+describe('useCalendarStore upsertAccount', () => {
+  beforeEach(resetStore)
+
+  const account = (id: string, extra: object = {}) => ({
+    id,
+    provider: 'google' as const,
+    email: `${id}@example.com`,
+    connectedAt: 1,
+    ...extra
+  })
+
+  it('appends an unknown account and replaces one with the same id', () => {
+    const { upsertAccount } = useCalendarStore.getState()
+    upsertAccount(account('a'))
+    upsertAccount(account('b'))
+    upsertAccount(account('a', { selectedCalendarIds: ['primary'] }))
+
+    expect(useCalendarStore.getState().accounts).toEqual([
+      account('a', { selectedCalendarIds: ['primary'] }),
+      account('b')
+    ])
+  })
+})

@@ -3,10 +3,16 @@ import { useLocalOutlookAvailability } from '../../hooks/useLocalOutlookAvailabi
 import { useCalendarConnect } from '../../hooks/useCalendarConnect'
 import { useT } from '../../services/i18n'
 import { OutlookClassicIcon } from '../OutlookClassicIcon'
+import { CalendarPicker } from '../CalendarPicker'
+import type { CalendarAccount } from '../../../../shared/types'
 
 export function CalendarStep({ onNext }: { onNext: () => void }) {
   const t = useT()
   const [connected, setConnected] = useState(false)
+  // The Google account just connected here (or already connected); the picker keeps its defaults unless changed.
+  const [googleAccount, setGoogleAccount] = useState<CalendarAccount | null>(null)
+  const [pickerExpanded, setPickerExpanded] = useState(true)
+  const [reconnected, setReconnected] = useState(false)
   const localOutlookAvailable = useLocalOutlookAvailability()
 
   const {
@@ -14,13 +20,22 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     error: connectError,
     connect: handleConnect
   } = useCalendarConnect({
-    onConnected: () => setConnected(true)
+    onConnected: (account) => {
+      setConnected(true)
+      if (account.provider === 'google') {
+        setGoogleAccount(account)
+        setReconnected(true)
+        setPickerExpanded(true)
+      }
+    }
   })
   const connecting = connectingProvider !== null
 
   useEffect(() => {
     window.electronAPI.invoke('calendar:get-accounts').then((accounts) => {
       if (accounts.length > 0) setConnected(true)
+      const google = accounts.find((account) => account.provider === 'google')
+      if (google) setGoogleAccount((current) => current ?? google)
     })
   }, [])
 
@@ -40,12 +55,33 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
       </p>
 
       {connected ? (
-        <button
-          onClick={onNext}
-          className="i18n-btn px-8 py-3 bg-sage text-on-brand rounded-[10px] text-[14px] font-semibold hover:opacity-90 transition-opacity"
-        >
-          {t('onboarding.continue')}
-        </button>
+        <>
+          {googleAccount && (
+            <div className="max-w-[360px] mx-auto mb-6 text-left">
+              <h3 className="text-[13px] font-semibold text-ink mb-1">
+                {t('onboarding.chooseCalendarsTitle')}
+              </h3>
+              <p className="text-[12px] text-ink-muted mb-2">
+                {t('onboarding.chooseCalendarsHint')}
+              </p>
+              <div className="-ml-[26px]">
+                <CalendarPicker
+                  account={googleAccount}
+                  onReconnect={() => handleConnect('google')}
+                  expanded={pickerExpanded}
+                  onExpandedChange={setPickerExpanded}
+                  reconnected={reconnected}
+                />
+              </div>
+            </div>
+          )}
+          <button
+            onClick={onNext}
+            className="i18n-btn px-8 py-3 bg-sage text-on-brand rounded-[10px] text-[14px] font-semibold hover:opacity-90 transition-opacity"
+          >
+            {t('onboarding.continue')}
+          </button>
+        </>
       ) : (
         <>
           <div className="flex flex-col gap-2 items-center">
