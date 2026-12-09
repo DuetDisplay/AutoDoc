@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerCalendarIpc } from '../calendar-ipc'
 import { setAutoRecord } from '../../services/auto-record-store'
 import type { CalendarEvent, AutoRecordMode, CalendarProviderType } from '../../../shared/types'
 import type { CalendarManager } from '../../services/calendar-manager'
-import { OutlookNotRunningError } from '../../services/calendar-error-classification'
+import {
+  MacCalendarPermissionError,
+  OutlookNotRunningError
+} from '../../services/calendar-error-classification'
 
 const { handle, send, logAutodocFailure, saved } = vi.hoisted(() => ({
   saved: new Map<string, unknown>(),
@@ -40,10 +43,25 @@ vi.mock('../../services/token-store', () => ({
   loadTokensForAccount: () => null
 }))
 vi.mock('../../services/sentry-reporter', () => ({ captureMessage: vi.fn() }))
+// The helper wrapper is real, so macOS availability depends on the platform as it does in the
+// app, but the helper binary is reported present and never started.
+vi.mock('../../services/native-helper-path', () => ({
+  resolveNativeHelperPath: () => '/not/a/real/helper'
+}))
+vi.mock('../../services/local-outlook-calendar', async () => {
+  const actual = await vi.importActual<typeof import('../../services/local-outlook-calendar')>(
+    '../../services/local-outlook-calendar'
+  )
+  return { ...actual, isOutlookInstalled: vi.fn(async () => process.platform === 'win32') }
+})
 
 // What registerCalendarIpc needs from the manager for the per-account notices.
 function managerStatusStubs() {
-  return { onStatusChanged: vi.fn(), getAccountStatuses: vi.fn(() => []) }
+  return {
+    onStatusChanged: vi.fn(),
+    onAccountsChanged: vi.fn(),
+    getAccountStatuses: vi.fn(() => [])
+  }
 }
 
 describe('calendar IPC', () => {
@@ -568,6 +586,190 @@ describe('calendar IPC', () => {
           usingSavedCopy: false,
           syncedAt: null
         }
+      ])
+    })
+  })
+
+  it('does not report a refused macOS Calendar permission as a calendar connection failure', async () => {
+    const manager = {
+      connect: vi.fn().mockRejectedValue(new MacCalendarPermissionError('denied')),
+      fetchAllUpcomingEvents: vi.fn(),
+      getAccounts: vi.fn(() => []),
+      startSync: vi.fn(),
+      ...managerStatusStubs()
+    } as unknown as CalendarManager
+
+    registerCalendarIpc(manager)
+
+    const connectHandler = handle.mock.calls.find(
+      ([channel]) => channel === 'calendar:connect'
+    )?.[1] as ((_event: unknown, provider: CalendarProviderType) => Promise<unknown>) | undefined
+
+    await expect(connectHandler?.({}, 'macos-calendar')).rejects.toBeInstanceOf(
+      MacCalendarPermissionError
+    )
+
+    expect(logAutodocFailure).not.toHaveBeenCalled()
+  })
+
+  it('still reports other macOS Calendar connection failures', async () => {
+    const manager = {
+      connect: vi.fn().mockRejectedValue(new Error('Could not read macOS Calendar.')),
+      fetchAllUpcomingEvents: vi.fn(),
+      getAccounts: vi.fn(() => []),
+      startSync: vi.fn(),
+      ...managerStatusStubs()
+    } as unknown as CalendarManager
+
+    registerCalendarIpc(manager)
+
+    const connectHandler = handle.mock.calls.find(
+      ([channel]) => channel === 'calendar:connect'
+    )?.[1] as ((_event: unknown, provider: CalendarProviderType) => Promise<unknown>) | undefined
+
+    await expect(connectHandler?.({}, 'macos-calendar')).rejects.toThrow('Could not read')
+
+    expect(logAutodocFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ context: expect.objectContaining({ provider: 'macos-calendar' }) })
+    )
+  })
+
+  describe('local calendar sources', () => {
+    const realPlatform = process.platform
+    const setPlatform = (platform: NodeJS.Platform): void => {
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    }
+    const sources = async (): Promise<unknown> => {
+      registerCalendarIpc({ ...managerStatusStubs() } as unknown as CalendarManager)
+      const handler = handle.mock.calls.find(
+        ([channel]) => channel === 'calendar:get-local-sources'
+      )![1] as () => Promise<unknown>
+      return handler()
+    }
+
+    afterEach(() => setPlatform(realPlatform))
+
+    it('offers only Local Outlook on Windows, never macOS Calendar', async () => {
+      setPlatform('win32')
+
+      await expect(sources()).resolves.toEqual({ localOutlook: true, macosCalendar: false })
+    })
+
+    it('offers only macOS Calendar on a Mac', async () => {
+      setPlatform('darwin')
+
+      await expect(sources()).resolves.toEqual({ localOutlook: false, macosCalendar: true })
+    })
+
+    it('offers nothing on other platforms', async () => {
+      setPlatform('linux')
+
+      await expect(sources()).resolves.toEqual({ localOutlook: false, macosCalendar: false })
+    })
+  })
+
+  describe('accounts that change on their own', () => {
+    it('pushes the full account list to every window', () => {
+      const manager = managerStatusStubs()
+      registerCalendarIpc(manager as unknown as CalendarManager)
+      const accounts = [
+        { id: 'm1', provider: 'macos-calendar', email: '', connectedAt: 1, syncIssue: null }
+      ]
+
+      const listener = manager.onAccountsChanged.mock.calls[0][0] as (a: unknown) => void
+      listener(accounts)
+
+      expect(send).toHaveBeenCalledWith('calendar:accounts-updated', accounts)
+    })
+  })
+
+  describe('auto-record on a meeting that replaced duplicates', () => {
+    type Handler = (...args: unknown[]) => unknown
+    const handler = (channel: string): Handler =>
+      handle.mock.calls.find(([name]) => name === channel)![1] as Handler
+
+    const survivor: CalendarEvent = {
+      id: 'google_g1',
+      externalId: 'g1',
+      accountId: 'google-account',
+      provider: 'google',
+      recurringEventId: 'google-series',
+      title: 'Weekly sync',
+      startTime: 1,
+      endTime: 2,
+      attendees: [],
+      meetingUrl: null,
+      autoRecord: 'off',
+      syncedAt: 1,
+      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+    }
+
+    function register(): (events: CalendarEvent[]) => CalendarEvent[] {
+      return registerCalendarIpc({
+        ...managerStatusStubs(),
+        fetchAllUpcomingEvents: vi.fn(async () => [survivor]),
+        getAccountRevision: () => 0
+      } as unknown as CalendarManager)
+    }
+
+    it('applies a series choice saved under the removed macOS copy', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const publish = register()
+
+      const published = publish([survivor])
+
+      expect(published[0].autoRecord).toBe('series')
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'google_g1', autoRecord: 'series' })
+      ])
+    })
+
+    it('applies a once choice saved under the removed copy', () => {
+      setAutoRecord('macos-calendar_m1', null, 'once')
+
+      expect(register()([survivor])[0].autoRecord).toBe('once')
+    })
+
+    it('keeps its own choice when the removed copy has none', () => {
+      setAutoRecord('google_g1', 'google-series', 'once')
+
+      expect(register()([survivor])[0].autoRecord).toBe('once')
+    })
+
+    it('leaves an event with no merged copies as before', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const plain = { ...survivor, mergedFrom: undefined }
+
+      expect(register()([plain])[0].autoRecord).toBe('off')
+    })
+
+    it('switches the choice off for the removed copy too when the user changes the survivor', async () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      register()
+      await (handler('calendar:get-events') as () => Promise<unknown>)()
+      const edit = handler('calendar:set-auto-record')
+
+      edit({}, 'google_g1', 'google-series', 'off')
+
+      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'google_g1', autoRecord: 'off' })
+      ])
+    })
+
+    it('moves a choice to the survivor without leaving the old one on', async () => {
+      setAutoRecord('macos-calendar_m1', null, 'once')
+      register()
+      await (handler('calendar:get-events') as () => Promise<unknown>)()
+      const edit = handler('calendar:set-auto-record')
+
+      edit({}, 'google_g1', 'google-series', 'series')
+      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
+        expect.objectContaining({ autoRecord: 'series' })
+      ])
+      edit({}, 'google_g1', 'google-series', 'off')
+
+      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
+        expect.objectContaining({ autoRecord: 'off' })
       ])
     })
   })

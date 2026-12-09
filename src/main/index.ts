@@ -36,6 +36,7 @@ import {
 import { is } from '@electron-toolkit/utils'
 import { CalendarManager } from './services/calendar-manager'
 import { registerCalendarIpc } from './ipc/calendar-ipc'
+import { registerPermissionSettingsIpc } from './ipc/permission-settings-ipc'
 import { RecordingService } from './services/recording'
 import { SafeQuitCoordinator } from './services/safe-quit'
 import { createSentryEventCap } from './services/sentry-event-cap'
@@ -902,28 +903,10 @@ app.whenReady().then(async () => {
     return true
   })
 
-  ipcMain.handle('permissions:open-settings', (_event, panel: 'screen' | 'microphone') => {
-    if (isE2E) {
-      logPermissionEvent('permissions_open_settings_e2e_skipped', { panel })
-      return
-    }
-
-    if (process.platform === 'darwin') {
-      const url =
-        panel === 'screen'
-          ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-          : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
-      logPermissionEvent('permissions_open_settings_requested', { panel, url })
-      if (panel === 'screen') {
-        shell.openExternal(url)
-      } else {
-        shell.openExternal(url)
-      }
-    } else if (process.platform === 'win32' && panel === 'microphone') {
-      const url = 'ms-settings:privacy-microphone'
-      logPermissionEvent('permissions_open_settings_requested', { panel, url })
-      shell.openExternal(url)
-    }
+  registerPermissionSettingsIpc({
+    isE2E,
+    openExternal: (url) => shell.openExternal(url),
+    log: logPermissionEvent
   })
 
   const calendarManager = new CalendarManager()

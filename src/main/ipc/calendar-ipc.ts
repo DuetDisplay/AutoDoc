@@ -3,9 +3,11 @@ import type { CalendarManager } from '../services/calendar-manager'
 import { setAutoRecord, getAutoRecordMode } from '../services/auto-record-store'
 import type {
   AutoRecordMode,
+  CalendarAccount,
   CalendarAccountStatus,
   CalendarEvent,
-  CalendarProviderType
+  CalendarProviderType,
+  LocalCalendarSources
 } from '../../shared/types'
 import {
   connectE2ECalendar,
@@ -14,11 +16,13 @@ import {
   getE2ECalendarChoices,
   getE2ECalendarEvents,
   getE2ECalendarStatuses,
+  getE2EPlatform,
   setE2ESelectedCalendars
 } from '../services/e2e-fixtures'
 import { logAutodocFailure } from '../services/autodoc-log'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
+  MacCalendarPermissionError,
   OutlookNotRunningError
 } from '../services/calendar-error-classification'
 import { getConfiguredAuthWorkerUrl, isOfficialAutoDocBuild } from '../services/distribution-config'
@@ -26,6 +30,7 @@ import {
   isLocalOutlookSupportedPlatform,
   isOutlookInstalled
 } from '../services/local-outlook-calendar'
+import { macCalendarHelper } from '../services/mac-calendar-helper'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
 
@@ -41,6 +46,9 @@ export function registerCalendarIpc(
   // (`calendar:get-events`), so the notice is not tied to `publishEvents`. As a result the events
   // and the notice can reach the renderer in either order.
   if (!isE2E) calendarManager.onStatusChanged(pushStatusesToRenderer)
+  // Accounts change on their own too: marked as needing a reconnect, or resumed when macOS
+  // Calendar access comes back. Settings only reads them when it opens.
+  if (!isE2E) calendarManager.onAccountsChanged(pushAccountsToRenderer)
 
   const rememberEvents = (events: CalendarEvent[]): CalendarEvent[] => {
     latestEvents = events
@@ -118,6 +126,8 @@ export function registerCalendarIpc(
     } catch (err) {
       if (err instanceof Error && err.message === CALENDAR_CONNECTION_CANCELLED_MESSAGE) throw err
       if (err instanceof OutlookNotRunningError) throw err
+      // Saying "Don't Allow" at the macOS prompt is an answer, not a failure of the app.
+      if (err instanceof MacCalendarPermissionError) throw err
       logAutodocFailure({
         area: 'calendar',
         message: 'Calendar connection failed',
@@ -173,6 +183,24 @@ export function registerCalendarIpc(
     return calendarManager.getAccountStatuses()
   })
 
+  // Which sources that read another app on this computer can be offered. Only the answer for
+  // this platform is true: macOS Calendar (local) is never offered off macOS.
+  ipcMain.handle('calendar:get-local-sources', async (): Promise<LocalCalendarSources> => {
+    if (isE2E) {
+      return {
+        localOutlook: getE2EPlatform() === 'win32',
+        macosCalendar: getE2EPlatform() === 'darwin'
+      }
+    }
+
+    return {
+      localOutlook: isLocalOutlookSupportedPlatform() ? await isOutlookInstalled() : false,
+      macosCalendar: macCalendarHelper.isAvailable()
+    }
+  })
+
+  // Superseded by `calendar:get-local-sources`; the renderer still calls it until its hook
+  // moves over, and the handler is removed then.
   ipcMain.handle('calendar:get-local-outlook-availability', async () => {
     if (isE2E) {
       return { platform: 'win32' as const, outlookInstalled: true }
@@ -240,6 +268,11 @@ export function registerCalendarIpc(
   ipcMain.handle(
     'calendar:set-auto-record',
     (_event, eventId: string, recurringEventId: string | null, mode: AutoRecordMode) => {
+      // The event may stand in for duplicates that were removed. A choice saved under one of
+      // them would keep applying (and could not be switched off), so clear them first. Read
+      // from the events main published, not from the renderer.
+      const absorbed = latestEvents.find((event) => event.id === eventId)?.mergedFrom
+      for (const copy of absorbed ?? []) setAutoRecord(copy.id, copy.recurringEventId, 'off')
       setAutoRecord(eventId, recurringEventId, mode)
       // Recompute all occurrences locally, including independent once preferences.
       publishEvents(latestEvents)
@@ -252,7 +285,11 @@ export function registerCalendarIpc(
 function applyAutoRecordState(events: CalendarEvent[]): CalendarEvent[] {
   return events.map((e) => ({
     ...e,
-    autoRecord: getAutoRecordMode(e.id, e.recurringEventId)
+    // A choice made on a duplicate that was removed still counts for the event that replaced it.
+    autoRecord:
+      [e, ...(e.mergedFrom ?? [])]
+        .map((copy) => getAutoRecordMode(copy.id, copy.recurringEventId))
+        .find((mode) => mode !== 'off') ?? 'off'
   }))
 }
 
@@ -267,6 +304,13 @@ function pushStatusesToRenderer(statuses: CalendarAccountStatus[]): void {
   const windows = BrowserWindow.getAllWindows()
   for (const win of windows) {
     win.webContents.send('calendar:status-updated', statuses)
+  }
+}
+
+function pushAccountsToRenderer(accounts: CalendarAccount[]): void {
+  const windows = BrowserWindow.getAllWindows()
+  for (const win of windows) {
+    win.webContents.send('calendar:accounts-updated', accounts)
   }
 }
 

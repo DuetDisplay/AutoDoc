@@ -22,6 +22,7 @@ import type {
   CalendarChoiceList,
   CalendarEvent,
   CalendarProviderType,
+  LocalCalendarSources,
   RecordingEntry,
   RecordingSource,
   RecordingState,
@@ -181,6 +182,7 @@ export interface IpcInvokeEvents {
   'qa:feedback-prompt:get-state': []
   'qa:feedback-prompt:set-scenario': [scenario: FeedbackPromptQAScenario]
   'calendar:get-local-outlook-availability': []
+  'calendar:get-local-sources': []
   'calendar:connect': [providerType: CalendarProviderType]
   'calendar:cancel-connect': []
   'calendar:list-calendars': [accountId: string]
@@ -197,7 +199,7 @@ export interface IpcInvokeEvents {
   ]
   'permissions:check': []
   'permissions:request-microphone-access': []
-  'permissions:open-settings': [panel: 'screen' | 'microphone']
+  'permissions:open-settings': [panel: 'screen' | 'microphone' | 'calendars']
   'recording:list': []
   'recording:get-sources': []
   'recording:start': [
@@ -414,6 +416,7 @@ export interface IpcInvokeReturns {
   'calendar:sync': CalendarEvent[]
   'calendar:set-auto-record': void
   'calendar:get-local-outlook-availability': LocalOutlookAvailability
+  'calendar:get-local-sources': LocalCalendarSources
   'permissions:check': { screen: boolean; microphone: boolean }
   'permissions:request-microphone-access': boolean
   'permissions:open-settings': void
@@ -554,6 +557,9 @@ export interface IpcOnEvents {
   // Full list of per-account notices, sent whenever it changes. May arrive before or after the
   // events it relates to; use `calendar:get-status` for the current list on mount.
   'calendar:status-updated': [statuses: CalendarAccountStatus[]]
+  // Full account list, sent when an account changes without the user acting on it: it was marked
+  // as needing a reconnect, or resumed by itself when macOS Calendar access came back.
+  'calendar:accounts-updated': [accounts: CalendarAccount[]]
   'calendar:connection-changed': [connected: boolean]
   'transcription:status-changed': [payload: TranscriptionStatusPayload]
   'segmentation:status-changed': [payload: SegmentationStatusPayload]
