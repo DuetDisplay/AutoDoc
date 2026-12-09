@@ -41,6 +41,7 @@ import { SafeQuitCoordinator } from './services/safe-quit'
 import { createSentryEventCap } from './services/sentry-event-cap'
 import { reportOllamaSetupFailure } from './services/ollama-setup-report'
 import { registerRecordingIpc } from './ipc/recording-ipc'
+import { registerDetectionMeetingIpc } from './ipc/detection-ipc'
 import { WhisperManager } from './services/whisper-manager'
 import { selectWindowsProcessingProfile } from './services/windows-processing-profile'
 import { getRuntimeAnalyticsHardware } from './services/analytics-hardware'
@@ -1724,6 +1725,7 @@ app.whenReady().then(async () => {
     if (getMainWindow()?.webContents !== _event.sender) return
     detectionService.showAutoRecordStartedNotice(requestId)
   })
+  registerDetectionMeetingIpc(detectionService, () => getMainWindow()?.webContents)
 
   const whisperEngineSetupState: WhisperSetupStatus = { phase: 'checking', percent: 0 }
   const isSpeakerDiarizationSetupEnabled = (): boolean =>

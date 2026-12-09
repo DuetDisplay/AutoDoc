@@ -3,25 +3,6 @@ import type { CalendarEvent } from './types'
 
 const TEN_MINUTES_MS = 10 * 60_000
 
-/**
- * Legacy pick used by the callers that have not moved to `selectCurrentMeeting` yet: auto-record
- * meetings first, then the latest start. It looks at no evidence about the call.
- */
-export function selectActiveCalendarEvent(
-  events: CalendarEvent[],
-  now: number,
-  isAutoRecordEnabled: (event: CalendarEvent) => boolean = (event) => event.autoRecord !== 'off'
-): CalendarEvent | null {
-  return events.reduce<CalendarEvent | null>((best, event) => {
-    if (event.isAllDay || event.startTime > now || event.endTime < now) return best
-    if (!best) return event
-    const autoRecord = isAutoRecordEnabled(event)
-    const bestAutoRecord = isAutoRecordEnabled(best)
-    if (autoRecord !== bestAutoRecord) return autoRecord ? event : best
-    return event.startTime >= best.startTime ? event : best
-  }, null)
-}
-
 /** An event the user can be in a call for: not all-day, not cancelled, not declined. */
 export const isEligibleMeeting = (event: CalendarEvent): boolean =>
   !event.isAllDay && !event.isCancelled && event.selfResponse !== 'declined'
@@ -333,4 +314,26 @@ export function selectCurrentMeeting(input: SelectCurrentMeetingInput): Calendar
     key: `ambiguous:${ids.join(',')}`,
     diagnostics
   }
+}
+
+/**
+ * The meeting in progress, for callers with no evidence about the call: prompt mode with no app.
+ * Auto-record meetings come first, then the evidence the events themselves carry. Returns null
+ * when nothing is in progress or the choice is ambiguous, so a caller never guesses; the manual
+ * Record chooser asks the user instead. It never returns a meeting that has not started yet.
+ */
+export function selectActiveCalendarEvent(
+  events: CalendarEvent[],
+  now: number,
+  isAutoRecordEnabled: (event: CalendarEvent) => boolean = (event) => event.autoRecord !== 'off',
+  appId: string | null = null
+): CalendarEvent | null {
+  const selection = selectCurrentMeeting({
+    events,
+    now,
+    appId,
+    isAutoRecordEnabled,
+    namingAnchor: null
+  })
+  return selection.kind === 'chosen' ? selection.event : null
 }

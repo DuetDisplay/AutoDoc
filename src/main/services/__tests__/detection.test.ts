@@ -255,7 +255,7 @@ describe('DetectionService', () => {
     )
   })
 
-  it('prefers the later-starting timed meeting over a long working-hours block', async () => {
+  it('prefers the meeting whose link matches the call over a long working-hours block', async () => {
     setPlatform('win32')
 
     const now = Date.now()
@@ -269,7 +269,7 @@ describe('DetectionService', () => {
     const standup = {
       ...makeEvent('standup', -10 * 60_000),
       title: 'Standup',
-      meetingUrl: 'https://meet.google.com/abc-defg-hij'
+      meetingUrl: 'https://teams.microsoft.com/l/meetup-join/standup'
     }
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
 
@@ -307,7 +307,9 @@ describe('DetectionService', () => {
       providerId: 'teams',
       requestId: 1,
       eventId: 'evt-1',
-      recurringEventId: null
+      recurringEventId: null,
+      calendarLink: 'event',
+      eventChoice: 'auto_record'
     })
   })
 
@@ -487,7 +489,9 @@ describe('DetectionService', () => {
       hasCalendarEvent: false,
       requestId: 1,
       eventId: null,
-      recurringEventId: null
+      recurringEventId: null,
+      calendarLink: 'unknown',
+      eventChoice: null
     })
   })
 

@@ -691,6 +691,44 @@ export interface DetectionAutoRecordPayload {
   eventChoice: CalendarEventChoice | null
 }
 
+/** One meeting the user can pick in a chooser; the renderer shows it, main validates the pick. */
+export interface CurrentMeetingCandidate {
+  id: string
+  title: string
+  startTime: number
+  meetingUrl: string | null
+}
+
+/**
+ * Answer to `detection:current-meeting`: which meeting the call or recording belongs to, from
+ * the evidence main holds (naming mode: a meeting that starts within 10 minutes counts when the
+ * call began inside that window).
+ */
+export interface CurrentMeetingSelection {
+  kind: 'chosen' | 'ambiguous' | 'none'
+  /** `event:<id>`, `ambiguous:<sorted ids>` or `none:<rule>`; send it back with the pick. */
+  key: string
+  /** The chosen event; null unless `kind` is `chosen`. */
+  eventId: string | null
+  /** At most three meetings, only when `kind` is `ambiguous`. */
+  candidates: CurrentMeetingCandidate[]
+  /** `ask`: show "Which meeting is this?". `event`: use `eventId`. `none`: record with no event. */
+  calendarLink: CalendarLink | 'ask'
+  /** The answer is ambiguous, main saw no native meeting app and was given no window hint: ask again with one. */
+  needsWindowHint: boolean
+}
+
+/** `detection:meeting-picked`: the pick made in the manual chooser (`eventId` null is "None of these"). */
+export interface MeetingPickedRequest {
+  key: string
+  eventId: string | null
+}
+
+export interface MeetingPickedResult {
+  /** False when main did not offer that meeting; the banner is hidden either way. */
+  accepted: boolean
+}
+
 export interface DetectionAutoStopPayload {
   reason: 'window_closed' | 'mic_idle' | 'provider_gone'
   sourceType: 'window' | 'screen'

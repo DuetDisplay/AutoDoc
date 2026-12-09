@@ -1,8 +1,18 @@
 import { BrowserWindow, desktopCapturer } from 'electron'
 import { execFile } from 'child_process'
 import { BROWSER_PATTERNS, MEETING_APP_PATTERNS } from '../../shared/constants'
-import type { CalendarEvent, DetectionAutoRecordPayload } from '../../shared/types'
-import { selectActiveCalendarEvent } from '../../shared/calendar-selection'
+import type {
+  CalendarEvent,
+  CalendarEventChoice,
+  CalendarLink,
+  CurrentMeetingCandidate,
+  CurrentMeetingSelection,
+  DetectionAutoRecordPayload,
+  MeetingPickedResult
+} from '../../shared/types'
+import { selectCurrentMeeting, type CalendarSelection } from '../../shared/calendar-selection'
+import { meetingAppFromUrl } from '../../shared/meeting-app'
+import { dateLocaleForUiLanguage } from '../../shared/ui-language'
 import type { RecordingService } from './recording'
 import {
   showNotificationWindow,
@@ -15,7 +25,7 @@ import { getActiveCaptureProcessIdsWindows } from './windows-meeting-detector'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
 import { getE2EDetectionState } from './e2e-fixtures'
 import { focusMainWindow, getMainWindow } from './main-window'
-import { tMain } from './ui-locale'
+import { getMainUiLanguage, tMain } from './ui-locale'
 
 const POLL_INTERVAL_MS = 3_000
 const EVENT_WINDOW_MS = 10 * 60_000 // Suppress pre-start prompts when an event begins within 10 minutes
@@ -25,9 +35,13 @@ const AUTO_RECORD_START_GRACE_MS = 15_000 // Suppress duplicate prompts while st
 const WINDOW_MISSING_POLLS_THRESHOLD = 2
 const PROVIDER_MISSING_POLLS_THRESHOLD = 2
 const MEETING_WINDOW_MISSING_POLLS_THRESHOLD = 3
+const MEETING_CHOICE_TIMEOUT_MS = 120_000 // An unanswered chooser counts as a dismiss
+const MAX_MEETING_CHOICES = 3
+const CURRENT_MEETING_OBSERVATION_TIMEOUT_MS = 1_500
+const MAX_OFFERED_KEYS = 8
 const isE2E = process.env.AUTODOC_E2E === '1'
 
-type BannerKind = 'start_prompt' | 'select_window' | 'recording_started'
+type BannerKind = 'start_prompt' | 'select_window' | 'recording_started' | 'meeting_choice'
 type DetectionDecision = 'skip' | 'prompt' | 'auto_record'
 
 type AutoStopReason = 'window_closed' | 'mic_idle' | 'provider_gone'
@@ -250,10 +264,56 @@ function truncateNoticeTitle(title: string, maxLength = 56): string {
   return `${trimmed.slice(0, maxLength - 3).trimEnd()}...`
 }
 
+/** Key of the selection a prompt was shown for: the event, or the set of meetings in a tie. */
+function selectionKey(selection: CalendarSelection): string | null {
+  if (selection.kind === 'chosen') return `event:${selection.event.id}`
+  if (selection.kind === 'ambiguous') return selection.key
+  return null
+}
+
+/** The meetings a selection is about; null when it names none. */
+function selectionIds(selection: CalendarSelection): string[] | null {
+  if (selection.kind === 'chosen') return [selection.event.id]
+  if (selection.kind === 'ambiguous') return selection.candidates.map((event) => event.id)
+  return null
+}
+
+/** `none` saves "no event" when the only meetings were ones the user declined or that were cancelled. */
+function calendarLinkForNone(selection: CalendarSelection): CalendarLink {
+  return selection.kind === 'none' && selection.rule === 'declined_or_cancelled_only'
+    ? 'none'
+    : 'unknown'
+}
+
+function toCandidate(event: CalendarEvent): CurrentMeetingCandidate {
+  return {
+    id: event.id,
+    title: event.title,
+    startTime: event.startTime,
+    meetingUrl: event.meetingUrl
+  }
+}
+
 export class DetectionService {
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private lastProviderSignalKey = ''
-  private promptedCalendarEventId: string | null = null
+  // What the current prompt was shown for: the prompt-mode key and, when the prompt names a
+  // different meeting, that meeting's key. Each prompt replaces it, so it never accumulates.
+  private promptedSelectionKeys = new Set<string>()
+  // The provider signal as observed (not as prompted for), and when it first appeared.
+  private lastObservedSignalKey = ''
+  private providerSignalStartedAt: number | null = null
+  private lastProviderObservation: { observation: MeetingProviderObservation; at: number } | null =
+    null
+  // The prompt-mode selection of the latest poll.
+  private lastPromptKey: string | null = null
+  private lastPromptIds = new Set<string>()
+  // The chooser banner on screen, if any, and what the user did with this call's choosers.
+  private chooserShownKey: string | null = null
+  private pickedEventIdByKey = new Map<string, string | null>()
+  private dismissedCandidateIds = new Set<string>()
+  // Meetings offered by key to the manual chooser, so a pick can be checked.
+  private offeredByKey = new Map<string, Set<string>>()
   private autoRecordPendingUntil = 0
   private autoRecordRequestId = 0
   private pendingAutoRecord: {
@@ -287,10 +347,10 @@ export class DetectionService {
   // Diagnostic keys so each observation or decision is logged once on change, not every poll.
   private lastProviderObservationLogKey: string | null = null
   private lastProviderObservationId: string | null = null
-  private lastCalendarCandidatesLogKey: string | null = null
   private lastDecisionLogKey = ''
+  private lastSelectionLogKeys = new Map<string, string>()
   private suppressedProviderSignalKey = ''
-  private suppressedCalendarEventId: string | null = null
+  private suppressedSelectionIds: Set<string> | null = null
   private debugNowOffsetMs = 0
   private getCalendarEvents: () => CalendarEvent[]
 
@@ -379,6 +439,153 @@ export class DetectionService {
     this.hideBanner('recording-started', reason)
   }
 
+  /** The latest provider reading, or a fresh one that is given up on after 1.5 s. */
+  private async readProviderForRequest(): Promise<MeetingProviderObservation | null> {
+    const cached = this.lastProviderObservation
+    if (cached && this.getNow() - cached.at < 2 * POLL_INTERVAL_MS) return cached.observation
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), CURRENT_MEETING_OBSERVATION_TIMEOUT_MS)
+    })
+    try {
+      const observation = await Promise.race([this.getActiveProvider().catch(() => null), timeout])
+      if (observation) this.observeProviderSignal(observation)
+      return observation
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  private rememberOffered(key: string, ids: string[]): void {
+    this.offeredByKey.delete(key)
+    this.offeredByKey.set(key, new Set(ids))
+    while (this.offeredByKey.size > MAX_OFFERED_KEYS) {
+      const oldest = this.offeredByKey.keys().next().value
+      if (oldest === undefined) break
+      this.offeredByKey.delete(oldest)
+    }
+  }
+
+  /**
+   * The meeting a manual Record belongs to (`detection:current-meeting`). Naming mode: the call
+   * began when the provider signal appeared, or now when main sees no native meeting app, and a
+   * meeting that starts within 10 minutes of that counts. `windowHint` is the app the renderer
+   * read from the window it would record; it is used only when main sees no native app.
+   */
+  async getCurrentMeetingSelection(windowHint?: string | null): Promise<CurrentMeetingSelection> {
+    const observation = await this.readProviderForRequest()
+    const nativeId = observation?.provider?.id ?? null
+    const hint = windowHint ? windowHint : null
+    const appId = nativeId ?? hint
+    const now = this.getNow()
+    const anchor = nativeId ? (this.providerSignalStartedAt ?? now) : now
+    const events = this.getCalendarEvents()
+    const selection = this.selectNamingMode(events, appId, anchor)
+
+    if (selection.kind === 'chosen') {
+      return {
+        kind: 'chosen',
+        key: `event:${selection.event.id}`,
+        eventId: selection.event.id,
+        candidates: [],
+        calendarLink: 'event',
+        needsWindowHint: false
+      }
+    }
+    if (selection.kind === 'none') {
+      return {
+        kind: 'none',
+        key: `none:${selection.rule}`,
+        eventId: null,
+        candidates: [],
+        calendarLink: calendarLinkForNone(selection),
+        needsWindowHint: false
+      }
+    }
+
+    // An earlier pick for this tie answers it.
+    if (this.pickedEventIdByKey.has(selection.key)) {
+      const pickedId = this.pickedEventIdByKey.get(selection.key) ?? null
+      const picked = selection.candidates.find((event) => event.id === pickedId)
+      if (picked) {
+        return {
+          kind: 'chosen',
+          key: selection.key,
+          eventId: picked.id,
+          candidates: [],
+          calendarLink: 'event',
+          needsWindowHint: false
+        }
+      }
+      if (pickedId === null) {
+        return {
+          kind: 'none',
+          key: selection.key,
+          eventId: null,
+          candidates: [],
+          calendarLink: 'none',
+          needsWindowHint: false
+        }
+      }
+    }
+
+    const offered = selection.candidates.slice(0, MAX_MEETING_CHOICES)
+    this.rememberOffered(
+      selection.key,
+      offered.map((event) => event.id)
+    )
+    return {
+      kind: 'ambiguous',
+      key: selection.key,
+      eventId: null,
+      candidates: offered.map(toCandidate),
+      calendarLink: 'ask',
+      needsWindowHint: nativeId === null && hint === null
+    }
+  }
+
+  /**
+   * The manual chooser's pick (`detection:meeting-picked`). The banner is hidden whatever the
+   * key. The pick is accepted when main offered that meeting, in the renderer's naming-mode set
+   * or the prompt-mode set; then it counts for the renderer's key and for the prompt-mode key,
+   * so the prompt does not ask again. `eventId` null is "None of these".
+   */
+  handleMeetingPicked(request: unknown): MeetingPickedResult {
+    this.hideBanner('meeting-detection', 'meeting_picked')
+    if (typeof request !== 'object' || request === null) return { accepted: false }
+    const { key, eventId } = request as { key?: unknown; eventId?: unknown }
+    if (typeof key !== 'string' || key.length === 0 || key.length > 4096) return { accepted: false }
+    if (
+      eventId !== null &&
+      (typeof eventId !== 'string' || eventId.length === 0 || eventId.length > 1024)
+    ) {
+      return { accepted: false }
+    }
+
+    const offered = this.offeredByKey.get(key)
+    const promptKey = this.lastPromptKey
+    const known = offered !== undefined || key === promptKey
+    const isOffered =
+      eventId === null
+        ? known
+        : (offered?.has(eventId) ?? false) || (key === promptKey && this.lastPromptIds.has(eventId))
+    if (!isOffered) return { accepted: false }
+
+    this.pickedEventIdByKey.set(key, eventId)
+    if (promptKey) this.pickedEventIdByKey.set(promptKey, eventId)
+    const prompted = new Set<string>()
+    if (promptKey) prompted.add(promptKey)
+    if (eventId) prompted.add(`event:${eventId}`)
+    this.promptedSelectionKeys = prompted
+    logAutodocEvent({
+      area: 'detection',
+      message: 'Meeting picked in the recording controls',
+      context: { choice: eventId === null ? 'none' : 'meeting' }
+    })
+    return { accepted: true }
+  }
+
   dismissPrompt(): void {
     this.clearAutoRecordPending()
     this.hideBanner('meeting-detection', 'renderer_dismiss')
@@ -392,9 +599,21 @@ export class DetectionService {
     options: Parameters<typeof showNotificationWindow>[0]
   ): void {
     const base = { bannerKind, notificationKind: options.kind ?? null, ...context }
+    // Any other banner replaces a chooser on screen.
+    if (bannerKind !== 'meeting_choice') this.chooserShownKey = null
     logAutodocEvent({ area: 'detection', message: 'Notification banner shown', context: base })
     showNotificationWindow({
       ...options,
+      onChoice: options.onChoice
+        ? (index) => {
+            logAutodocEvent({
+              area: 'detection',
+              message: 'Notification banner choice selected',
+              context: { ...base, choice: index === null ? 'none' : 'meeting' }
+            })
+            options.onChoice?.(index)
+          }
+        : undefined,
       onPrimaryAction: () => {
         logAutodocEvent({
           area: 'detection',
@@ -425,6 +644,8 @@ export class DetectionService {
   }
 
   private hideBanner(kind: NotificationKind, reason: string): void {
+    // The detection banner is the chooser too.
+    if (kind === 'meeting-detection') this.chooserShownKey = null
     hideNotificationWindow(kind, reason)
   }
 
@@ -455,51 +676,29 @@ export class DetectionService {
     })
   }
 
-  private logCalendarCandidates(
-    events: CalendarEvent[],
-    now: number,
-    chosen: CalendarEvent | null
+  /**
+   * Logs what a selection weighed, once on change. Enums, booleans and counts only: never a
+   * title, an address or an event id.
+   */
+  private logCalendarSelection(
+    eventCount: number,
+    selection: CalendarSelection,
+    appId: string | null
   ): void {
-    const inProgress = events.filter((event) => event.startTime <= now && event.endTime >= now)
-    const candidates = inProgress.map((event) => ({
-      eventId: event.id,
-      recurringEventId: event.recurringEventId ?? null,
-      isAllDay: event.isAllDay === true,
-      autoRecordEnabled: isAutoRecordEnabled(event.id, event.recurringEventId),
-      hasMeetingUrl: Boolean(event.meetingUrl),
-      meetingUrlProvider: inferProviderFromMeetingUrl(event.meetingUrl),
-      startTime: event.startTime,
-      endTime: event.endTime
-    }))
-    const timed = candidates.filter((candidate) => !candidate.isAllDay)
-    let chosenRule: string
-    if (!chosen) {
-      chosenRule = candidates.length === 0 ? 'no_in_progress_event' : 'only_all_day_events'
-    } else if (timed.length === 1) {
-      chosenRule = 'only_timed_candidate'
-    } else if (
-      timed.some((candidate) => candidate.autoRecordEnabled !== timed[0].autoRecordEnabled) &&
-      timed.find((candidate) => candidate.eventId === chosen.id)?.autoRecordEnabled
-    ) {
-      chosenRule = 'auto_record_enabled_preferred'
-    } else {
-      chosenRule = 'latest_start_time'
+    const context = {
+      mode: selection.diagnostics.mode,
+      appId,
+      calendarEventCount: eventCount,
+      selectionKind: selection.kind,
+      rule: selection.kind === 'ambiguous' ? null : selection.rule,
+      startsSoon: selection.kind === 'chosen' ? selection.startsSoon : null,
+      candidateCount: selection.diagnostics.candidates.length,
+      candidates: selection.diagnostics.candidates
     }
-    const chosenEventId = chosen?.id ?? null
-    const key = JSON.stringify({ candidates, chosenEventId })
-    if (key === this.lastCalendarCandidatesLogKey) return
-    this.lastCalendarCandidatesLogKey = key
-    logAutodocEvent({
-      area: 'detection',
-      message: 'Calendar candidates changed',
-      context: {
-        calendarEventCount: events.length,
-        candidateCount: candidates.length,
-        candidates,
-        chosenEventId,
-        chosenRule
-      }
-    })
+    const key = JSON.stringify(context)
+    if (this.lastSelectionLogKeys.get(context.mode) === key) return
+    this.lastSelectionLogKeys.set(context.mode, key)
+    logAutodocEvent({ area: 'detection', message: 'Calendar candidates changed', context })
   }
 
   private logDecision(
@@ -585,6 +784,7 @@ export class DetectionService {
         }
         const windowClosed = await this.isRecordedWindowClosed()
         const providerObservation = await this.getActiveProvider()
+        this.observeProviderSignal(providerObservation)
         const recordingState = this.recordingService.getState()
         const trackedProviderId = recordingState.trackedMeetingProviderId ?? null
         // The calendar link can name a different provider than the app that owns the recorded window
@@ -651,7 +851,7 @@ export class DetectionService {
       if (this.sourceSelectionPending) {
         const observation = await this.getActiveProvider()
         this.logProviderObservation(observation)
-        const signalKey = observation.provider ? `${observation.provider.id}:mic` : ''
+        const signalKey = this.observeProviderSignal(observation)
         if (signalKey !== this.lastProviderSignalKey) {
           this.clearAutoRecordPending()
           this.hideBanner('meeting-detection', 'provider_signal_changed')
@@ -672,35 +872,44 @@ export class DetectionService {
         return
       }
 
-      const matchingEvent = this.findInProgressEvent()
+      // The provider is read first: the app the call runs in is evidence for the selection. It
+      // never changes when the prompt appears, which depends on the meetings in progress only.
       const providerObservation = await this.getActiveProvider()
       this.logProviderObservation(providerObservation)
-      const providerSignalKey = providerObservation.provider
-        ? `${providerObservation.provider.id}:mic`
-        : ''
+      const providerSignalKey = this.observeProviderSignal(providerObservation)
+      const events = this.getCalendarEvents()
+      const selection = this.selectPromptMode(events, providerObservation.provider?.id ?? null)
+      this.lastPromptKey = selectionKey(selection)
+      this.lastPromptIds = new Set(selectionIds(selection) ?? [])
+      this.reconcileChooser(selection)
       if (this.wasRecording) {
-        this.suppressCurrentMeetingSignal(providerSignalKey, matchingEvent?.id ?? null)
+        this.suppressCurrentMeetingSignal(providerSignalKey, selection)
         this.wasRecording = false
       }
-      if (matchingEvent) {
-        await this.handleCalendarEvent(matchingEvent, providerSignalKey)
+      if (selection.kind !== 'none') {
+        await this.handleCalendarSelection(selection, providerObservation, providerSignalKey)
         return
       }
 
+      // A meeting about to start keeps today's silent branch: nothing prompts before it starts.
       const upcomingEvent = this.findUpcomingEventSoon()
       if (upcomingEvent) {
         this.logDecision('skip', 'upcoming_event_within_10_min', {
           upcomingEventId: upcomingEvent.id,
           providerId: providerObservation.provider?.id ?? null
         })
-        this.promptedCalendarEventId = null
+        this.promptedSelectionKeys.clear()
         this.resetProviderState()
         this.hideBanner('meeting-detection', 'upcoming_event_within_10_min')
         return
       }
 
-      this.promptedCalendarEventId = null
-      await this.handleAdHocDetection(providerObservation.provider, providerSignalKey)
+      this.promptedSelectionKeys.clear()
+      await this.handleAdHocDetection(
+        providerObservation.provider,
+        providerSignalKey,
+        calendarLinkForNone(selection)
+      )
     } catch (err) {
       logAutodocFailure({
         area: 'detection',
@@ -1225,41 +1434,142 @@ export class DetectionService {
     return Date.now() + this.debugNowOffsetMs
   }
 
-  private async handleCalendarEvent(
-    event: CalendarEvent,
+  /** Records the provider signal as observed, and when a new one appeared. Returns its key. */
+  private observeProviderSignal(observation: MeetingProviderObservation): string {
+    const key = observation.provider ? `${observation.provider.id}:mic` : ''
+    if (key !== this.lastObservedSignalKey) {
+      this.lastObservedSignalKey = key
+      this.providerSignalStartedAt = key ? this.getNow() : null
+    }
+    this.lastProviderObservation = { observation, at: this.getNow() }
+    return key
+  }
+
+  private isAutoRecordMeeting = (event: CalendarEvent): boolean =>
+    isAutoRecordEnabled(event.id, event.recurringEventId)
+
+  /** Prompt mode: the meetings in progress. It decides when a prompt or an auto-record happens. */
+  private selectPromptMode(events: CalendarEvent[], appId: string | null): CalendarSelection {
+    const selection = selectCurrentMeeting({
+      events,
+      now: this.getNow(),
+      appId,
+      isAutoRecordEnabled: this.isAutoRecordMeeting,
+      namingAnchor: null
+    })
+    this.logCalendarSelection(events.length, selection, appId)
+    return selection
+  }
+
+  /**
+   * Naming mode: which meeting a call that began at `anchor` belongs to. A meeting that starts
+   * within 10 minutes of the call counts too. It only picks the name; it never decides whether
+   * to prompt or record.
+   */
+  private selectNamingMode(
+    events: CalendarEvent[],
+    appId: string | null,
+    anchor: number
+  ): CalendarSelection {
+    const selection = selectCurrentMeeting({
+      events,
+      now: this.getNow(),
+      appId,
+      isAutoRecordEnabled: this.isAutoRecordMeeting,
+      namingAnchor: anchor
+    })
+    this.logCalendarSelection(events.length, selection, appId)
+    return selection
+  }
+
+  /** A chooser that no longer matches the selection is hidden, or replaced when a new tie appears. */
+  private reconcileChooser(selection: CalendarSelection): void {
+    if (this.chooserShownKey === null) return
+    if (selection.kind === 'ambiguous' && selection.key === this.chooserShownKey) return
+    this.logDecision('skip', 'meeting_choice_stale', { selectionKind: selection.kind })
+    this.hideBanner('meeting-detection', 'meeting_choice_stale')
+  }
+
+  /** What the user decided about this call's choosers ends with the call. */
+  private clearCallSelectionState(): void {
+    this.pickedEventIdByKey.clear()
+    this.dismissedCandidateIds.clear()
+  }
+
+  private async handleCalendarSelection(
+    selection: Extract<CalendarSelection, { kind: 'chosen' | 'ambiguous' }>,
+    observation: MeetingProviderObservation,
     providerSignalKey: string
   ): Promise<void> {
+    const subject =
+      selection.kind === 'chosen'
+        ? { eventId: selection.event.id }
+        : { candidateCount: selection.candidates.length }
     if (!providerSignalKey) {
-      this.logDecision('skip', 'no_provider_signal', { eventId: event.id })
+      this.logDecision('skip', 'no_provider_signal', subject)
       if (this.lastProviderSignalKey) {
         this.broadcast('detection:mic-inactive', {})
         this.lastProviderSignalKey = ''
+        this.clearCallSelectionState()
       }
       this.hideBanner('meeting-detection', 'call_ended')
       return
     }
 
     const providerId = providerSignalKey.split(':')[0]
-    if (this.shouldSuppressPrompt(providerSignalKey, event.id)) {
-      this.logDecision('skip', 'suppressed_after_manual_stop', { eventId: event.id, providerId })
+    const ids = selectionIds(selection) ?? []
+    if (this.shouldSuppressPrompt(providerSignalKey, ids)) {
+      this.logDecision('skip', 'suppressed_after_manual_stop', { ...subject, providerId })
       return
     }
 
     const providerJustActivated = providerSignalKey !== this.lastProviderSignalKey
     this.lastProviderSignalKey = providerSignalKey
+    // A new call starts with no pick and no dismissal from the one before.
+    if (providerJustActivated) this.clearCallSelectionState()
 
-    if (!providerJustActivated && this.promptedCalendarEventId === event.id) {
-      this.logDecision('skip', 'already_prompted_for_event', { eventId: event.id, providerId })
+    const key = selectionKey(selection) as string
+    const autoRecord = selection.kind === 'chosen' && selection.rule === 'auto_record'
+    if (!providerJustActivated && this.promptedSelectionKeys.has(key)) {
+      this.logDecision('skip', 'already_prompted_for_event', { ...subject, providerId })
+      return
+    }
+    // A chooser the user dismissed stays dismissed while the meetings are among those it offered.
+    // Auto-record is never held back by it.
+    if (
+      !providerJustActivated &&
+      !autoRecord &&
+      ids.length > 0 &&
+      ids.every((id) => this.dismissedCandidateIds.has(id))
+    ) {
+      this.logDecision('skip', 'already_dismissed_for_call', { ...subject, providerId })
       return
     }
 
-    this.promptedCalendarEventId = event.id
-    this.promptForCalendarEvent(event, providerSignalKey.split(':')[0])
+    if (selection.kind === 'ambiguous') {
+      this.showMeetingChooser(selection, providerId)
+      return
+    }
+
+    // The meeting in progress decides to prompt or record. The name the user sees and the
+    // recording carries comes from naming mode, which also counts a meeting about to start.
+    const naming = this.selectNamingMode(
+      this.getCalendarEvents(),
+      observation.provider?.id ?? null,
+      this.providerSignalStartedAt ?? this.getNow()
+    )
+    const namedEvent = naming.kind === 'chosen' ? naming.event : selection.event
+    this.promptedSelectionKeys = new Set([key, `event:${namedEvent.id}`])
+    this.promptForCalendarEvent(namedEvent, providerId, {
+      autoRecord,
+      eventChoice: autoRecord && namedEvent.id === selection.event.id ? 'auto_record' : 'evidence'
+    })
   }
 
   private async handleAdHocDetection(
     provider: MeetingProvider | null,
-    providerSignalKey: string
+    providerSignalKey: string,
+    calendarLink: CalendarLink
   ): Promise<void> {
     if (!provider) {
       this.logDecision('skip', 'no_provider_signal')
@@ -1281,7 +1591,7 @@ export class DetectionService {
 
     this.lastProviderSignalKey = providerSignalKey
     this.logDecision('prompt', 'ad_hoc_provider_signal', { providerId: provider.id })
-    this.showPrompt(provider.name, provider.id)
+    this.showPrompt(provider.name, provider.id, null, { calendarLink })
   }
 
   private async getActiveProvider(): Promise<MeetingProviderObservation> {
@@ -1338,7 +1648,8 @@ export class DetectionService {
   private showPrompt(
     title: string,
     providerId: string | null,
-    event: CalendarEvent | null = null
+    event: CalendarEvent | null = null,
+    extra: { calendarLink?: CalendarLink; eventChoice?: CalendarEventChoice | null } = {}
   ): void {
     const body = tMain('recording.wouldYouLikeToStart')
 
@@ -1359,21 +1670,30 @@ export class DetectionService {
         suppressAppActivationWhileVisible: true,
         onPrimaryAction: () => {
           focusMainWindow()
-          this.requestAutoRecord(title, providerId, event, true)
+          this.requestAutoRecord(title, providerId, event, true, extra)
         },
         onDismiss: () => {}
       }
     )
   }
 
-  private promptForCalendarEvent(event: CalendarEvent, detectedProviderId: string): void {
-    const providerId = inferProviderFromMeetingUrl(event.meetingUrl) ?? detectedProviderId
-    if (isAutoRecordEnabled(event.id, event.recurringEventId)) {
+  /**
+   * Prompts for, or auto-records, the meeting in progress. `event` is the meeting that names the
+   * recording (naming mode); `autoRecord` comes from the meeting in progress (prompt mode).
+   */
+  private promptForCalendarEvent(
+    event: CalendarEvent,
+    detectedProviderId: string,
+    options: { autoRecord: boolean; eventChoice: CalendarEventChoice }
+  ): void {
+    const providerId = meetingAppFromUrl(event.meetingUrl) ?? detectedProviderId
+    const extra = { calendarLink: 'event' as const, eventChoice: options.eventChoice }
+    if (options.autoRecord) {
       this.logDecision('auto_record', 'auto_record_enabled_for_event', {
         eventId: event.id,
         providerId
       })
-      this.requestAutoRecord(event.title, providerId, event, false)
+      this.requestAutoRecord(event.title, providerId, event, false, extra)
       return
     }
 
@@ -1381,14 +1701,115 @@ export class DetectionService {
       eventId: event.id,
       providerId
     })
-    this.showPrompt(event.title, providerId, event)
+    this.showPrompt(event.title, providerId, event, extra)
+  }
+
+  private choiceLabels(events: CalendarEvent[]): string[] {
+    const formatTime = new Intl.DateTimeFormat(dateLocaleForUiLanguage(getMainUiLanguage()), {
+      hour: 'numeric',
+      minute: '2-digit'
+    })
+    const titles = events.map((event) => event.title.trim().slice(0, 200))
+    const lowered = titles.map((title) => title.toLowerCase())
+    return events.map((event, index) => {
+      const time = Number.isFinite(event.startTime) ? formatTime.format(event.startTime) : ''
+      const repeated = lowered.filter((title) => title === lowered[index]).length > 1
+      if (!titles[index]) return time
+      return repeated && time ? `${titles[index]} · ${time}` : titles[index]
+    })
+  }
+
+  /** Two or more meetings in progress and nothing settles it: ask which one. */
+  private showMeetingChooser(
+    selection: Extract<CalendarSelection, { kind: 'ambiguous' }>,
+    providerId: string
+  ): void {
+    const shown = selection.candidates.slice(0, MAX_MEETING_CHOICES)
+    // The chooser is this tie's prompt; it is not shown again for it.
+    this.promptedSelectionKeys = new Set([selection.key])
+    this.chooserShownKey = selection.key
+    this.logDecision('prompt', 'meeting_choice_required', {
+      providerId,
+      candidateCount: selection.candidates.length,
+      shownCount: shown.length
+    })
+    const copy = (): { title: string; body: string; noneLabel: string; groupLabel: string } => ({
+      title: tMain('recording.whichMeetingTitle'),
+      body: tMain('recording.whichMeetingBody'),
+      noneLabel: tMain('recording.noneOfTheseMeetings'),
+      groupLabel: tMain('recording.meetingChoicesLabel')
+    })
+    const text = copy()
+    this.showBanner(
+      'meeting_choice',
+      {
+        requestId: null,
+        nextRequestId: this.autoRecordRequestId + 1,
+        providerId,
+        candidateCount: selection.candidates.length,
+        shownCount: shown.length
+      },
+      {
+        title: text.title,
+        body: text.body,
+        primaryActionLabel: '',
+        choices: {
+          items: this.choiceLabels(shown),
+          noneLabel: text.noneLabel,
+          groupLabel: text.groupLabel
+        },
+        localize: () => ({ ...copy(), primaryActionLabel: '' }),
+        kind: 'meeting-detection',
+        autoDismissMs: MEETING_CHOICE_TIMEOUT_MS,
+        // The chooser can take focus once clicked, so Escape closes it.
+        focusable: true,
+        suppressAppActivationWhileVisible: true,
+        onPrimaryAction: () => {},
+        onChoice: (index) => this.handleMeetingChoice(selection, shown, providerId, index),
+        onDismiss: () => {
+          this.chooserShownKey = null
+          for (const event of selection.candidates) this.dismissedCandidateIds.add(event.id)
+        }
+      }
+    )
+  }
+
+  private handleMeetingChoice(
+    selection: Extract<CalendarSelection, { kind: 'ambiguous' }>,
+    shown: CalendarEvent[],
+    providerId: string,
+    index: number | null
+  ): void {
+    this.chooserShownKey = null
+    const event = index === null ? null : (shown[index] ?? null)
+    this.pickedEventIdByKey.set(selection.key, event?.id ?? null)
+    // The pick is this tie's answer: a cancelled start does not bring the chooser back.
+    this.promptedSelectionKeys = new Set(
+      event ? [selection.key, `event:${event.id}`] : [selection.key]
+    )
+    focusMainWindow()
+    if (event) {
+      this.requestAutoRecord(
+        event.title,
+        meetingAppFromUrl(event.meetingUrl) ?? providerId,
+        event,
+        true,
+        { calendarLink: 'event', eventChoice: 'user_picked' }
+      )
+      return
+    }
+    this.requestAutoRecord(getMeetingProviderById(providerId)?.name ?? '', providerId, null, true, {
+      calendarLink: 'none',
+      eventChoice: 'user_picked'
+    })
   }
 
   private requestAutoRecord(
     title: string,
     providerId: string | null,
     event: CalendarEvent | null,
-    confirmed: boolean
+    confirmed: boolean,
+    extra: { calendarLink?: CalendarLink; eventChoice?: CalendarEventChoice | null } = {}
   ): void {
     const payload: DetectionAutoRecordPayload = {
       requestId: ++this.autoRecordRequestId,
@@ -1396,8 +1817,8 @@ export class DetectionService {
       hasCalendarEvent: event !== null,
       eventId: event?.id ?? null,
       recurringEventId: event?.recurringEventId ?? null,
-      calendarLink: event ? 'event' : 'unknown',
-      eventChoice: null
+      calendarLink: extra.calendarLink ?? (event ? 'event' : 'unknown'),
+      eventChoice: extra.eventChoice ?? null
     }
     this.pendingAutoRecord = { title, payload, confirmed }
     this.unconfirmedAutoRecord = confirmed
@@ -1415,16 +1836,6 @@ export class DetectionService {
       context: { ...payload, confirmedByUser: confirmed }
     })
     this.broadcast('detection:auto-record', { ...payload })
-  }
-
-  private findInProgressEvent(): CalendarEvent | null {
-    const now = this.getNow()
-    const events = this.getCalendarEvents()
-    const chosen = selectActiveCalendarEvent(events, now, (event) =>
-      isAutoRecordEnabled(event.id, event.recurringEventId)
-    )
-    this.logCalendarCandidates(events, now, chosen)
-    return chosen
   }
 
   private findUpcomingEventSoon(): CalendarEvent | null {
@@ -1445,40 +1856,51 @@ export class DetectionService {
       this.lastProviderSignalKey = ''
     }
     this.suppressedProviderSignalKey = ''
-    this.suppressedCalendarEventId = null
+    this.suppressedSelectionIds = null
+    this.clearCallSelectionState()
   }
 
-  private suppressCurrentMeetingSignal(providerSignalKey: string, eventId: string | null): void {
+  private suppressCurrentMeetingSignal(
+    providerSignalKey: string,
+    selection: CalendarSelection
+  ): void {
+    const ids = selectionIds(selection)
     this.suppressedProviderSignalKey = providerSignalKey
-    this.suppressedCalendarEventId = eventId
+    this.suppressedSelectionIds = ids ? new Set(ids) : null
     if (providerSignalKey) {
       this.lastProviderSignalKey = providerSignalKey
     }
-    if (eventId) {
-      this.promptedCalendarEventId = eventId
+    const key = selectionKey(selection)
+    if (key) {
+      this.promptedSelectionKeys = new Set([key])
     }
   }
 
-  private shouldSuppressPrompt(providerSignalKey: string, eventId: string | null): boolean {
+  /**
+   * After a manual stop the same call does not prompt again for the same meetings: a choice that
+   * is among the meetings suppressed counts as them.
+   */
+  private shouldSuppressPrompt(providerSignalKey: string, ids: string[] | null): boolean {
     if (!this.suppressedProviderSignalKey) {
       return false
     }
 
     if (providerSignalKey !== this.suppressedProviderSignalKey) {
       this.suppressedProviderSignalKey = ''
-      this.suppressedCalendarEventId = null
+      this.suppressedSelectionIds = null
       return false
     }
 
-    if (eventId === null) {
+    if (ids === null) {
       return true
     }
 
-    if (this.suppressedCalendarEventId === eventId) {
+    const suppressed = this.suppressedSelectionIds
+    if (suppressed && ids.length > 0 && ids.every((id) => suppressed.has(id))) {
       return true
     }
 
-    this.suppressedCalendarEventId = null
+    this.suppressedSelectionIds = null
     return false
   }
 
@@ -1505,16 +1927,4 @@ export class DetectionService {
       win.webContents.send(channel, payload)
     }
   }
-}
-
-function inferProviderFromMeetingUrl(meetingUrl: string | null): string | null {
-  if (!meetingUrl) return null
-
-  if (/zoom\.us/i.test(meetingUrl)) return 'zoom'
-  if (/teams\.microsoft\.com/i.test(meetingUrl)) return 'teams'
-  if (/meet\.google\.com/i.test(meetingUrl)) return 'google_meet'
-  if (/webex\.com/i.test(meetingUrl)) return 'webex'
-  if (/slack\.com/i.test(meetingUrl)) return 'slack'
-
-  return null
 }

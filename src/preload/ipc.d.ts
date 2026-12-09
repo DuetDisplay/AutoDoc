@@ -53,7 +53,10 @@ import type {
   WhisperSetupStatus,
   AppRuntimeInfo,
   AppStorageInfo,
+  CurrentMeetingSelection,
   DetectionAutoRecordPayload,
+  MeetingPickedRequest,
+  MeetingPickedResult,
   DetectionAutoStopPayload,
   DetectionAutoStopCancelledPayload,
   TranscriptionStatusPayload,
@@ -289,6 +292,9 @@ export interface IpcInvokeEvents {
   'detection:dismiss': []
   'detection:source-selection-required': [requestId: number]
   'detection:auto-record-started': [requestId: number]
+  /** `windowHint`: the meeting app the renderer read from the window it would record. */
+  'detection:current-meeting': [windowHint?: string | null]
+  'detection:meeting-picked': [request: MeetingPickedRequest]
   'speakers:get': [meetingId: string]
   'speakers:rename': [meetingId: string, speakerId: string, newLabel: string]
   'prefs:get-onboarding-complete': []
@@ -485,6 +491,8 @@ export interface IpcInvokeReturns {
   'detection:dismiss': void
   'detection:source-selection-required': void
   'detection:auto-record-started': void
+  'detection:current-meeting': CurrentMeetingSelection
+  'detection:meeting-picked': MeetingPickedResult
   'speakers:get': SpeakerMap
   'speakers:rename': void
   'prefs:get-onboarding-complete': boolean

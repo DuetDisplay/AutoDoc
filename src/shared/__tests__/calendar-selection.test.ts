@@ -923,8 +923,8 @@ describe('selectCurrentMeeting: diagnostics', () => {
   })
 })
 
-describe('selectActiveCalendarEvent (existing behaviour)', () => {
-  it('still picks auto-record first, then the latest start, and ignores all-day events', () => {
+describe('selectActiveCalendarEvent (prompt-mode wrapper)', () => {
+  it('picks auto-record first and ignores all-day events', () => {
     const events = [
       meeting('early', '10:00', '11:00'),
       meeting('late', '10:20', '11:00'),
@@ -932,7 +932,30 @@ describe('selectActiveCalendarEvent (existing behaviour)', () => {
       meeting('allday', '00:00', '23:59', { isAllDay: true })
     ]
     expect(selectActiveCalendarEvent(events, at('10:30'))?.id).toBe('auto')
-    expect(selectActiveCalendarEvent(events.slice(0, 2), at('10:30'))?.id).toBe('late')
     expect(selectActiveCalendarEvent([events[3]], at('10:30'))).toBeNull()
+  })
+
+  it('returns null for an ambiguous choice instead of guessing the latest start', () => {
+    const tie = [meeting('early', '10:00', '11:00'), meeting('late', '10:20', '11:00')]
+    expect(prompt(tie, '10:30').kind).toBe('ambiguous')
+    expect(selectActiveCalendarEvent(tie, at('10:30'))).toBeNull()
+  })
+
+  it('returns the meeting the evidence settles, skips declined ones and never a meeting that has not started', () => {
+    const settled = [
+      meeting('declined', '10:00', '11:00', { selfResponse: 'declined' }),
+      meeting('attended', '10:00', '11:00', { selfResponse: 'accepted' }),
+      meeting('soon', '10:35', '11:30')
+    ]
+    expect(selectActiveCalendarEvent(settled, at('10:30'))?.id).toBe('attended')
+    expect(selectActiveCalendarEvent([settled[2]], at('10:30'))).toBeNull()
+    // Its auto-record callback is honoured.
+    expect(
+      selectActiveCalendarEvent(
+        [meeting('a', '10:00', '11:00'), meeting('b', '10:00', '11:00', { title: 'B' })],
+        at('10:30'),
+        (event) => event.id === 'b'
+      )?.id
+    ).toBe('b')
   })
 })

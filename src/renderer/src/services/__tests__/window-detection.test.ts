@@ -11,7 +11,7 @@ import { createCalendarEvent } from '../../test/fixtures'
 import type { RecordingSource } from '../../../../shared/types'
 
 describe('detectMeetingWindow', () => {
-  it('ignores all-day blocks and prefers auto-record over a later timed event', () => {
+  it('ignores all-day blocks, prefers auto-record, and names nothing when two meetings tie', () => {
     const now = Date.now()
     const timed = createCalendarEvent({
       id: 'auto',
@@ -28,12 +28,13 @@ describe('detectMeetingWindow', () => {
     const allDay = { ...timed, id: 'home', isAllDay: true }
     expect(findActiveCalendarEvent([allDay, later, timed], now)?.id).toBe('auto')
     expect(findActiveCalendarEvent([allDay], now)).toBeNull()
+    // Two meetings and nothing to tell them apart: ask, do not guess the later start.
     expect(
       findActiveCalendarEvent(
         [timed, later].map((event) => ({ ...event, autoRecord: 'off' })),
         now
-      )?.id
-    ).toBe('later')
+      )
+    ).toBeNull()
   })
   const sources: RecordingSource[] = [
     { id: 'w:1', name: 'Zoom Meeting - Sprint Planning', thumbnailDataUrl: '' },
