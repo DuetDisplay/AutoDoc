@@ -2165,20 +2165,23 @@ export function registerRecordingIpc(
 
   /**
    * The title saved with the chosen event comes from main's own calendar cache, never from the
-   * renderer, so it is the event's title as the calendar gave it.
+   * renderer, so it is the event's title as the calendar gave it. An event link whose id is not
+   * in that cache is not trusted: it is downgraded to "unknown", so no id is saved and the
+   * recording is matched by start time as before.
    */
   function withChosenEventTitle(
     trackingContext: RecordingTrackingContext | null
   ): RecordingTrackingContext | null {
     if (!trackingContext) return null
-    const eventId =
-      trackingContext.calendarLink === 'event' ? trackingContext.selectionEventId : null
-    const title = eventId
-      ? getCachedCalendarEvents()
-          .find((event) => event.id === eventId)
-          ?.title?.trim()
+    if (trackingContext.calendarLink !== 'event') {
+      return { ...trackingContext, calendarTitle: null }
+    }
+    const eventId = trackingContext.selectionEventId
+    const known = eventId
+      ? getCachedCalendarEvents().find((event) => event.id === eventId)
       : undefined
-    return { ...trackingContext, calendarTitle: title || null }
+    if (!known) return { ...trackingContext, calendarLink: 'unknown', calendarTitle: null }
+    return { ...trackingContext, calendarTitle: known.title?.trim() || null }
   }
 
   ipcMain.handle(

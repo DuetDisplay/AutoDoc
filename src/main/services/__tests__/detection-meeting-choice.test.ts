@@ -130,10 +130,11 @@ describe('DetectionService meeting choice', () => {
       expect(shown()[0]).toMatchObject({
         kind: 'meeting-detection',
         suppressAppActivationWhileVisible: true,
-        focusable: true,
         choices: { items: expect.any(Array) }
       })
       expect(shown()[0].choices.items).toHaveLength(2)
+      // Mouse-only like every banner: it never asks for key focus.
+      expect(shown()[0].focusable).not.toBe(true)
       expect(sent('detection:auto-record')).toHaveLength(0)
       expect(decisionReasons()).toContain('meeting_choice_required')
     })
@@ -302,6 +303,176 @@ describe('DetectionService meeting choice', () => {
       events = [...events, makeEvent('z', -1 * MIN)]
       await service.debugPollNow()
       expect(shown().length + sent('detection:auto-record').length).toBeGreaterThan(0)
+    })
+  })
+
+  describe('joining a back-to-back meeting early', () => {
+    // 10:55: A (10:00-11:00) is in progress, S (11:00-12:00) is next. The call starts now.
+    const backToBack = (): void => {
+      events = [
+        makeEvent('A', -55 * MIN, { endTime: Date.now() + 5 * MIN }),
+        makeEvent('S', 5 * MIN, { title: 'Synthetic S' })
+      ]
+    }
+
+    it('still auto-records S at 11:00 when the 10:55 prompt already named S', async () => {
+      backToBack()
+      mocks.isAutoRecordEnabled.mockImplementation((id: string) => id === 'S')
+      const service = newService()
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
+      expect(shown()[0].title).toBe('Synthetic S')
+      expect(sent('detection:auto-record')).toHaveLength(0)
+
+      await service.debugPollNow(6 * MIN)
+      expect(sent('detection:auto-record')).toEqual([
+        expect.objectContaining({ eventId: 'S', eventChoice: 'auto_record', calendarLink: 'event' })
+      ])
+    })
+
+    it('does not prompt again at 11:00 for a meeting the 10:55 prompt already named', async () => {
+      backToBack()
+      const service = newService()
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
+      expect(shown()[0].title).toBe('Synthetic S')
+
+      await service.debugPollNow(6 * MIN)
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
+      expect(sent('detection:auto-record')).toHaveLength(0)
+      expect(decisionReasons()).toContain('already_prompted_for_event')
+    })
+
+    it('auto-records S at 11:00 after the user dismissed the 10:55 prompt', async () => {
+      backToBack()
+      mocks.isAutoRecordEnabled.mockImplementation((id: string) => id === 'S')
+      const service = newService()
+      await service.debugPollNow()
+      shown()[0].onDismiss('user')
+      await service.debugPollNow(6 * MIN)
+      expect(sent('detection:auto-record')).toEqual([expect.objectContaining({ eventId: 'S' })])
+    })
+
+    it('auto-records S only once', async () => {
+      backToBack()
+      mocks.isAutoRecordEnabled.mockImplementation((id: string) => id === 'S')
+      const service = newService()
+      await service.debugPollNow()
+      await service.debugPollNow(6 * MIN)
+      await service.debugPollNow()
+      expect(sent('detection:auto-record')).toHaveLength(1)
+    })
+  })
+
+  describe('a chosen meeting that is no longer offerable', () => {
+    it('is not recorded when the chooser is answered after the meeting ended', async () => {
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const banner = shown()[0]
+      const index = banner.choices.items.findIndex((label: string) => label.includes('a'))
+      // a ended 10 minutes from now; the click arrives late.
+      vi.advanceTimersByTime(11 * MIN)
+      banner.onChoice(index)
+      expect(sent('detection:auto-record')).toHaveLength(0)
+    })
+
+    it('is not recorded when the meeting was cancelled or declined meanwhile', async () => {
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const banner = shown()[0]
+      const index = banner.choices.items.findIndex((label: string) => label.includes('b'))
+      events = [events[0], { ...events[1], isCancelled: true }]
+      banner.onChoice(index)
+      expect(sent('detection:auto-record')).toHaveLength(0)
+    })
+
+    it('is recorded with the current copy of the meeting while it is still offerable', async () => {
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const banner = shown()[0]
+      const index = banner.choices.items.findIndex((label: string) => label.includes('b'))
+      banner.onChoice(index)
+      expect(sent('detection:auto-record')).toEqual([expect.objectContaining({ eventId: 'b' })])
+    })
+  })
+
+  describe('call state ends with the call', () => {
+    it('forgets a pick once the recording it started has ended, with or without a native signal', async () => {
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
+      const service = newService()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'a' })).toEqual({
+        accepted: true
+      })
+      await expect(service.getCurrentMeetingSelection('zoom')).resolves.toMatchObject({
+        kind: 'chosen',
+        eventId: 'a'
+      })
+
+      isRecording = true
+      await service.debugPollNow()
+      isRecording = false
+      await service.debugPollNow()
+      await expect(service.getCurrentMeetingSelection('zoom')).resolves.toMatchObject({
+        kind: 'ambiguous'
+      })
+    })
+
+    it('forgets what was offered when a native call ends', async () => {
+      events = [makeEvent('x', 4 * MIN), makeEvent('y', 5 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const offered = await service.getCurrentMeetingSelection()
+      expect(offered.kind).toBe('ambiguous')
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      await service.debugPollNow()
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'y' })).toEqual({
+        accepted: false
+      })
+    })
+  })
+
+  describe('logs', () => {
+    it('never contain event ids, recurring ids, titles or links', async () => {
+      const secretEvents = [
+        makeEvent('SECRET-ID-A', -20 * MIN, {
+          recurringEventId: 'SECRET-SERIES',
+          title: 'Secret title A'
+        }),
+        makeEvent('SECRET-ID-B', -15 * MIN, { recurringEventId: 'SECRET-SERIES-B' })
+      ]
+      events = secretEvents
+      const service = newService()
+      await service.debugPollNow()
+      expect(shown()[0].choices).toBeDefined()
+      shown()[0].onChoice(0)
+      // Auto-record, a start prompt, an upcoming meeting and a source-selection banner.
+      events = [
+        {
+          ...secretEvents[0],
+          autoRecord: 'once',
+          meetingUrl: 'https://zoom.us/j/999999999'
+        }
+      ]
+      mocks.isAutoRecordEnabled.mockReturnValue(true)
+      const other = newService()
+      await other.debugPollNow()
+      other.showSourceSelectionPrompt(1)
+      events = [makeEvent('SECRET-SOON', 5 * MIN)]
+      mocks.isAutoRecordEnabled.mockReturnValue(false)
+      const soon = newService()
+      await soon.debugPollNow()
+
+      const logged = JSON.stringify(mocks.logAutodocEvent.mock.calls)
+      expect(logged.length).toBeGreaterThan(100)
+      for (const secret of ['SECRET', 'zoom.us/j', 'Secret title']) {
+        expect(logged).not.toContain(secret)
+      }
     })
   })
 
@@ -482,8 +653,10 @@ describe('DetectionService meeting choice', () => {
       events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
     })
 
-    it('hides the banner whatever the request, and rejects malformed or unoffered picks', async () => {
+    it('rejects malformed or unoffered picks without touching the banner', async () => {
       const service = newService()
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
       const bad: unknown[] = [
         null,
         'x',
@@ -492,16 +665,16 @@ describe('DetectionService meeting choice', () => {
         { key: '', eventId: 'a' },
         { key: 'ambiguous:a,b', eventId: 7 },
         { key: 'ambiguous:a,b', eventId: '' },
-        { key: 'ambiguous:a,b', eventId: 'a' } // nothing was offered for this key yet
+        { key: 'ambiguous:a,b', eventId: 'not-offered' },
+        { key: 'never-offered', eventId: null }
       ]
       for (const request of bad) {
-        mocks.hideNotificationWindow.mockClear()
         expect(service.handleMeetingPicked(request)).toEqual({ accepted: false })
-        expect(mocks.hideNotificationWindow).toHaveBeenCalledWith(
-          'meeting-detection',
-          expect.any(String)
-        )
       }
+      expect(mocks.hideNotificationWindow).not.toHaveBeenCalledWith(
+        'meeting-detection',
+        'meeting_picked'
+      )
     })
 
     it('accepts a meeting main offered, rejects one it did not, and then does not prompt again', async () => {
@@ -561,7 +734,7 @@ describe('DetectionService meeting choice', () => {
       })
     })
 
-    it('hides the chooser banner on screen', async () => {
+    it('hides the chooser banner on screen once the pick is accepted', async () => {
       const service = newService()
       await service.debugPollNow()
       const offered = await service.getCurrentMeetingSelection('zoom')
@@ -571,6 +744,19 @@ describe('DetectionService meeting choice', () => {
         'meeting-detection',
         'meeting_picked'
       )
+    })
+
+    it('hides nothing when no chooser is on screen, so a start or select-window prompt stays', async () => {
+      const service = newService()
+      await service.debugPollNow()
+      // The chooser is closed (dismissed); whatever banner is up now is not the chooser.
+      shown()[0].onDismiss()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      mocks.hideNotificationWindow.mockClear()
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'a' })).toEqual({
+        accepted: true
+      })
+      expect(mocks.hideNotificationWindow).not.toHaveBeenCalled()
     })
   })
 })

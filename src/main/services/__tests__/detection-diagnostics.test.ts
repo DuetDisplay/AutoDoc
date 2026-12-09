@@ -219,7 +219,7 @@ describe('DetectionService diagnostics', () => {
     await service.debugPollNow()
     await service.debugPollNow()
     expect(decisions()).toEqual([
-      { decision: 'skip', reason: 'no_provider_signal', eventId: 'timed' }
+      { decision: 'skip', reason: 'no_provider_signal', hasEvent: true }
     ])
 
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
@@ -230,13 +230,13 @@ describe('DetectionService diagnostics', () => {
       {
         decision: 'prompt',
         reason: 'calendar_event_without_auto_record',
-        eventId: 'timed',
+        hasEvent: true,
         providerId: 'slack'
       },
       {
         decision: 'skip',
         reason: 'already_prompted_for_event',
-        eventId: 'timed',
+        hasEvent: true,
         providerId: 'slack'
       }
     ])
@@ -253,7 +253,7 @@ describe('DetectionService diagnostics', () => {
       {
         decision: 'skip',
         reason: 'upcoming_event_within_10_min',
-        upcomingEventId: 'soon',
+        hasUpcomingEvent: true,
         providerId: 'zoom'
       }
     ])
@@ -291,7 +291,7 @@ describe('DetectionService diagnostics', () => {
       {
         decision: 'skip',
         reason: 'suppressed_after_manual_stop',
-        eventId: 'timed',
+        hasEvent: true,
         providerId: 'slack'
       }
     ])
@@ -308,7 +308,6 @@ describe('DetectionService diagnostics', () => {
         notificationKind: 'meeting-detection',
         requestId: null,
         nextRequestId: 1,
-        eventId: 'timed',
         providerId: 'slack',
         hasCalendarEvent: true
       }
@@ -325,7 +324,7 @@ describe('DetectionService diagnostics', () => {
     ])
     expect(logged('Notification banner primary action clicked')).toHaveLength(1)
     expect(logged('Auto-record requested')).toEqual([
-      expect.objectContaining({ requestId: 1, eventId: 'timed', confirmedByUser: true })
+      expect.objectContaining({ requestId: 1, hasEventId: true, confirmedByUser: true })
     ])
   })
 
@@ -345,7 +344,7 @@ describe('DetectionService diagnostics', () => {
       bannerKind: 'select_window',
       notificationKind: 'meeting-detection',
       requestId: 1,
-      eventId: 'timed',
+      hasCalendarEvent: true,
       providerId: 'slack'
     })
     selectBanner.onPrimaryAction()
@@ -360,7 +359,7 @@ describe('DetectionService diagnostics', () => {
       bannerKind: 'recording_started',
       notificationKind: 'recording-started',
       requestId: 1,
-      eventId: 'timed'
+      hasCalendarEvent: true
     })
     mocks.showNotificationWindow.mock.calls[1][0].onDismiss('timeout')
     expect(logged('Notification banner auto-dismissed by timeout')).toEqual([

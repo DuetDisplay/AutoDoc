@@ -75,11 +75,6 @@ interface NotificationOptions {
   choices?: NotificationChoices
   /** The index of the chosen item, or null for "None of these". Only valid indexes arrive. */
   onChoice?: (index: number | null) => void
-  /**
-   * Whether the window can take key focus. Off by default so a notification never takes the
-   * keyboard from a call. A chooser turns it on so Esc closes it once the user has clicked it.
-   */
-  focusable?: boolean
   onDismiss: (reason: NotificationDismissReason) => void
   /** Called when the app (not the user) hides or replaces this notification. */
   onHidden?: (reason: NotificationHideReason) => void
@@ -215,10 +210,9 @@ export function showNotificationWindow(options: NotificationOptions): void {
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false, // We draw our own shadow via CSS
-    focusable: options.focusable === true,
-    // The first click on a chooser that is not the active window must press the button, not
-    // just activate the window.
-    ...(process.platform === 'darwin' && choices ? { acceptFirstMouse: true } : {}),
+    // Never focusable, the chooser included: a click must not activate AutoDoc or take the
+    // keyboard from the call. The chooser is mouse-only.
+    focusable: false,
     show: false,
     webPreferences: {
       nodeIntegration: true,
@@ -619,10 +613,6 @@ export function showNotificationWindow(options: NotificationOptions): void {
     document.getElementById('dismiss').onclick = () => dismiss('notification:dismiss');
     document.querySelectorAll('.btn-choice').forEach((button) => {
       button.onclick = () => ipcRenderer.send('notification:choice', Number(button.dataset.index));
-    });
-    // Only a window that has key focus sees this: the chooser can take focus once it is clicked.
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') dismiss('notification:dismiss');
     });
   </script>
 </body>

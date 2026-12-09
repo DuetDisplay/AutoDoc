@@ -253,15 +253,40 @@ describe('detectMeetingWindow', () => {
       })
     })
 
-    it('links a manual recording to the wrapper event, and leaves the link unset when there is none', () => {
+    it('leaves a manual recording unlinked, so it is still matched by start time', () => {
       const event = createCalendarEvent({ id: 'evt-12' })
       expect(
         buildRecordingTrackingContext(source, null, buildRecordingSelectionContext(event))
-      ).toMatchObject({ selectionEventId: 'evt-12', calendarLink: 'event' })
+      ).not.toHaveProperty('calendarLink')
       expect(
         buildRecordingTrackingContext(source, null, buildRecordingSelectionContext(null))
       ).not.toHaveProperty('calendarLink')
       expect(buildRecordingTrackingContext(source, null)).not.toHaveProperty('calendarLink')
+    })
+  })
+
+  describe('manual Record between back-to-back meetings', () => {
+    it('does not pin the meeting that is ending: no link is saved, so the start-time match still names the next one', () => {
+      const source: RecordingSource = { id: 'w:1', name: 'Zoom Meeting', thumbnailDataUrl: '' }
+      const now = Date.now()
+      const ending = createCalendarEvent({
+        id: 'ending',
+        startTime: now - 58 * 60_000,
+        endTime: now + 2 * 60_000
+      })
+      const next = createCalendarEvent({
+        id: 'next',
+        startTime: now + 2 * 60_000,
+        endTime: now + 62 * 60_000
+      })
+      const active = findActiveCalendarEvent([ending, next], now)
+      expect(active?.id).toBe('ending')
+      const context = buildRecordingTrackingContext(
+        source,
+        null,
+        buildRecordingSelectionContext(active)
+      )
+      expect(context).not.toHaveProperty('calendarLink')
     })
   })
 

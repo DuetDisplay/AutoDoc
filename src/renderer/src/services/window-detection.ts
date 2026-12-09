@@ -272,9 +272,9 @@ export function buildRecordingSelectionContext(
   return {
     eventId: event?.id ?? null,
     recurringEventId: event?.recurringEventId ?? null,
-    providerHint: inferProviderHint(event?.meetingUrl) ?? fallbackProviderId,
-    // Without an event the link stays unset: the recording is matched by start time as before.
-    ...(event ? { calendarLink: 'event' as const } : {})
+    providerHint: inferProviderHint(event?.meetingUrl) ?? fallbackProviderId
+    // The link stays unset on this path: a manual recording is still matched by start time, as
+    // before. The meeting step sets it from the main process's answer.
   }
 }
 

@@ -740,27 +740,21 @@ describe('notification window meeting chooser', () => {
     expect(onChoice).not.toHaveBeenCalled()
   })
 
-  it('closes on Escape from the page and on the dismiss button', () => {
+  it('closes with the dismiss button and has no keyboard handling', () => {
     const onDismiss = vi.fn()
     showTestNotification({ choices: choices(['a']), onChoice: vi.fn(), onDismiss })
-    expect(pageOf()).toContain("event.key === 'Escape'")
+    expect(pageOf()).not.toContain('keydown')
     mocks.ipcHandlers.get('notification:dismiss')?.()
     expect(onDismiss).toHaveBeenCalledWith('user')
   })
 
-  it('stays unfocusable unless the caller asks, and accepts the first click on macOS only for a chooser', () => {
-    setPlatform('darwin')
-    showTestNotification({ kind: 'notes-ready' })
-    expect(mocks.windows[0].options).toMatchObject({ focusable: false })
-    expect(mocks.windows[0].options).not.toHaveProperty('acceptFirstMouse')
-
-    showTestNotification({ choices: choices(['a']), onChoice: vi.fn(), focusable: true })
-    expect(mocks.windows[1].options).toMatchObject({ focusable: true, acceptFirstMouse: true })
-
-    setPlatform('win32')
-    showTestNotification({ choices: choices(['a']), onChoice: vi.fn(), focusable: true })
-    expect(mocks.windows[2].options).toMatchObject({ focusable: true })
-    expect(mocks.windows[2].options).not.toHaveProperty('acceptFirstMouse')
+  it('stays unfocusable and mouse-only, the chooser included, on every platform', () => {
+    for (const [index, platform] of (['darwin', 'win32'] as const).entries()) {
+      setPlatform(platform)
+      showTestNotification({ choices: choices(['a']), onChoice: vi.fn() })
+      expect(mocks.windows[index].options).toMatchObject({ focusable: false })
+      expect(mocks.windows[index].options).not.toHaveProperty('acceptFirstMouse')
+    }
   })
 
   it('re-renders the title, the none label and the group label when the language changes', async () => {

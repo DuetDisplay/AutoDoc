@@ -2580,13 +2580,27 @@ describe('recording calendar event choice', () => {
     expect(unknown.startPersist).not.toHaveProperty('calendarEventId')
   })
 
-  it('saves the id even when the event is not in main cache yet, without a title', async () => {
-    const { startPersist } = await startWith(
-      trackingContext({ selectionEventId: 'evt-12', calendarLink: 'event' }),
-      []
+  it('does not trust an event id main does not know: no id is saved, so the start-time match applies', async () => {
+    const { startPersist, recordingService, stopActiveRecording } = await startWith(
+      trackingContext({
+        selectionEventId: 'evt-forged',
+        calendarLink: 'event',
+        calendarTitle: 'Renderer says this'
+      }),
+      [syntheticEvent('evt-11', 'Eleven')]
     )
-    expect(startPersist).toMatchObject({ calendarEventId: 'evt-12' })
+    expect(startPersist).toBeDefined()
+    expect(startPersist).not.toHaveProperty('calendarEventId')
     expect(startPersist).not.toHaveProperty('calendarTitle')
+    expect(recordingService.getState()).toMatchObject({ calendarLink: 'unknown' })
+    expect(recordingService.getState().calendarEventId).toBeUndefined()
+
+    vi.mocked(encryptJSON).mockClear()
+    stopActiveRecording()
+    await vi.waitFor(() => expect(encryptJSON).toHaveBeenCalled())
+    for (const [metadata] of vi.mocked(encryptJSON).mock.calls) {
+      expect(metadata).not.toHaveProperty('calendarEventId')
+    }
   })
 
   it('does not pass the saved id to the start diagnostics match', async () => {
