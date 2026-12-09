@@ -13,7 +13,12 @@ import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
 import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
 import type { UpdateStatus } from '../../../preload/ipc.d'
-import type { AppRuntimeInfo, AppStorageInfo, CalendarAccount } from '../../../shared/types'
+import type {
+  AppRuntimeInfo,
+  AppStorageInfo,
+  CalendarAccount,
+  CalendarProviderType
+} from '../../../shared/types'
 import {
   DEFAULT_MEETING_LANGUAGE,
   isMeetingLanguageAvailable,
@@ -290,7 +295,7 @@ export function Settings() {
     setConnecting(connectingProvider !== null)
   }, [connectingProvider, setConnecting])
 
-  const handleConnect = (provider: 'google' | 'microsoft' | 'local-outlook') => {
+  const handleConnect = (provider: CalendarProviderType) => {
     recordDiagnosticAction({
       category: 'settings',
       action: 'calendar_connect_requested',

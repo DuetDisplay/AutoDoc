@@ -10,7 +10,7 @@ import { useRecordingActions } from '../hooks/useRecording'
 import { useToastStore } from '../stores/toast'
 import { trackEvent } from '../services/analytics'
 import { recordDiagnosticAction } from '../services/diagnostic-trail'
-import type { CalendarEvent } from '../../../shared/types'
+import type { CalendarEvent, CalendarProviderType } from '../../../shared/types'
 import { ROUTES } from '../../../shared/constants'
 import { FeedbackPromptSlot } from '../components/FeedbackPromptSlot'
 import { useI18n } from '../services/i18n'
@@ -140,7 +140,7 @@ export function Upcoming({
     return () => window.clearTimeout(timer)
   }, [calendarEventsChecked])
 
-  const handleConnect = (provider: 'google' | 'microsoft' | 'local-outlook') => {
+  const handleConnect = (provider: CalendarProviderType) => {
     recordDiagnosticAction({
       category: 'calendar',
       action: 'calendar_connect_requested',

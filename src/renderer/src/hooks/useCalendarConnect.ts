@@ -1,10 +1,8 @@
 import { useT } from '../services/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CalendarAccount } from '../../../shared/types'
+import type { CalendarAccount, CalendarProviderType } from '../../../shared/types'
 import { OUTLOOK_STARTING_MESSAGE } from '../../../shared/calendar-errors'
 import { recordPersistentDiagnosticAction } from '../services/diagnostic-trail'
-
-type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook'
 
 interface UseCalendarConnectOptions {
   /** Called after a connection completes and is still the active attempt. */

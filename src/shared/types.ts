@@ -58,9 +58,11 @@ export interface LocalOutlookAvailability {
   outlookInstalled: boolean
 }
 
+export type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
+
 export interface CalendarAccount {
   id: string
-  provider: 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
+  provider: CalendarProviderType
   email: string
   connectedAt: number
   syncIssue?: 'unsupported-mailbox' | 'reconnect-required' | null
@@ -106,7 +108,7 @@ export interface CalendarEvent {
   id: string // `{provider}_{externalId}` — unique across providers
   externalId: string // provider's native event ID
   accountId: string // which connected account owns this event
-  provider: 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar' // source provider
+  provider: CalendarProviderType // source provider
   recurringEventId: string | null
   title: string
   startTime: number

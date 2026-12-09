@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerCalendarIpc } from '../calendar-ipc'
 import { setAutoRecord } from '../../services/auto-record-store'
-import type { CalendarEvent, AutoRecordMode } from '../../../shared/types'
+import type { CalendarEvent, AutoRecordMode, CalendarProviderType } from '../../../shared/types'
 import type { CalendarManager } from '../../services/calendar-manager'
 import { OutlookNotRunningError } from '../../services/calendar-error-classification'
 
@@ -54,7 +54,7 @@ describe('calendar IPC', () => {
 
     const connectHandler = handle.mock.calls.find(
       ([channel]) => channel === 'calendar:connect'
-    )?.[1] as ((_event: unknown, provider: 'google' | 'microsoft') => Promise<unknown>) | undefined
+    )?.[1] as ((_event: unknown, provider: CalendarProviderType) => Promise<unknown>) | undefined
 
     await expect(connectHandler?.({}, 'google')).rejects.toThrow('Calendar connection cancelled')
 
@@ -94,7 +94,7 @@ describe('calendar IPC', () => {
 
     const connectHandler = handle.mock.calls.find(
       ([channel]) => channel === 'calendar:connect'
-    )?.[1] as ((_event: unknown, provider: 'google' | 'microsoft') => Promise<unknown>) | undefined
+    )?.[1] as ((_event: unknown, provider: CalendarProviderType) => Promise<unknown>) | undefined
 
     await expect(connectHandler?.({}, 'google')).rejects.toThrow('Calendar OAuth is not configured')
 
@@ -125,7 +125,7 @@ describe('calendar IPC', () => {
 
     const connectHandler = handle.mock.calls.find(
       ([channel]) => channel === 'calendar:connect'
-    )?.[1] as ((_event: unknown, provider: 'google' | 'microsoft') => Promise<unknown>) | undefined
+    )?.[1] as ((_event: unknown, provider: CalendarProviderType) => Promise<unknown>) | undefined
 
     await expect(connectHandler?.({}, 'microsoft')).rejects.toThrow(
       'Provider rejected OAuth request'
@@ -211,4 +211,174 @@ describe('calendar IPC', () => {
       expect(events.every((event) => event.autoRecord === 'off')).toBe(true)
     }
   )
+  describe('calendar choice', () => {
+    type Handler = (...args: unknown[]) => Promise<unknown>
+    const handler = (channel: string): Handler =>
+      handle.mock.calls.find(([name]) => name === channel)![1] as Handler
+    const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
+    function managerWith(overrides: Record<string, unknown> = {}) {
+      let revision = 0
+      const manager = {
+        listCalendars: vi.fn(),
+        setSelectedCalendars: vi.fn(async (accountId: string, ids: string[]) => {
+          revision++
+          return {
+            id: accountId,
+            provider: 'google',
+            email: 'a@example.test',
+            selectedCalendarIds: ids
+          }
+        }),
+        fetchAllUpcomingEvents: vi.fn(async () => []),
+        getAccountRevision: vi.fn(() => revision),
+        getAccounts: vi.fn(() => []),
+        startSync: vi.fn(),
+        connect: vi.fn(async () => ({ id: 'a1', provider: 'google', email: 'a@example.test' })),
+        ...overrides
+      }
+      return {
+        manager,
+        asManager: manager as unknown as CalendarManager,
+        bumpRevision: () => {
+          revision++
+        }
+      }
+    }
+
+    it('lists calendars through the manager', async () => {
+      const list = { status: 'ok', calendars: [], selectedIds: [] }
+      const { manager, asManager } = managerWith({ listCalendars: vi.fn(async () => list) })
+      registerCalendarIpc(asManager)
+
+      await expect(handler('calendar:list-calendars')({}, 'a1')).resolves.toBe(list)
+
+      expect(manager.listCalendars).toHaveBeenCalledWith('a1')
+    })
+
+    it('rejects a calendar list request without an account id', async () => {
+      const { manager, asManager } = managerWith()
+      registerCalendarIpc(asManager)
+
+      await expect(handler('calendar:list-calendars')({}, 42)).rejects.toThrow('Invalid')
+
+      expect(manager.listCalendars).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['not an array', 'work'],
+      ['null', null],
+      ['an array with a non-string', ['work', 3]],
+      ['an array with an object', [{ id: 'work' }]]
+    ])('rejects a calendar choice that is %s', async (_label, ids) => {
+      const { manager, asManager } = managerWith()
+      registerCalendarIpc(asManager)
+
+      await expect(handler('calendar:set-selected-calendars')({}, 'a1', ids)).rejects.toThrow(
+        'Invalid calendar selection'
+      )
+
+      expect(manager.setSelectedCalendars).not.toHaveBeenCalled()
+    })
+
+    it('returns as soon as the choice is saved, before the refresh finishes', async () => {
+      const fetch = Promise.withResolvers<CalendarEvent[]>()
+      const { manager, asManager } = managerWith({
+        fetchAllUpcomingEvents: vi.fn(() => fetch.promise)
+      })
+      registerCalendarIpc(asManager)
+
+      const account = await handler('calendar:set-selected-calendars')({}, 'a1', ['work'])
+
+      expect(account).toMatchObject({ id: 'a1', selectedCalendarIds: ['work'] })
+      expect(manager.setSelectedCalendars).toHaveBeenCalledWith('a1', ['work'])
+      expect(manager.fetchAllUpcomingEvents).toHaveBeenCalledTimes(1)
+      expect(send).not.toHaveBeenCalled()
+
+      fetch.resolve([])
+      await flush()
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [])
+    })
+
+    it('does not publish a refresh that a newer choice overtook', async () => {
+      const first = Promise.withResolvers<CalendarEvent[]>()
+      const second = Promise.withResolvers<CalendarEvent[]>()
+      const stale = { id: 'stale' } as CalendarEvent
+      const fresh = { id: 'fresh' } as CalendarEvent
+      const { asManager } = managerWith({
+        fetchAllUpcomingEvents: vi
+          .fn()
+          .mockReturnValueOnce(first.promise)
+          .mockReturnValueOnce(second.promise)
+      })
+      registerCalendarIpc(asManager)
+      const save = handler('calendar:set-selected-calendars')
+
+      await save({}, 'a1', ['work'])
+      await save({}, 'a1', ['work', 'team'])
+      // The older refresh settles last; it must not replace the newer choice's events.
+      second.resolve([fresh])
+      await flush()
+      first.resolve([stale])
+      await flush()
+
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'fresh' })
+      ])
+    })
+
+    it('logs and does not throw when the refresh after a choice fails', async () => {
+      const { asManager } = managerWith({
+        fetchAllUpcomingEvents: vi.fn(async () => {
+          throw new Error('network down')
+        })
+      })
+      registerCalendarIpc(asManager)
+
+      await expect(
+        handler('calendar:set-selected-calendars')({}, 'a1', ['work'])
+      ).resolves.toBeDefined()
+      await flush()
+
+      expect(logAutodocFailure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          area: 'calendar',
+          context: { reason: 'selection-changed' }
+        })
+      )
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('does not publish the refresh after connecting when the choice changed meanwhile', async () => {
+      const fetch = Promise.withResolvers<CalendarEvent[]>()
+      const { manager, asManager, bumpRevision } = managerWith({
+        fetchAllUpcomingEvents: vi.fn(() => fetch.promise),
+        getAccounts: vi.fn(() => [{ id: 'a1' }])
+      })
+      registerCalendarIpc(asManager)
+
+      await handler('calendar:connect')({}, 'google')
+      bumpRevision()
+      fetch.resolve([{ id: 'stale' } as CalendarEvent])
+      await flush()
+
+      expect(send).not.toHaveBeenCalledWith('calendar:events-updated', expect.anything())
+      // Sync still starts for the first account.
+      expect(manager.startSync).toHaveBeenCalledTimes(1)
+    })
+
+    it('publishes the refresh after connecting when nothing changed meanwhile', async () => {
+      const { manager, asManager } = managerWith({
+        getAccounts: vi.fn(() => [{ id: 'a1' }])
+      })
+      registerCalendarIpc(asManager)
+
+      await handler('calendar:connect')({}, 'google')
+      await flush()
+
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [])
+      expect(manager.startSync).toHaveBeenCalledTimes(1)
+    })
+  })
 })

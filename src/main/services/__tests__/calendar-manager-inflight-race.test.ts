@@ -113,7 +113,7 @@ describe('CalendarManager in-flight sharing keys by account revision + window', 
     const c = cm.fetchAllRecentEvents(30)
     // Different window: distinct fetch even though the revision matches.
     expect(fetchRecent).toHaveBeenCalledTimes(2)
-    expect(fetchRecent).toHaveBeenLastCalledWith('a1', 30)
+    expect(fetchRecent).toHaveBeenLastCalledWith('a1', 30, { calendarIds: undefined })
     recentDeferreds[0].resolve([makeEvent('e1')])
     expect(await a).toEqual(await b)
     recentDeferreds[1].resolve([])
@@ -128,7 +128,7 @@ describe('CalendarManager in-flight sharing keys by account revision + window', 
     // Post-connect fetch covers BOTH accounts (a1 + a2 -> 2 provider calls).
     // Sharing the pre-connect fetch would have left the count at 1.
     expect(fetchUpcoming).toHaveBeenCalledTimes(3)
-    expect(fetchUpcoming).toHaveBeenCalledWith('a2')
+    expect(fetchUpcoming).toHaveBeenCalledWith('a2', { calendarIds: undefined })
     // Settle the stale pre-connect fetch first, while the replacement is pending.
     upcomingDeferreds[0].resolve([])
     await before

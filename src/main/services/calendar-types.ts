@@ -1,4 +1,9 @@
-import type { CalendarAccount, CalendarChoiceList, CalendarEvent } from '../../shared/types'
+import type {
+  CalendarAccount,
+  CalendarChoiceList,
+  CalendarEvent,
+  CalendarProviderType
+} from '../../shared/types'
 
 /** Most calendars one account may read; bounds API fan-out on every sync. */
 export const MAX_SELECTED_CALENDARS = 25
@@ -9,7 +14,7 @@ export interface CalendarFetchOptions {
 }
 
 export interface CalendarProvider {
-  readonly providerType: 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
+  readonly providerType: CalendarProviderType
 
   connect(): Promise<CalendarAccount>
   cancelConnect?(): void | Promise<void>

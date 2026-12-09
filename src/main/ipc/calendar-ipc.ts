@@ -1,12 +1,14 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import type { CalendarManager } from '../services/calendar-manager'
 import { setAutoRecord, getAutoRecordMode } from '../services/auto-record-store'
-import type { AutoRecordMode, CalendarEvent } from '../../shared/types'
+import type { AutoRecordMode, CalendarEvent, CalendarProviderType } from '../../shared/types'
 import {
   connectE2ECalendar,
   disconnectE2ECalendar,
   getE2ECalendarAccounts,
-  getE2ECalendarEvents
+  getE2ECalendarChoices,
+  getE2ECalendarEvents,
+  setE2ESelectedCalendars
 } from '../services/e2e-fixtures'
 import { logAutodocFailure } from '../services/autodoc-log'
 import {
@@ -41,66 +43,72 @@ export function registerCalendarIpc(
     return enriched
   }
 
-  ipcMain.handle(
-    'calendar:connect',
-    async (_event, providerType: 'google' | 'microsoft' | 'local-outlook') => {
-      if (isE2E) {
-        const account = connectE2ECalendar(providerType)
-        publishEvents(getE2ECalendarEvents())
-        pushConnectionStatus(true)
-        onConnectionChanged?.(true)
-        return account
-      }
-
-      try {
-        const account = await calendarManager.connect(providerType)
-
-        // Announce the connection and return as soon as the account is saved.
-        // Fetching upcoming events is a second network round-trip; if we block the
-        // IPC return (and the connection-changed broadcast) on it, the renderer's
-        // focus-abandon timer can fire first and discard the success, leaving
-        // onboarding stuck on the connect screen until relaunch. Events are pushed
-        // best-effort below and the renderer also listens for calendar:events-updated.
-        pushConnectionStatus(true)
-        onConnectionChanged?.(true)
-
-        void (async () => {
-          try {
-            const events = await calendarManager.fetchAllUpcomingEvents()
-            publishEvents(events)
-
-            // Start sync if this is the first account
-            if (calendarManager.getAccounts().length === 1) {
-              calendarManager.startSync(publishEvents)
-            }
-          } catch (err) {
-            logAutodocFailure({
-              area: 'calendar',
-              message: 'Failed to fetch events after calendar connection',
-              error: err,
-              context: { provider: providerType }
-            })
-          }
-        })()
-
-        return account
-      } catch (err) {
-        if (err instanceof Error && err.message === CALENDAR_CONNECTION_CANCELLED_MESSAGE) throw err
-        if (err instanceof OutlookNotRunningError) throw err
-        logAutodocFailure({
-          area: 'calendar',
-          message: 'Calendar connection failed',
-          error: err,
-          context: {
-            provider: providerType,
-            authWorkerConfigured: Boolean(getConfiguredAuthWorkerUrl()),
-            officialBuild: isOfficialAutoDocBuild()
-          }
-        })
-        throw err
-      }
+  // Fetches upcoming events and publishes them, unless the accounts or a calendar choice
+  // changed meanwhile: a fetch that finishes late must not overwrite a newer choice.
+  // Returns false when the fetch failed (already logged), so callers can tell.
+  async function publishLatestUpcoming(reason: string): Promise<boolean> {
+    const revision = calendarManager.getAccountRevision()
+    try {
+      const events = await calendarManager.fetchAllUpcomingEvents()
+      if (calendarManager.getAccountRevision() === revision) publishEvents(events)
+      return true
+    } catch (err) {
+      logAutodocFailure({
+        area: 'calendar',
+        message: 'Failed to refresh events after calendar change',
+        error: err,
+        context: { reason }
+      })
+      return false
     }
-  )
+  }
+
+  ipcMain.handle('calendar:connect', async (_event, providerType: CalendarProviderType) => {
+    if (isE2E) {
+      const account = connectE2ECalendar(providerType)
+      publishEvents(getE2ECalendarEvents())
+      pushConnectionStatus(true)
+      onConnectionChanged?.(true)
+      return account
+    }
+
+    try {
+      const account = await calendarManager.connect(providerType)
+
+      // Announce the connection and return as soon as the account is saved.
+      // Fetching upcoming events is a second network round-trip; if we block the
+      // IPC return (and the connection-changed broadcast) on it, the renderer's
+      // focus-abandon timer can fire first and discard the success, leaving
+      // onboarding stuck on the connect screen until relaunch. Events are pushed
+      // best-effort below and the renderer also listens for calendar:events-updated.
+      pushConnectionStatus(true)
+      onConnectionChanged?.(true)
+
+      void (async () => {
+        const refreshed = await publishLatestUpcoming('connected')
+        // Start sync if this is the first account
+        if (refreshed && calendarManager.getAccounts().length === 1) {
+          calendarManager.startSync(publishEvents)
+        }
+      })()
+
+      return account
+    } catch (err) {
+      if (err instanceof Error && err.message === CALENDAR_CONNECTION_CANCELLED_MESSAGE) throw err
+      if (err instanceof OutlookNotRunningError) throw err
+      logAutodocFailure({
+        area: 'calendar',
+        message: 'Calendar connection failed',
+        error: err,
+        context: {
+          provider: providerType,
+          authWorkerConfigured: Boolean(getConfiguredAuthWorkerUrl()),
+          officialBuild: isOfficialAutoDocBuild()
+        }
+      })
+      throw err
+    }
+  })
 
   ipcMain.handle('calendar:cancel-connect', async () => {
     if (isE2E) return
@@ -149,6 +157,32 @@ export function registerCalendarIpc(
       outlookInstalled: isLocalOutlookSupportedPlatform() ? await isOutlookInstalled() : false
     }
   })
+
+  ipcMain.handle('calendar:list-calendars', async (_event, accountId: unknown) => {
+    if (typeof accountId !== 'string') throw new Error('Invalid calendar account')
+    if (isE2E) return getE2ECalendarChoices(accountId)
+    return calendarManager.listCalendars(accountId)
+  })
+
+  ipcMain.handle(
+    'calendar:set-selected-calendars',
+    async (_event, accountId: unknown, calendarIds: unknown) => {
+      if (typeof accountId !== 'string') throw new Error('Invalid calendar account')
+      if (!Array.isArray(calendarIds) || calendarIds.some((id) => typeof id !== 'string')) {
+        throw new Error('Invalid calendar selection')
+      }
+      if (isE2E) {
+        const account = setE2ESelectedCalendars(accountId, calendarIds as string[])
+        publishEvents(getE2ECalendarEvents())
+        return account
+      }
+
+      const account = await calendarManager.setSelectedCalendars(accountId, calendarIds as string[])
+      // Return as soon as the choice is saved; a checkbox must never wait on the network.
+      void publishLatestUpcoming('selection-changed')
+      return account
+    }
+  )
 
   ipcMain.handle('calendar:get-events', async () => {
     if (isE2E) {

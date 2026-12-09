@@ -1,5 +1,6 @@
 import type {
   CalendarAccount,
+  CalendarChoice,
   CalendarEvent,
   OllamaSetupStatus,
   RecordingSource,
@@ -58,6 +59,8 @@ export interface E2EScenario {
   calendar?: {
     accounts?: CalendarAccount[]
     events?: CalendarEvent[]
+    /** Calendars the picker lists for an account, keyed by account ID. */
+    calendarChoices?: Record<string, CalendarChoice[]>
     connectSucceeds?: boolean
   }
   recording?: {

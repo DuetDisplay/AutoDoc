@@ -18,7 +18,9 @@ import type {
   AnalyticsUpdateDownload,
   AutoRecordMode,
   CalendarAccount,
+  CalendarChoiceList,
   CalendarEvent,
+  CalendarProviderType,
   RecordingEntry,
   RecordingSource,
   RecordingState,
@@ -175,8 +177,10 @@ export interface IpcInvokeEvents {
   'qa:feedback-prompt:get-state': []
   'qa:feedback-prompt:set-scenario': [scenario: FeedbackPromptQAScenario]
   'calendar:get-local-outlook-availability': []
-  'calendar:connect': [providerType: 'google' | 'microsoft' | 'local-outlook']
+  'calendar:connect': [providerType: CalendarProviderType]
   'calendar:cancel-connect': []
+  'calendar:list-calendars': [accountId: string]
+  'calendar:set-selected-calendars': [accountId: string, calendarIds: string[]]
   'calendar:disconnect': [accountId: string]
   'calendar:get-accounts': []
   'calendar:get-events': []
@@ -393,6 +397,8 @@ export interface IpcInvokeReturns {
   'qa:feedback-prompt:set-scenario': FeedbackPromptQASnapshot | null
   'calendar:connect': CalendarAccount
   'calendar:cancel-connect': void
+  'calendar:list-calendars': CalendarChoiceList
+  'calendar:set-selected-calendars': CalendarAccount
   'calendar:disconnect': void
   'calendar:get-accounts': CalendarAccount[]
   'calendar:get-events': CalendarEvent[]

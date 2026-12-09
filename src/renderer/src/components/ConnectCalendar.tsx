@@ -1,15 +1,16 @@
 import { useLocalOutlookAvailability } from '../hooks/useLocalOutlookAvailability'
 import { useT } from '../services/i18n'
 import { OutlookClassicIcon } from './OutlookClassicIcon'
+import type { CalendarProviderType } from '../../../shared/types'
 
 export const CALENDAR_CONNECT_BUTTON_CLASS =
   'i18n-btn inline-flex items-center gap-2 text-[12px] font-medium leading-snug text-on-ink bg-ink px-4 py-2 rounded-lg hover:bg-ink-secondary transition-colors disabled:opacity-50'
 
 interface ConnectCalendarProps {
   isConnecting: boolean
-  connectingProvider: 'google' | 'microsoft' | 'local-outlook' | null
+  connectingProvider: CalendarProviderType | null
   error?: string | null
-  onConnect: (provider: 'google' | 'microsoft' | 'local-outlook') => void
+  onConnect: (provider: CalendarProviderType) => void
 }
 
 export function ConnectCalendar({

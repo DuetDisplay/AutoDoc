@@ -3,14 +3,20 @@ import { migrateLegacyTokens, hasTokensForAccount, loadTokensForAccount } from '
 import { GoogleCalendarProvider } from './calendar'
 import { MicrosoftCalendarProvider } from './microsoft-calendar'
 import { LocalOutlookCalendarProvider } from './local-outlook-calendar'
-import type { CalendarProvider } from './calendar-types'
+import { MAX_SELECTED_CALENDARS, type CalendarProvider } from './calendar-types'
 import {
   dedupeCalendarEvents,
   getCalendarAccountIdentity,
   isPlaceholderCalendarEmail,
   isSameCalendarAccount
 } from './calendar-dedupe'
-import type { CalendarAccount, CalendarEvent, OAuthTokens } from '../../shared/types'
+import type {
+  CalendarAccount,
+  CalendarChoiceList,
+  CalendarEvent,
+  CalendarProviderType,
+  OAuthTokens
+} from '../../shared/types'
 import { logAutodocFailure } from './autodoc-log'
 import { captureMessage } from './sentry-reporter'
 import {
@@ -119,7 +125,7 @@ export class CalendarManager {
     return this.getAccounts()
   }
 
-  async connect(providerType: 'google' | 'microsoft' | 'local-outlook'): Promise<CalendarAccount> {
+  async connect(providerType: CalendarProviderType): Promise<CalendarAccount> {
     if (providerType === 'local-outlook' && process.platform !== 'win32') {
       throw new Error('The local Outlook calendar is only available on Windows.')
     }
@@ -155,16 +161,72 @@ export class CalendarManager {
             accountTokens
           )
       )
-      this.accounts.push(account)
+      // Reconnecting creates a new account ID. Keep the calendars the user chose, or
+      // reconnecting (for example to grant a new scope) would quietly reset the choice.
+      // Saved IDs that no longer exist are harmless: fetches skip them and listCalendars
+      // repairs the case where none are left.
+      const carried = replacedAccounts.find(
+        (a) => a.selectedCalendarIds?.length
+      )?.selectedCalendarIds
+      const saved: CalendarAccount = carried
+        ? { ...account, selectedCalendarIds: [...carried] }
+        : account
+      this.accounts.push(saved)
       this.saveAccounts()
       // New account set: post-connect callers must not share the pre-connect fetch.
       this.accountRevision++
-      return account
+      return saved
     } finally {
       if (this.connectAttemptId === attemptId) {
         this.connecting = false
       }
     }
+  }
+
+  /**
+   * Lists the calendars an account can read, with the ones currently read ticked.
+   * When every saved calendar has disappeared, the fallback is saved too, so the
+   * picker and the fetch agree instead of the picker showing defaults while the
+   * fetch reads nothing.
+   */
+  async listCalendars(accountId: string): Promise<CalendarChoiceList> {
+    const account = this.accounts.find((a) => a.id === accountId)
+    if (!account) throw new Error(`Unknown calendar account: ${accountId}`)
+    const provider = this.providers.get(account.provider)
+    if (!provider?.listCalendars) return { status: 'unsupported' }
+
+    const result = await provider.listCalendars(accountId)
+    if (result.status !== 'ok') return result
+
+    const known = new Set(result.calendars.map((c) => c.id))
+    const defaults = result.calendars.filter((c) => c.defaultSelected).map((c) => c.id)
+    // Read the account again: the await above may have let the choice change.
+    const current = this.accounts.find((a) => a.id === accountId)
+    if (!current) throw new Error(`Unknown calendar account: ${accountId}`)
+    const saved = current.selectedCalendarIds
+    const live = saved?.filter((id) => known.has(id))
+    if (saved && saved.length > 0 && live && live.length === 0) {
+      this.updateAccount(accountId, {
+        // Google's default is "unset" (primary only); never save an empty choice.
+        selectedCalendarIds:
+          current.provider === 'google' || defaults.length === 0 ? undefined : defaults
+      })
+      return { ...result, selectedIds: defaults }
+    }
+    return { ...result, selectedIds: live && live.length > 0 ? live : defaults }
+  }
+
+  /** Saves which calendars to read. Throws for an empty or oversized choice. */
+  async setSelectedCalendars(accountId: string, calendarIds: string[]): Promise<CalendarAccount> {
+    const ids = [...new Set(calendarIds.filter((id) => typeof id === 'string' && id.trim()))]
+    if (ids.length === 0) throw new Error('Choose at least one calendar.')
+    if (ids.length > MAX_SELECTED_CALENDARS) throw new Error('Too many calendars selected.')
+    return this.updateAccount(accountId, { selectedCalendarIds: ids })
+  }
+
+  /** Changes whenever the account set or a saved calendar choice changes. */
+  getAccountRevision(): number {
+    return this.accountRevision
   }
 
   async cancelConnect(): Promise<void> {
@@ -212,7 +274,9 @@ export class CalendarManager {
       syncableAccounts.map(async (account) => {
         const provider = this.providers.get(account.provider)
         if (!provider) return []
-        return provider.fetchUpcomingEvents(account.id)
+        return provider.fetchUpcomingEvents(account.id, {
+          calendarIds: account.selectedCalendarIds
+        })
       })
     )
 
@@ -289,7 +353,9 @@ export class CalendarManager {
       syncableAccounts.map(async (account) => {
         const provider = this.providers.get(account.provider)
         if (!provider) return []
-        return provider.fetchRecentEvents(account.id, daysBack)
+        return provider.fetchRecentEvents(account.id, daysBack, {
+          calendarIds: account.selectedCalendarIds
+        })
       })
     )
 
@@ -345,8 +411,10 @@ export class CalendarManager {
 
   startSync(callback: (events: CalendarEvent[]) => void): void {
     // Fetch immediately
-    this.fetchAllUpcomingEvents()
-      .then(callback)
+    this.fetchUpcomingForSync()
+      .then((events) => {
+        if (events) callback(events)
+      })
       .catch((err) => {
         console.error('Initial calendar sync failed:', err)
         logAutodocFailure({
@@ -363,8 +431,8 @@ export class CalendarManager {
         if (this.syncing) return
         this.syncing = true
         try {
-          const events = await this.fetchAllUpcomingEvents()
-          callback(events)
+          const events = await this.fetchUpcomingForSync()
+          if (events) callback(events)
         } catch (err) {
           console.error('Calendar sync failed:', err)
           logAutodocFailure({
@@ -381,6 +449,17 @@ export class CalendarManager {
     )
   }
 
+  /**
+   * Fetches for a scheduled sync, or returns null when the accounts or a calendar
+   * choice changed meanwhile. The change's own refresh publishes the current result;
+   * a sync that began earlier must not publish over it with the old choice.
+   */
+  private async fetchUpcomingForSync(): Promise<CalendarEvent[] | null> {
+    const revision = this.accountRevision
+    const events = await this.fetchAllUpcomingEvents()
+    return this.accountRevision === revision ? events : null
+  }
+
   stopSync(): void {
     if (this.syncInterval) {
       clearInterval(this.syncInterval)
@@ -390,6 +469,24 @@ export class CalendarManager {
 
   private saveAccounts(): void {
     getAccountStore().set('accounts', this.accounts)
+  }
+
+  /**
+   * Applies a change to one saved account and bumps the revision so fetches that began
+   * before it are neither shared with later callers nor published. A patch value of
+   * `undefined` removes the field.
+   */
+  private updateAccount(accountId: string, patch: Partial<CalendarAccount>): CalendarAccount {
+    const existing = this.accounts.find((a) => a.id === accountId)
+    if (!existing) throw new Error(`Unknown calendar account: ${accountId}`)
+    const updated: CalendarAccount = { ...existing, ...patch }
+    for (const key of Object.keys(patch) as (keyof CalendarAccount)[]) {
+      if (patch[key] === undefined) delete (updated as Partial<CalendarAccount>)[key]
+    }
+    this.accounts = this.accounts.map((a) => (a.id === accountId ? updated : a))
+    this.saveAccounts()
+    this.accountRevision++
+    return updated
   }
 
   private async markAccountSyncIssue(

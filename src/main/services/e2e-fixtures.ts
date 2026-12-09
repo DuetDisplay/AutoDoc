@@ -1,7 +1,10 @@
+import { MAX_SELECTED_CALENDARS } from './calendar-types'
 import type { E2EDetectionState, E2EPermissionRequestState, E2EScenario } from '../../shared/e2e'
 import type {
   CalendarAccount,
+  CalendarChoiceList,
   CalendarEvent,
+  CalendarProviderType,
   OllamaSetupStatus,
   RecordingSource,
   WhisperSetupStatus
@@ -136,9 +139,7 @@ export function getE2ECalendarAccounts(): CalendarAccount[] {
   return clone(calendarAccounts)
 }
 
-export function connectE2ECalendar(
-  provider: 'google' | 'microsoft' | 'local-outlook'
-): CalendarAccount {
+export function connectE2ECalendar(provider: CalendarProviderType): CalendarAccount {
   if (scenario.calendar?.connectSucceeds === false) {
     throw new Error(`E2E calendar connect failed for ${provider}`)
   }
@@ -161,6 +162,33 @@ export function connectE2ECalendar(
 
 export function disconnectE2ECalendar(accountId: string): void {
   calendarAccounts = calendarAccounts.filter((account) => account.id !== accountId)
+}
+
+export function getE2ECalendarChoices(accountId: string): CalendarChoiceList {
+  const calendars = scenario.calendar?.calendarChoices?.[accountId]
+  if (!calendars) return { status: 'unsupported' }
+
+  const saved = calendarAccounts.find((account) => account.id === accountId)?.selectedCalendarIds
+  const live = saved?.filter((id) => calendars.some((calendar) => calendar.id === id))
+  const selectedIds =
+    live && live.length > 0
+      ? live
+      : calendars.filter((calendar) => calendar.defaultSelected).map((calendar) => calendar.id)
+  return { status: 'ok', calendars: clone(calendars), selectedIds }
+}
+
+export function setE2ESelectedCalendars(accountId: string, calendarIds: string[]): CalendarAccount {
+  const ids = [...new Set(calendarIds.filter((id) => id.trim()))]
+  if (ids.length === 0) throw new Error('Choose at least one calendar.')
+  if (ids.length > MAX_SELECTED_CALENDARS) throw new Error('Too many calendars selected.')
+
+  const existing = calendarAccounts.find((account) => account.id === accountId)
+  if (!existing) throw new Error(`Unknown calendar account: ${accountId}`)
+  const updated: CalendarAccount = { ...existing, selectedCalendarIds: ids }
+  calendarAccounts = calendarAccounts.map((account) =>
+    account.id === accountId ? updated : account
+  )
+  return clone(updated)
 }
 
 export function getE2ECalendarEvents(): CalendarEvent[] {
