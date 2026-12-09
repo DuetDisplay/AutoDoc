@@ -256,8 +256,8 @@ function logRecordingAttachment(
     meetingId,
     context: {
       phase,
-      selectionEventId,
-      matchedEventId,
+      hasSelectionEvent: selectionEventId !== null,
+      hasMatchedEvent: matchedEventId !== null,
       matchedIsAllDay: matched ? matched.isAllDay === true : null,
       matchesSelection: selectionEventId !== null && selectionEventId === matchedEventId,
       calendarConnected

@@ -1,7 +1,7 @@
 import { recordPersistentDiagnosticAction } from './diagnostic-trail'
 import type { PickerDiagnosticTrigger } from '../stores/recording-picker'
 
-// Ids, booleans and counts only. Window and event titles must never be logged here.
+// Booleans and counts only: no calendar event ids. Window and event titles must never be logged here.
 
 // Diagnostics must never get in the way of the user picking a window.
 function safeRecord(action: string, details: Record<string, unknown>): void {
@@ -15,7 +15,7 @@ function safeRecord(action: string, details: Record<string, unknown>): void {
 export function logPickerOpened(params: {
   trigger: PickerDiagnosticTrigger
   requestId: number | null
-  eventId: string | null
+  hasEventId: boolean
   sourceCount: number
   suggestionHighlighted: boolean
   /** Only set for the "Which meeting is this?" step. */
@@ -27,7 +27,7 @@ export function logPickerOpened(params: {
 export function logPickerResult(params: {
   trigger: PickerDiagnosticTrigger
   requestId: number | null
-  eventId: string | null
+  hasEventId: boolean
   result: 'picked' | 'cancelled'
   /** Index of the picked source in the scored list, or null when it was not scored. */
   pickedIndex?: number | null

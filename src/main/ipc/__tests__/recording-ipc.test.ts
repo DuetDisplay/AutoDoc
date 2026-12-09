@@ -2050,7 +2050,7 @@ describe('recording calendar attachment diagnostics', () => {
     )
   }
 
-  it('logs the selection event id, the matched id and whether they agree', async () => {
+  it('logs whether a selection and a match exist, and whether they agree, never the ids', async () => {
     await startRecordingWith(timedEvent, 'timed')
     expect(logAutodocEvent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2058,8 +2058,8 @@ describe('recording calendar attachment diagnostics', () => {
         message: 'Recording calendar attachment',
         context: {
           phase: 'recording_started',
-          selectionEventId: 'timed',
-          matchedEventId: 'timed',
+          hasSelectionEvent: true,
+          hasMatchedEvent: true,
           matchedIsAllDay: false,
           matchesSelection: true,
           calendarConnected: true
@@ -2074,8 +2074,8 @@ describe('recording calendar attachment diagnostics', () => {
       expect.objectContaining({
         message: 'Recording calendar attachment',
         context: expect.objectContaining({
-          selectionEventId: 'timed',
-          matchedEventId: 'home',
+          hasSelectionEvent: true,
+          hasMatchedEvent: true,
           matchedIsAllDay: true,
           matchesSelection: false
         })
@@ -2083,6 +2083,10 @@ describe('recording calendar attachment diagnostics', () => {
     )
     const everything = JSON.stringify(logAutodocEvent.mock.calls)
     expect(everything).not.toContain('Testing Autodoc')
+    // No calendar event id may reach the app log.
+    expect(everything).not.toContain('"timed"')
+    expect(everything).not.toContain('"home"')
+    expect(everything).not.toMatch(/EventId"/)
   })
 })
 

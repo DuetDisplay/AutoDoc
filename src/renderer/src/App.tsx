@@ -828,7 +828,7 @@ export default function App() {
                   browserWindowCount: selection.browserWindowCount,
                   bestScore: selection.bestScore,
                   secondBestScore: selection.secondBestScore,
-                  eventId: payload.eventId,
+                  hasEventId: payload.eventId !== null,
                   candidates: selection.candidates,
                   chosenIndex: selection.chosenIndex
                 }
@@ -860,7 +860,7 @@ export default function App() {
                 details: {
                   outcome: 'failed',
                   requestId: payload.requestId,
-                  eventId: payload.eventId,
+                  hasEventId: payload.eventId !== null,
                   error: (startError instanceof Error
                     ? startError.message
                     : String(startError)
@@ -875,7 +875,7 @@ export default function App() {
               details: {
                 outcome: 'started',
                 requestId: payload.requestId,
-                eventId: payload.eventId
+                hasEventId: payload.eventId !== null
               }
             })
             await window.electronAPI.invoke('detection:auto-record-started', payload.requestId)
@@ -955,7 +955,7 @@ export default function App() {
           logPickerOpened({
             trigger: 'select_window',
             requestId: payload.requestId,
-            eventId: payload.eventId,
+            hasEventId: payload.eventId !== null,
             sourceCount: sources.length,
             suggestionHighlighted: selection.source !== null
           })

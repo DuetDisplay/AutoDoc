@@ -371,7 +371,7 @@ export function RecordingControls({
     logPickerOpened({
       trigger: 'manual',
       requestId: null,
-      eventId: context.eventId,
+      hasEventId: context.eventId !== null,
       sourceCount: fetchedSources.length,
       suggestionHighlighted: selection.source !== null
     })
@@ -396,7 +396,7 @@ export function RecordingControls({
     logPickerOpened({
       trigger: 'manual',
       requestId: null,
-      eventId: null,
+      hasEventId: false,
       sourceCount: fetchedSources.length,
       suggestionHighlighted: false,
       step: 'meeting'
@@ -516,7 +516,7 @@ export function RecordingControls({
     logPickerResult({
       trigger: diagnosticTrigger,
       requestId: pickerRequestId,
-      eventId: atMeetingStep ? null : selectionContext.eventId,
+      hasEventId: !atMeetingStep && selectionContext.eventId !== null,
       result: 'cancelled',
       ...(atMeetingStep
         ? { step: 'meeting' as const, choiceCount: meetingChoice?.candidates.length ?? 0 }
@@ -536,7 +536,7 @@ export function RecordingControls({
     logPickerResult({
       trigger: diagnosticTrigger,
       requestId: pickerRequestId,
-      eventId: selectionContext.eventId,
+      hasEventId: selectionContext.eventId !== null,
       result: 'picked',
       pickedIndex: scoredIndex >= 0 ? scoredIndex : null,
       pickedWasSuggested: source.id === detectedId,

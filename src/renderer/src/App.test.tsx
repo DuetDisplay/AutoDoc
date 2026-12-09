@@ -322,7 +322,7 @@ describe('App', () => {
         .map(([, logged]) => logged)
     const decision = recorded().find((entry) => entry.action === 'auto_record_decision')!
     expect(decision.details).toMatchObject({
-      eventId: 'timed',
+      hasEventId: true,
       chosenIndex: null,
       candidates: [
         expect.objectContaining({ sourceType: 'window', score: 160, providerHintMatch: true }),
@@ -333,7 +333,7 @@ describe('App', () => {
       details: {
         trigger: 'select_window',
         requestId: 7,
-        eventId: 'timed',
+        hasEventId: true,
         sourceCount: 3,
         suggestionHighlighted: false
       }
@@ -348,10 +348,13 @@ describe('App', () => {
       expect(
         recorded().find((entry) => entry.action === 'auto_record_start_outcome')
       ).toMatchObject({
-        details: { outcome: 'started', requestId: 8, eventId: 'timed' }
+        details: { outcome: 'started', requestId: 8, hasEventId: true }
       })
     )
     const everything = JSON.stringify(recorded())
+    // The calendar event id ('timed') must not appear in any recorded diagnostic.
+    for (const entry of recorded()) expect(entry.details).not.toHaveProperty('eventId')
+    expect(everything).not.toContain('timed')
     expect(everything).not.toContain('Jamal')
     expect(everything).not.toContain('Testing Autodoc')
     expect(everything).not.toContain('Huddle:')
@@ -457,6 +460,9 @@ describe('App', () => {
         outcome: 'wait_cancelled',
         reason: 'mic_inactive'
       })
+      // The cancel record carries a boolean, never the calendar event id.
+      expect(decisions().at(-1)).toMatchObject({ hasEventId: true })
+      expect(decisions().at(-1)).not.toHaveProperty('eventId')
 
       // A later request (the user joined after all) works normally.
       recordingMocks.fetchSources.mockResolvedValue([
@@ -541,7 +547,12 @@ describe('App', () => {
       expect(api.invoke).toHaveBeenCalledWith('diagnostics:record-action', {
         category: 'recording',
         action: 'auto_record_start_outcome',
-        details: { outcome: 'failed', requestId: 9, eventId: 'timed', error: 'capture exploded' }
+        details: {
+          outcome: 'failed',
+          requestId: 9,
+          hasEventId: true,
+          error: 'capture exploded'
+        }
       })
     )
     expect(api.invoke).not.toHaveBeenCalledWith('detection:auto-record-started', 9)

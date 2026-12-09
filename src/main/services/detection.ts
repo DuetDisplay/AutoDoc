@@ -752,7 +752,7 @@ export class DetectionService {
       logAutodocEvent({
         area: 'detection',
         message: 'Meeting window picker opened',
-        context: { ...request.payload }
+        context: loggablePayload(request.payload)
       })
       this.broadcast('detection:select-window', { ...request.payload })
     }

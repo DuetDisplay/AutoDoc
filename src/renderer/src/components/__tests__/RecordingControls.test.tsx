@@ -89,7 +89,7 @@ describe('RecordingControls', () => {
           details: {
             trigger: 'select_window',
             requestId: 7,
-            eventId: 'timed',
+            hasEventId: true,
             result: 'picked',
             pickedIndex: null,
             pickedWasSuggested: false,
@@ -123,9 +123,12 @@ describe('RecordingControls', () => {
       'diagnostics:record-action',
       expect.objectContaining({
         action: 'recording_picker_result',
-        details: expect.objectContaining({ requestId: 9, result: 'cancelled' })
+        details: expect.objectContaining({ requestId: 9, result: 'cancelled', hasEventId: true })
       })
     )
+    const cancelled = mockInvoke.mock.calls.find(([c]) => c === 'diagnostics:record-action')![1]
+    expect(cancelled.details).not.toHaveProperty('eventId')
+    expect(JSON.stringify(cancelled)).not.toContain('timed')
     expect(useRecordingPickerStore.getState().isOpen).toBe(false)
   })
 
@@ -150,7 +153,7 @@ describe('RecordingControls', () => {
         details: {
           trigger: 'manual',
           requestId: null,
-          eventId: null,
+          hasEventId: false,
           sourceCount: 2,
           suggestionHighlighted: true
         }
@@ -656,7 +659,7 @@ describe('RecordingControls: which meeting is this?', () => {
           result: 'cancelled',
           step: 'meeting',
           choiceCount: 2,
-          eventId: null
+          hasEventId: false
         })
       })
     )

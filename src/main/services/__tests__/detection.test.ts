@@ -395,6 +395,14 @@ describe('DetectionService', () => {
       'detection:select-window',
       expect.objectContaining({ eventId: 'timed' })
     )
+    // The renderer needs the id; the app log must only get a boolean.
+    const opened = mocks.logAutodocEvent.mock.calls.find(
+      ([entry]) => entry.message === 'Meeting window picker opened'
+    )![0]
+    expect(opened.context).toMatchObject({ hasEventId: true })
+    expect(opened.context).not.toHaveProperty('eventId')
+    expect(opened.context).not.toHaveProperty('recurringEventId')
+    expect(JSON.stringify(opened)).not.toContain('timed')
   })
 
   it.each([
