@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { RecordingControls } from '../RecordingControls'
 import { useRecordingPickerStore } from '../../stores/recording-picker'
 import { useToastStore } from '../../stores/toast'
+import { useCalendarStore } from '../../stores/calendar'
+import { createCalendarEvent } from '../../test/fixtures'
+import type { CurrentMeetingSelection } from '../../../../shared/types'
 
 const mockInvoke = vi.fn()
 
@@ -11,6 +14,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   useRecordingPickerStore.getState().closePicker()
   useToastStore.setState({ activeToast: null })
+  useCalendarStore.getState().setEvents([])
   window.electronAPI = {
     send: vi.fn(),
     invoke: mockInvoke,
@@ -439,5 +443,525 @@ describe('RecordingControls', () => {
       },
       { rememberSource: true }
     )
+  })
+})
+
+// The manual Record meeting step. Fixtures are synthetic.
+describe('RecordingControls: which meeting is this?', () => {
+  const sources = [
+    { id: 'window:1', name: 'Zoom Meeting', thumbnailDataUrl: '' },
+    { id: 'window:2', name: 'Notes', thumbnailDataUrl: '' }
+  ]
+  const candidates = [
+    {
+      id: 'a',
+      title: 'Synthetic alpha',
+      startTime: Date.UTC(2026, 2, 26, 15, 0),
+      meetingUrl: null
+    },
+    {
+      id: 'b',
+      title: 'Synthetic beta',
+      startTime: Date.UTC(2026, 2, 26, 15, 30),
+      meetingUrl: 'https://us02web.zoom.us/j/1'
+    }
+  ]
+  const answer = (overrides: Partial<CurrentMeetingSelection> = {}): CurrentMeetingSelection => ({
+    kind: 'ambiguous',
+    key: 'ambiguous:a|b',
+    eventId: null,
+    candidates,
+    calendarLink: 'ask',
+    needsWindowHint: false,
+    ...overrides
+  })
+  const main = (handlers: {
+    current?: (hint: unknown) => unknown
+    picked?: (request: { key: string; eventId: string | null }) => unknown
+  }): void => {
+    mockInvoke.mockImplementation(async (channel: string, ...args: unknown[]) => {
+      if (channel === 'detection:current-meeting') return handlers.current?.(args[0])
+      if (channel === 'detection:meeting-picked')
+        return handlers.picked?.(args[0] as { key: string; eventId: string | null })
+      return undefined
+    })
+  }
+  const renderControls = (onStart = vi.fn(async () => {})) => {
+    render(
+      <RecordingControls
+        isRecording={false}
+        onStartRecording={onStart}
+        onStopRecording={() => {}}
+        onFetchSources={async () => sources}
+      />
+    )
+    return onStart
+  }
+  const record = () => userEvent.click(screen.getByRole('button', { name: 'Record', exact: true }))
+  const chooser = () => screen.findByRole('group', { name: 'Meetings in progress' })
+  const calls = (channel: string) => mockInvoke.mock.calls.filter(([name]) => name === channel)
+
+  it('asks which meeting in a labelled dialog, with the meetings and "None of these", focused on the first', async () => {
+    main({ current: () => answer() })
+    const onStart = renderControls()
+    await record()
+    await chooser()
+    const dialog = screen.getByRole('dialog', { name: 'Which meeting is this?' })
+    expect(dialog).toHaveAccessibleDescription('Choose one to start AI notes.')
+    const buttons = screen.getAllByRole('button').filter((button) => dialog.contains(button))
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      expect.stringContaining('Synthetic alpha'),
+      expect.stringContaining('Synthetic beta'),
+      'None of these'
+    ])
+    expect(buttons[0]).toHaveFocus()
+    // The window list comes after the answer.
+    expect(screen.queryByText('Zoom Meeting')).not.toBeInTheDocument()
+    expect(onStart).not.toHaveBeenCalled()
+  })
+
+  it('asks main and lists windows in parallel, never one after the other', async () => {
+    let resolveSources: (value: typeof sources) => void = () => {}
+    const pendingSources = new Promise<typeof sources>((resolve) => (resolveSources = resolve))
+    main({ current: () => answer() })
+    render(
+      <RecordingControls
+        isRecording={false}
+        onStartRecording={async () => {}}
+        onStopRecording={() => {}}
+        onFetchSources={() => pendingSources}
+      />
+    )
+    await record()
+    expect(calls('detection:current-meeting')).toEqual([['detection:current-meeting', null]])
+    resolveSources(sources)
+    await chooser()
+  })
+
+  it('asks again with the app of the window it would record when main had no native app', async () => {
+    main({
+      current: (hint) =>
+        hint === 'zoom' ? answer({ needsWindowHint: false }) : answer({ needsWindowHint: true })
+    })
+    renderControls()
+    await record()
+    await chooser()
+    expect(calls('detection:current-meeting').map(([, hint]) => hint)).toEqual([null, 'zoom'])
+  })
+
+  it('moves between the meetings with the arrow keys, wraps, and keeps one tab stop', async () => {
+    main({ current: () => answer() })
+    renderControls()
+    await record()
+    await chooser()
+    const [alpha, beta, none] = ['Synthetic alpha', 'Synthetic beta', 'None of these'].map((name) =>
+      screen.getByRole('button', { name: new RegExp(name) })
+    )
+    expect(alpha).toHaveFocus()
+    expect([alpha, beta, none].map((button) => button.tabIndex)).toEqual([0, -1, -1])
+    await userEvent.keyboard('{ArrowDown}')
+    expect(beta).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(none).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(alpha).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(none).toHaveFocus()
+    expect([alpha, beta, none].map((button) => button.tabIndex)).toEqual([-1, -1, 0])
+    // Tab never leaves the dialog while it is open.
+    await userEvent.tab()
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it('picks the focused meeting with Enter, reports it to main and starts with that event', async () => {
+    main({ current: () => answer(), picked: () => ({ accepted: true }) })
+    const onStart = renderControls()
+    await record()
+    await chooser()
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+    expect(calls('detection:meeting-picked')).toEqual([
+      ['detection:meeting-picked', { key: 'ambiguous:a|b', eventId: 'b' }]
+    ])
+    expect(onStart).toHaveBeenCalledWith(
+      'window:1',
+      'Zoom Meeting',
+      expect.objectContaining({
+        eventId: 'b',
+        calendarLink: 'event',
+        eventChoice: 'user_picked',
+        providerHint: 'zoom'
+      }),
+      expect.objectContaining({ selectionEventId: 'b', calendarLink: 'event' }),
+      { rememberSource: true }
+    )
+  })
+
+  it('moves focus to the window step heading after a pick, so the first window is one Tab away', async () => {
+    main({ current: () => answer(), picked: () => ({ accepted: true }) })
+    renderControls()
+    await record()
+    await chooser()
+    await userEvent.keyboard('{Enter}')
+    const heading = await screen.findByText('Select a window to record')
+    await waitFor(() => expect(heading).toHaveFocus())
+    expect(screen.getByRole('dialog', { name: 'Select a window to record' })).toBeInTheDocument()
+    await userEvent.tab()
+    expect(screen.getByRole('button', { name: /Zoom Meeting/ })).toHaveFocus()
+  })
+
+  it('"None of these" saves no event', async () => {
+    main({ current: () => answer(), picked: () => ({ accepted: true }) })
+    const onStart = renderControls()
+    await record()
+    await userEvent.click(await screen.findByRole('button', { name: 'None of these' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Notes' }))
+    expect(calls('detection:meeting-picked')).toEqual([
+      ['detection:meeting-picked', { key: 'ambiguous:a|b', eventId: null }]
+    ])
+    expect(onStart).toHaveBeenCalledWith(
+      'window:2',
+      'Notes',
+      expect.objectContaining({ eventId: null, calendarLink: 'none', eventChoice: 'user_picked' }),
+      expect.objectContaining({ selectionEventId: null, calendarLink: 'none' }),
+      { rememberSource: true }
+    )
+  })
+
+  it('cancels with Escape: nothing starts, nothing is reported to main, and Record asks again', async () => {
+    main({ current: () => answer() })
+    const onStart = renderControls()
+    const trigger = screen.getByRole('button', { name: 'Record', exact: true })
+    await userEvent.click(trigger)
+    await chooser()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(onStart).not.toHaveBeenCalled()
+    expect(calls('detection:meeting-picked')).toHaveLength(0)
+    expect(mockInvoke).toHaveBeenCalledWith(
+      'diagnostics:record-action',
+      expect.objectContaining({
+        action: 'recording_picker_result',
+        details: expect.objectContaining({
+          result: 'cancelled',
+          step: 'meeting',
+          choiceCount: 2,
+          eventId: null
+        })
+      })
+    )
+    await userEvent.click(trigger)
+    await chooser()
+    expect(calls('detection:current-meeting')).toHaveLength(2)
+  })
+
+  it('never logs a meeting title', async () => {
+    main({ current: () => answer(), picked: () => ({ accepted: true }) })
+    renderControls()
+    await record()
+    await chooser()
+    await userEvent.keyboard('{Escape}')
+    const logged = JSON.stringify(calls('diagnostics:record-action'))
+    expect(logged).not.toContain('Synthetic')
+  })
+
+  describe('a pick main does not accept', () => {
+    it('asks main once more and shows the new tie', async () => {
+      const second = answer({
+        key: 'ambiguous:b|c',
+        candidates: [
+          candidates[1],
+          {
+            id: 'c',
+            title: 'Synthetic gamma',
+            startTime: Date.UTC(2026, 2, 26, 16),
+            meetingUrl: null
+          }
+        ]
+      })
+      let asked = 0
+      main({
+        current: () => (asked++ === 0 ? answer() : second),
+        picked: ({ key }) => ({ accepted: key !== 'ambiguous:a|b' })
+      })
+      const onStart = renderControls()
+      await record()
+      await chooser()
+      await userEvent.keyboard('{Enter}')
+      await screen.findByRole('button', { name: /Synthetic gamma/ })
+      expect(screen.queryByRole('button', { name: /Synthetic alpha/ })).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Synthetic beta/ })).toHaveFocus()
+      )
+      expect(onStart).not.toHaveBeenCalled()
+      await userEvent.keyboard('{ArrowDown}{Enter}')
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        expect.objectContaining({ eventId: 'c', calendarLink: 'event' }),
+        expect.objectContaining({ selectionEventId: 'c' }),
+        { rememberSource: true }
+      )
+    })
+
+    it('follows main when the second answer settles it, naming that meeting instead', async () => {
+      let asked = 0
+      main({
+        current: () =>
+          asked++ === 0
+            ? answer()
+            : answer({
+                kind: 'chosen',
+                key: 'event:b',
+                eventId: 'b',
+                candidates: [],
+                calendarLink: 'event'
+              }),
+        picked: () => ({ accepted: false })
+      })
+      const onStart = renderControls()
+      await record()
+      await chooser()
+      await userEvent.keyboard('{Enter}')
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        expect.objectContaining({ eventId: 'b', calendarLink: 'event', eventChoice: 'evidence' }),
+        expect.objectContaining({ selectionEventId: 'b' }),
+        { rememberSource: true }
+      )
+    })
+
+    it("keeps the user's pick when main rejects it twice, and never asks a third time", async () => {
+      main({ current: () => answer(), picked: () => ({ accepted: false }) })
+      const onStart = renderControls()
+      await record()
+      await chooser()
+      await userEvent.keyboard('{Enter}')
+      await screen.findByRole('button', { name: /Synthetic alpha/ })
+      await waitFor(() => expect(calls('detection:meeting-picked')).toHaveLength(1))
+      await userEvent.keyboard('{Enter}')
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(calls('detection:current-meeting')).toHaveLength(2)
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        expect.objectContaining({ eventId: 'a', calendarLink: 'event' }),
+        expect.anything(),
+        { rememberSource: true }
+      )
+    })
+
+    it("keeps the user's pick when main does not answer the pick at all", async () => {
+      main({ current: () => answer(), picked: () => Promise.reject(new Error('gone')) })
+      const onStart = renderControls()
+      await record()
+      await chooser()
+      await userEvent.keyboard('{Enter}')
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        expect.objectContaining({ eventId: 'a', calendarLink: 'event' }),
+        expect.anything(),
+        { rememberSource: true }
+      )
+    })
+  })
+
+  describe('answers that need no question', () => {
+    it('a chosen meeting skips the meeting step and links its event', async () => {
+      useCalendarStore
+        .getState()
+        .setEvents([
+          createCalendarEvent({
+            id: 'b',
+            recurringEventId: 'series-b',
+            meetingUrl: 'https://teams.microsoft.com/l/x'
+          })
+        ])
+      main({
+        current: () =>
+          answer({
+            kind: 'chosen',
+            key: 'event:b',
+            eventId: 'b',
+            candidates: [],
+            calendarLink: 'event'
+          })
+      })
+      const onStart = renderControls()
+      await record()
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(screen.queryByRole('group', { name: 'Meetings in progress' })).not.toBeInTheDocument()
+      expect(calls('detection:meeting-picked')).toHaveLength(0)
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        {
+          eventId: 'b',
+          recurringEventId: 'series-b',
+          providerHint: 'teams',
+          calendarLink: 'event',
+          eventChoice: 'evidence'
+        },
+        expect.objectContaining({ selectionEventId: 'b', calendarLink: 'event' }),
+        { rememberSource: true }
+      )
+    })
+
+    it('"none" skips the meeting step and saves no event', async () => {
+      main({
+        current: () =>
+          answer({
+            kind: 'none',
+            key: 'none:declined_or_cancelled_only',
+            candidates: [],
+            calendarLink: 'none'
+          })
+      })
+      const onStart = renderControls()
+      await record()
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        expect.objectContaining({ eventId: null, calendarLink: 'none' }),
+        expect.objectContaining({ selectionEventId: null, calendarLink: 'none' }),
+        { rememberSource: true }
+      )
+    })
+
+    it('"unknown" records as before, with no link', async () => {
+      main({
+        current: () =>
+          answer({
+            kind: 'none',
+            key: 'none:no_in_progress_event',
+            candidates: [],
+            calendarLink: 'unknown'
+          })
+      })
+      const onStart = renderControls()
+      await record()
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      const [, , context, tracking] = onStart.mock.calls[0] as unknown as unknown[]
+      expect(context).toEqual({ eventId: null, recurringEventId: null, providerHint: null })
+      expect(tracking).not.toHaveProperty('calendarLink')
+    })
+
+    it('10:58: main names the next meeting, so the recording is not pinned to the one that is ending', async () => {
+      const now = Date.now()
+      useCalendarStore
+        .getState()
+        .setEvents([
+          createCalendarEvent({
+            id: 'ending',
+            startTime: now - 58 * 60_000,
+            endTime: now + 2 * 60_000
+          }),
+          createCalendarEvent({
+            id: 'next',
+            startTime: now + 2 * 60_000,
+            endTime: now + 62 * 60_000
+          })
+        ])
+      main({
+        current: () =>
+          answer({
+            kind: 'chosen',
+            key: 'event:next',
+            eventId: 'next',
+            candidates: [],
+            calendarLink: 'event'
+          })
+      })
+      const onStart = renderControls()
+      await record()
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      expect(onStart).toHaveBeenCalledWith(
+        'window:1',
+        'Zoom Meeting',
+        expect.objectContaining({ eventId: 'next', calendarLink: 'event' }),
+        expect.objectContaining({ selectionEventId: 'next', calendarLink: 'event' }),
+        { rememberSource: true }
+      )
+    })
+  })
+
+  describe('recording is never blocked by the calendar answer', () => {
+    it('opens the window list when the answer fails, naming by start time', async () => {
+      main({ current: () => Promise.reject(new Error('detection offline')) })
+      const onStart = renderControls()
+      await record()
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      const [, , context, tracking] = onStart.mock.calls[0] as unknown as unknown[]
+      expect(context).toEqual({ eventId: null, recurringEventId: null, providerHint: null })
+      expect(tracking).not.toHaveProperty('calendarLink')
+    })
+
+    it("falls back to the renderer's own meeting, without a link, when the answer fails", async () => {
+      const now = Date.now()
+      useCalendarStore
+        .getState()
+        .setEvents([
+          createCalendarEvent({ id: 'live', startTime: now - 60_000, endTime: now + 600_000 })
+        ])
+      main({ current: () => Promise.reject(new Error('detection offline')) })
+      const onStart = renderControls()
+      await record()
+      await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+      const [, , context] = onStart.mock.calls[0] as unknown as unknown[]
+      expect(context).toMatchObject({ eventId: 'live' })
+      expect(context).not.toHaveProperty('calendarLink')
+    })
+
+    it('ignores a malformed answer', async () => {
+      main({ current: () => ({ nonsense: true }) })
+      renderControls()
+      await record()
+      expect(await screen.findByRole('button', { name: /Zoom Meeting/ })).toBeInTheDocument()
+    })
+
+    it('stops waiting for an answer that never comes after the time limit', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: false })
+      try {
+        main({ current: () => new Promise(() => {}) })
+        const onStart = renderControls()
+        fireEvent.click(screen.getByRole('button', { name: 'Record', exact: true }))
+        await vi.advanceTimersByTimeAsync(1900)
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        await vi.advanceTimersByTimeAsync(200)
+        fireEvent.click(screen.getByRole('button', { name: /Zoom Meeting/ }))
+        expect(onStart).toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("starts with the user's pick when main does not answer the pick in time", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: false })
+      try {
+        main({ current: () => answer(), picked: () => new Promise(() => {}) })
+        const onStart = renderControls()
+        fireEvent.click(screen.getByRole('button', { name: 'Record', exact: true }))
+        await vi.advanceTimersByTimeAsync(10)
+        fireEvent.click(screen.getByRole('button', { name: /Synthetic alpha/ }))
+        await vi.advanceTimersByTimeAsync(2100)
+        fireEvent.click(screen.getByRole('button', { name: /Zoom Meeting/ }))
+        expect(onStart).toHaveBeenCalledWith(
+          'window:1',
+          'Zoom Meeting',
+          expect.objectContaining({ eventId: 'a', calendarLink: 'event' }),
+          expect.anything(),
+          { rememberSource: true }
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })

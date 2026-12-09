@@ -752,6 +752,9 @@ export default function App() {
   useEffect(() => {
     const unsub = window.electronAPI.on('detection:auto-record', (payload) => {
       const { providerId, hasCalendarEvent } = payload
+      // Main's choice wins over an open "Which meeting is this?" step.
+      const picker = useRecordingPickerStore.getState()
+      if (picker.isOpen && picker.step === 'meeting') picker.closePicker()
       void (async () => {
         if (isRecordingRef.current) return
         // A newer request replaces a pending wait for a meeting window.

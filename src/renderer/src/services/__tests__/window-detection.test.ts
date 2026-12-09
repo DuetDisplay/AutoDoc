@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildAutoRecordSelectionContext,
+  buildCurrentMeetingContext,
+  buildPickedMeetingContext,
   buildRecordingSelectionContext,
   buildRecordingTrackingContext,
   chooseAutoRecordSource,
@@ -8,7 +10,19 @@ import {
 } from '../window-detection'
 import { findActiveCalendarEvent } from '../window-detection'
 import { createCalendarEvent } from '../../test/fixtures'
-import type { RecordingSource } from '../../../../shared/types'
+import type { CurrentMeetingSelection, RecordingSource } from '../../../../shared/types'
+
+function answer(overrides: Partial<CurrentMeetingSelection>): CurrentMeetingSelection {
+  return {
+    kind: 'none',
+    key: 'none:test',
+    eventId: null,
+    candidates: [],
+    calendarLink: 'unknown',
+    needsWindowHint: false,
+    ...overrides
+  }
+}
 
 describe('detectMeetingWindow', () => {
   it('ignores all-day blocks, prefers auto-record, and names nothing when two meetings tie', () => {
@@ -253,7 +267,7 @@ describe('detectMeetingWindow', () => {
       })
     })
 
-    it('leaves a manual recording unlinked, so it is still matched by start time', () => {
+    it('fallback: with no answer from main, a manual recording stays unlinked and is matched by start time', () => {
       const event = createCalendarEvent({ id: 'evt-12' })
       expect(
         buildRecordingTrackingContext(source, null, buildRecordingSelectionContext(event))
@@ -263,30 +277,100 @@ describe('detectMeetingWindow', () => {
       ).not.toHaveProperty('calendarLink')
       expect(buildRecordingTrackingContext(source, null)).not.toHaveProperty('calendarLink')
     })
+
+    it('a chosen meeting from main links the recording to that event', () => {
+      const event = createCalendarEvent({
+        id: 'evt-13',
+        recurringEventId: 'series-13',
+        meetingUrl: 'https://us02web.zoom.us/j/123'
+      })
+      const context = buildCurrentMeetingContext(answer({ kind: 'chosen', eventId: 'evt-13' }), [
+        event
+      ])
+      expect(context).toEqual({
+        eventId: 'evt-13',
+        recurringEventId: 'series-13',
+        providerHint: 'zoom',
+        calendarLink: 'event',
+        eventChoice: 'evidence'
+      })
+      expect(buildRecordingTrackingContext(source, null, context!)).toMatchObject({
+        selectionEventId: 'evt-13',
+        calendarLink: 'event'
+      })
+    })
+
+    it('"none" from main records with no event, and "unknown" stays start-time named', () => {
+      const none = buildCurrentMeetingContext(answer({ kind: 'none', calendarLink: 'none' }), [])
+      expect(buildRecordingTrackingContext(source, null, none!)).toMatchObject({
+        selectionEventId: null,
+        calendarLink: 'none'
+      })
+      const unknown = buildCurrentMeetingContext(
+        answer({ kind: 'none', calendarLink: 'unknown' }),
+        []
+      )
+      expect(unknown).toEqual({ eventId: null, recurringEventId: null, providerHint: null })
+      expect(buildRecordingTrackingContext(source, null, unknown!)).not.toHaveProperty(
+        'calendarLink'
+      )
+    })
+
+    it('an ambiguous answer needs the question, so it builds no context', () => {
+      expect(
+        buildCurrentMeetingContext(answer({ kind: 'ambiguous', calendarLink: 'ask' }), [])
+      ).toBeNull()
+    })
+
+    it('a picked meeting is saved as the user\'s pick, "None of these" as no event', () => {
+      const picked = buildPickedMeetingContext(
+        { id: 'evt-14', title: 'Synthetic', startTime: 1, meetingUrl: 'https://meet.google.com/x' },
+        []
+      )
+      expect(buildRecordingTrackingContext(source, null, picked)).toMatchObject({
+        selectionEventId: 'evt-14',
+        calendarLink: 'event',
+        eventChoice: 'user_picked'
+      })
+      expect(picked.providerHint).toBe('google_meet')
+      expect(
+        buildRecordingTrackingContext(source, null, buildPickedMeetingContext(null, []))
+      ).toMatchObject({ selectionEventId: null, calendarLink: 'none', eventChoice: 'user_picked' })
+    })
   })
 
-  describe('manual Record between back-to-back meetings', () => {
-    it('does not pin the meeting that is ending: no link is saved, so the start-time match still names the next one', () => {
-      const source: RecordingSource = { id: 'w:1', name: 'Zoom Meeting', thumbnailDataUrl: '' }
-      const now = Date.now()
-      const ending = createCalendarEvent({
-        id: 'ending',
-        startTime: now - 58 * 60_000,
-        endTime: now + 2 * 60_000
+  describe('manual Record between back-to-back meetings (10:58)', () => {
+    const source: RecordingSource = { id: 'w:1', name: 'Zoom Meeting', thumbnailDataUrl: '' }
+    const now = Date.now()
+    // A 10:00-11:00 ends in 2 minutes; B starts at 11:00, in 2 minutes.
+    const ending = createCalendarEvent({
+      id: 'ending',
+      startTime: now - 58 * 60_000,
+      endTime: now + 2 * 60_000
+    })
+    const next = createCalendarEvent({
+      id: 'next',
+      startTime: now + 2 * 60_000,
+      endTime: now + 62 * 60_000
+    })
+
+    it("names the next meeting from main's answer, with a link, instead of the one that is ending", () => {
+      const context = buildCurrentMeetingContext(answer({ kind: 'chosen', eventId: 'next' }), [
+        ending,
+        next
+      ])
+      expect(buildRecordingTrackingContext(source, null, context!)).toMatchObject({
+        selectionEventId: 'next',
+        calendarLink: 'event'
       })
-      const next = createCalendarEvent({
-        id: 'next',
-        startTime: now + 2 * 60_000,
-        endTime: now + 62 * 60_000
-      })
+    })
+
+    it('fallback only: with no answer from main the renderer still sees the ending meeting, and saves no link', () => {
       const active = findActiveCalendarEvent([ending, next], now)
       expect(active?.id).toBe('ending')
-      const context = buildRecordingTrackingContext(
-        source,
-        null,
-        buildRecordingSelectionContext(active)
-      )
-      expect(context).not.toHaveProperty('calendarLink')
+      expect(
+        buildRecordingTrackingContext(source, null, buildRecordingSelectionContext(active))
+      ).not.toHaveProperty('calendarLink')
     })
   })
 

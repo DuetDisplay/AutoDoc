@@ -18,6 +18,8 @@ export function logPickerOpened(params: {
   eventId: string | null
   sourceCount: number
   suggestionHighlighted: boolean
+  /** Only set for the "Which meeting is this?" step. */
+  step?: 'meeting'
 }): void {
   safeRecord('recording_picker_opened', { ...params })
 }
@@ -31,6 +33,10 @@ export function logPickerResult(params: {
   pickedIndex?: number | null
   pickedWasSuggested?: boolean
   sourceType?: 'window' | 'screen'
+  /** Only set for the "Which meeting is this?" step. */
+  step?: 'meeting'
+  /** How many meetings were offered (meeting step only). */
+  choiceCount?: number
 }): void {
   safeRecord('recording_picker_result', { ...params })
 }

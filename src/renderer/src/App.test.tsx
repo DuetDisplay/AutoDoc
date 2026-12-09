@@ -178,6 +178,46 @@ describe('App', () => {
     })
   })
 
+  it('closes the "Which meeting is this?" step when main starts an auto-record, but leaves a window step alone', async () => {
+    const api = installMockElectronApi({
+      'prefs:get-onboarding-complete': true,
+      'prefs:get-analytics-consent': false,
+      'calendar:get-accounts': [createCalendarAccount()],
+      'calendar:get-events': [createCalendarEvent({ id: 'all-day', isAllDay: true })]
+    })
+    recordingMocks.fetchSources.mockResolvedValue([])
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Upcoming' })
+    const payload = {
+      requestId: 31,
+      providerId: 'zoom',
+      hasCalendarEvent: true,
+      eventId: 'timed',
+      recurringEventId: null,
+      calendarLink: 'event',
+      eventChoice: 'auto_record'
+    }
+    act(() =>
+      useRecordingPickerStore.getState().openPicker({
+        step: 'meeting',
+        meetingChoice: { key: 'ambiguous:a|b', candidates: [], windowHint: null, refetched: false },
+        titleKey: 'recording.whichMeetingTitle',
+        sources: []
+      })
+    )
+    act(() => api.emit('detection:auto-record', payload))
+    expect(useRecordingPickerStore.getState().isOpen).toBe(false)
+
+    act(() =>
+      useRecordingPickerStore.getState().openPicker({
+        titleKey: 'recording.selectWindowToRecord',
+        sources: []
+      })
+    )
+    act(() => api.emit('detection:auto-record', { ...payload, requestId: 32 }))
+    expect(useRecordingPickerStore.getState().isOpen).toBe(true)
+  })
+
   it('requests a visible fallback before opening an ambiguous auto-record picker', async () => {
     const api = installMockElectronApi({
       'prefs:get-onboarding-complete': true,

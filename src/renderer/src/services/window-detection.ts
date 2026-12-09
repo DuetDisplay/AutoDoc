@@ -1,9 +1,12 @@
 import { BROWSER_PATTERNS, MEETING_APP_PATTERNS } from '../../../shared/constants'
 import { selectActiveCalendarEvent } from '../../../shared/calendar-selection'
+import { meetingAppFromUrl } from '../../../shared/meeting-app'
 import type {
   CalendarEvent,
   CalendarEventChoice,
   CalendarLink,
+  CurrentMeetingCandidate,
+  CurrentMeetingSelection,
   DetectionAutoRecordPayload,
   RecordingIntent,
   RecordingSource,
@@ -265,6 +268,11 @@ export function findActiveCalendarEvent(
   return selectActiveCalendarEvent(events, now)
 }
 
+/**
+ * The context when main gave no answer (`detection:current-meeting` failed or was too slow):
+ * the renderer's own best guess names the picker, and no link is set, so the recording is
+ * matched by start time as before. This is the fallback, not the normal manual path.
+ */
 export function buildRecordingSelectionContext(
   event: CalendarEvent | null,
   fallbackProviderId: string | null = null
@@ -273,9 +281,63 @@ export function buildRecordingSelectionContext(
     eventId: event?.id ?? null,
     recurringEventId: event?.recurringEventId ?? null,
     providerHint: inferProviderHint(event?.meetingUrl) ?? fallbackProviderId
-    // The link stays unset on this path: a manual recording is still matched by start time, as
-    // before. The meeting step sets it from the main process's answer.
   }
+}
+
+function contextForEvent(
+  eventId: string,
+  meetingUrl: string | null | undefined,
+  events: CalendarEvent[],
+  eventChoice: CalendarEventChoice
+): RecordingSelectionContext {
+  const known = events.find((event) => event.id === eventId)
+  return {
+    eventId,
+    recurringEventId: known?.recurringEventId ?? null,
+    providerHint: meetingAppFromUrl(meetingUrl ?? known?.meetingUrl),
+    calendarLink: 'event',
+    eventChoice
+  }
+}
+
+/**
+ * The context for a main-process answer that needs no question: `chosen` names its
+ * event, and `none` records with no event (`calendarLink: 'none'`) or, when main only has no
+ * evidence (`unknown`), by start time. Returns null for an ambiguous answer, which asks.
+ */
+export function buildCurrentMeetingContext(
+  selection: CurrentMeetingSelection,
+  events: CalendarEvent[]
+): RecordingSelectionContext | null {
+  if (selection.kind === 'chosen' && selection.eventId) {
+    return contextForEvent(selection.eventId, null, events, 'evidence')
+  }
+  if (selection.kind === 'none') {
+    return {
+      eventId: null,
+      recurringEventId: null,
+      providerHint: null,
+      ...(selection.calendarLink === 'none' ? { calendarLink: 'none' as const } : {})
+    }
+  }
+  return null
+}
+
+/** The context after the user answered "Which meeting is this?"; `null` is "None of these". */
+export function buildPickedMeetingContext(
+  candidate: CurrentMeetingCandidate | null,
+  events: CalendarEvent[]
+): RecordingSelectionContext {
+  if (!candidate) {
+    return {
+      eventId: null,
+      recurringEventId: null,
+      providerHint: null,
+      calendarLink: 'none',
+      eventChoice: 'user_picked'
+    }
+  }
+  return contextForEvent(candidate.id, candidate.meetingUrl, events, 'user_picked')
 }
 
 export function buildAutoRecordSelectionContext(
@@ -457,7 +519,8 @@ function matchesProviderHint(name: string, providerHint: string): boolean {
   }
 }
 
-function inferProviderHintFromSourceName(name: string): string | null {
+/** The meeting app a window name belongs to (the manual chooser's window hint), or null. */
+export function inferProviderHintFromSourceName(name: string): string | null {
   if (matchesProviderHint(name, 'zoom')) return 'zoom'
   if (matchesProviderHint(name, 'teams')) return 'teams'
   if (matchesProviderHint(name, 'google_meet')) return 'google_meet'
