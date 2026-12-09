@@ -905,6 +905,7 @@ export class DetectionService {
         // The recording ended the call as far as picks go; this covers a call with no native
         // signal (a browser), which has no other end.
         this.clearCallSelectionState()
+        this.clearOffers()
         this.wasRecording = false
       }
       if (selection.kind !== 'none') {
@@ -1461,6 +1462,8 @@ export class DetectionService {
     if (key !== this.lastObservedSignalKey) {
       this.lastObservedSignalKey = key
       this.providerSignalStartedAt = key ? this.getNow() : null
+      // The call ended or a new one began.
+      this.clearOffers()
     }
     this.lastProviderObservation = { observation, at: this.getNow() }
     return key
@@ -1511,10 +1514,19 @@ export class DetectionService {
     this.hideBanner('meeting-detection', 'meeting_choice_stale')
   }
 
-  /** What the user decided about this call's choosers, and what was offered, end with the call. */
+  /** What the user decided about this call's choosers ends with the call. */
   private clearCallSelectionState(): void {
     this.pickedEventIdByKey.clear()
     this.dismissedCandidateIds.clear()
+  }
+
+  /**
+   * What was offered to the manual chooser lives until the call really ends (the observed
+   * provider signal changes, or the recording ends). It is not cleared by `resetProviderState`:
+   * the upcoming-meeting branch runs that on every poll, which would turn a pick that arrives a
+   * poll after the offer into `accepted: false`.
+   */
+  private clearOffers(): void {
     this.offeredByKey.clear()
   }
 

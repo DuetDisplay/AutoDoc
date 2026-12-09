@@ -437,6 +437,62 @@ describe('DetectionService meeting choice', () => {
     })
   })
 
+  describe('offers outlive the upcoming-meeting polls', () => {
+    it('still accepts a pick one poll after two meetings starting in 4 minutes were offered', async () => {
+      events = [makeEvent('x', 4 * MIN), makeEvent('y', 4 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const offered = await service.getCurrentMeetingSelection()
+      expect(offered.kind).toBe('ambiguous')
+      // The upcoming-meeting branch runs on every poll and resets the provider state.
+      await service.debugPollNow()
+      await service.debugPollNow()
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'y' })).toEqual({
+        accepted: true
+      })
+    })
+
+    it('forgets the offer when the native call ends after polls in the upcoming branch', async () => {
+      events = [makeEvent('x', 4 * MIN), makeEvent('y', 4 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const offered = await service.getCurrentMeetingSelection()
+      await service.debugPollNow()
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      await service.debugPollNow()
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'x' })).toEqual({
+        accepted: false
+      })
+    })
+
+    it('forgets the offer when a different call starts', async () => {
+      events = [makeEvent('x', 4 * MIN), makeEvent('y', 4 * MIN)]
+      const service = newService()
+      await service.debugPollNow()
+      const offered = await service.getCurrentMeetingSelection()
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
+      await service.debugPollNow()
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'x' })).toEqual({
+        accepted: false
+      })
+    })
+
+    it('forgets the offer when the recording it was for has ended', async () => {
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      events = [makeEvent('x', 4 * MIN), makeEvent('y', 4 * MIN)]
+      const service = newService()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      expect(offered.kind).toBe('ambiguous')
+      isRecording = true
+      await service.debugPollNow()
+      isRecording = false
+      await service.debugPollNow()
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'x' })).toEqual({
+        accepted: false
+      })
+    })
+  })
+
   describe('logs', () => {
     it('never contain event ids, recurring ids, titles or links', async () => {
       const secretEvents = [
