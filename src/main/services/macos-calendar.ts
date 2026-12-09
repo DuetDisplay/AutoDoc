@@ -132,16 +132,24 @@ function macSelfFields(event: MacEventRaw): Pick<CalendarEvent, 'selfResponse' |
       title: ''
     }) === 'owned'
 
-  const self = event.attendees.find((attendee) => attendee.isCurrentUser)
-  if (self) {
-    const response = toMacSelfResponse(self.status)
+  // The helper reports the user's own answer from every participant, including one it cannot
+  // list (no mailto: address); a helper that does not falls back to the listed rows.
+  const listedSelf = event.attendees.find((attendee) => attendee.isCurrentUser)
+  const selfStatus =
+    event.currentUserStatus !== undefined ? event.currentUserStatus : (listedSelf?.status ?? null)
+  const isParticipant =
+    event.currentUserStatus !== undefined ? event.currentUserStatus !== null : !!listedSelf
+  if (isParticipant) {
+    const response = toMacSelfResponse(selfStatus ?? undefined)
     return {
       selfResponse: response === 'unknown' && event.organizerIsCurrentUser ? 'accepted' : response,
       isOrganizer: event.organizerIsCurrentUser
     }
   }
   if (event.organizerIsCurrentUser) return { selfResponse: 'accepted', isOrganizer: true }
-  if (event.attendees.length > 0) {
+  // Count every participant, not only the listed ones: invitees without a mailto: address are
+  // still invitees.
+  if ((event.attendeeCount ?? event.attendees.length) > 0) {
     // Invitees, none of them the user: a colleague's calendar says "not invited"; on the user's
     // own calendar the invitation may simply have no entry for them, so say nothing.
     return owned ? { selfResponse: 'unknown' } : { selfResponse: 'not-invited', isOrganizer: false }

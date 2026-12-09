@@ -67,6 +67,16 @@ export interface MacEventRaw {
     /** Missing from a helper built before the event choice work. */
     status?: MacParticipantStatus
   }[]
+  /**
+   * How many participants EventKit lists, including those the helper cannot show (no mailto:
+   * address), so `attendees` can be shorter. Missing from an older helper.
+   */
+  attendeeCount?: number
+  /**
+   * The user's own answer, from any participant including one without a mailto: address; null
+   * when the user is not a participant. Missing from an older helper.
+   */
+  currentUserStatus?: MacParticipantStatus | null
   /** Missing from a helper built before the event choice work. */
   organizerIsCurrentUser?: boolean
   /** The event's calendar, as in MacCalendarRaw; missing from an older helper. */

@@ -559,9 +559,55 @@ describe('toMacCalendarEvent: what the event says about the user', () => {
     ['delegated', 'unknown'],
     ['unknown', 'unknown']
   ] as const)('maps the user\u2019s participant status %s to %s', (status, expected) => {
-    const mapped = toMacCalendarEvent('acct', event({ ...owned, attendees: attendees(status) }))
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({ ...owned, attendeeCount: 2, currentUserStatus: status, attendees: attendees(status) })
+    )
     expect(mapped.selfResponse).toBe(expected)
     expect(mapped.isOrganizer).toBe(false)
+  })
+
+  it('reads the user\u2019s status from the listed rows when the helper gives no own status', () => {
+    expect(
+      toMacCalendarEvent('acct', event({ ...owned, attendees: attendees('declined') })).selfResponse
+    ).toBe('declined')
+  })
+
+  describe('when no participant has a mailto: address, so none is listed', () => {
+    const unlisted = { attendees: [], attendeeCount: 2 }
+
+    it.each([
+      ['declined', 'declined'],
+      ['pending', 'needs-action'],
+      ['accepted', 'accepted'],
+      ['tentative', 'tentative']
+    ] as const)('still reads the user\u2019s own status %s as %s', (status, expected) => {
+      const mapped = toMacCalendarEvent(
+        'acct',
+        event({ ...owned, ...unlisted, currentUserStatus: status })
+      )
+      expect(mapped).toMatchObject({ selfResponse: expected, isOrganizer: false })
+    })
+
+    it('does not read an invitation as the user\u2019s own entry', () => {
+      const mapped = toMacCalendarEvent(
+        'acct',
+        event({ ...owned, ...unlisted, currentUserStatus: null })
+      )
+      expect(mapped.selfResponse).toBe('unknown')
+      expect(mapped.isOrganizer).toBeUndefined()
+      expect(
+        toMacCalendarEvent('acct', event({ ...shared, ...unlisted, currentUserStatus: null }))
+      ).toMatchObject({ selfResponse: 'not-invited', isOrganizer: false })
+    })
+
+    it('still reads the organizer as accepted', () => {
+      const mapped = toMacCalendarEvent(
+        'acct',
+        event({ ...owned, ...unlisted, currentUserStatus: null, organizerIsCurrentUser: true })
+      )
+      expect(mapped).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+    })
   })
 
   it('reads the organizer as accepted when the status gives no answer', () => {
@@ -621,21 +667,23 @@ describe('toMacCalendarEvent: what the event says about the user', () => {
   })
 
   it('reads an event with no attendees as the user\u2019s own on an owned calendar, not on a shared one', () => {
-    expect(toMacCalendarEvent('acct', event(owned))).toMatchObject({
+    const nobody = { attendeeCount: 0, currentUserStatus: null }
+    expect(toMacCalendarEvent('acct', event({ ...owned, ...nobody }))).toMatchObject({
       selfResponse: 'accepted',
       isOrganizer: true
     })
-    expect(toMacCalendarEvent('acct', event(shared))).toMatchObject({
+    expect(toMacCalendarEvent('acct', event({ ...shared, ...nobody }))).toMatchObject({
       selfResponse: 'not-invited',
       isOrganizer: false
     })
     // Subscribed and birthday calendars are never the user's own.
     expect(
-      toMacCalendarEvent('acct', event({ ...owned, calendarIsSubscribed: true })).selfResponse
+      toMacCalendarEvent('acct', event({ ...owned, ...nobody, calendarIsSubscribed: true }))
+        .selfResponse
     ).toBe('not-invited')
-    expect(toMacCalendarEvent('acct', event({ ...owned, calendarType: 4 })).selfResponse).toBe(
-      'not-invited'
-    )
+    expect(
+      toMacCalendarEvent('acct', event({ ...owned, ...nobody, calendarType: 4 })).selfResponse
+    ).toBe('not-invited')
   })
 
   it('says nothing for a helper built before the event choice work', () => {

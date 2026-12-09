@@ -224,6 +224,20 @@ static NSArray<NSDictionary *> *AttendeeDictionaries(EKEvent *event) {
   return attendees;
 }
 
+// How many participants EventKit lists, before AttendeeDictionaries drops those without a mailto:
+// address. Only the count: the app needs it to tell "nobody invited" from "invitees it cannot
+// show".
+static NSUInteger ParticipantCount(EKEvent *event) { return event.attendees.count; }
+
+// The current user's own answer, taken over every participant (also those without a mailto:
+// address). Nobody else's status leaves this process. NSNull when the user is not a participant.
+static id CurrentUserStatus(EKEvent *event) {
+  for (EKParticipant *participant in event.attendees ?: @[]) {
+    if (participant.isCurrentUser) return ParticipantStatusString(participant.participantStatus);
+  }
+  return [NSNull null];
+}
+
 // The local calendar date of an all-day occurrence, as EventKit sees it in this process's
 // time zone. The app keys all-day occurrences on it, so their IDs survive a time zone change.
 static id OccurrenceDay(NSDate *occurrence) {
@@ -269,6 +283,8 @@ static NSDictionary *EventDictionary(EKEvent *event) {
     @"location" : OrNull(Truncate(event.location, kMaxLocationLength)),
     @"notes" : OrNull(Truncate(event.notes, kMaxNotesLength)),
     @"attendees" : AttendeeDictionaries(event),
+    @"attendeeCount" : @(ParticipantCount(event)),
+    @"currentUserStatus" : CurrentUserStatus(event),
     @"organizerIsCurrentUser" : @(event.organizer.isCurrentUser),
     // What the app needs to tell the user's own calendars from a colleague's (see
     // CalendarDictionary for the meanings).
