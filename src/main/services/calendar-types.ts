@@ -19,6 +19,12 @@ export interface CalendarProvider {
    * saves each successful upcoming read to disk (encrypted) for use after a restart.
    */
   readonly persistsLastGood?: boolean
+  /**
+   * A saved calendar choice whose calendars have all disappeared is left as it is (nothing is
+   * read, and the picker is told) instead of being swapped for the provider's defaults: the
+   * defaults may include calendars the user left out on purpose.
+   */
+  readonly keepsMissingChoice?: boolean
 
   connect(): Promise<CalendarAccount>
   cancelConnect?(): void | Promise<void>
@@ -33,6 +39,12 @@ export interface CalendarProvider {
     options?: CalendarFetchOptions
   ): Promise<CalendarEvent[]>
   refreshTokens(accountId: string): Promise<void>
+  /**
+   * For an account marked `reconnect-required` because an operating-system permission was
+   * turned off: true once the permission works again, so the account can resume without the user
+   * reconnecting. Never throws.
+   */
+  canResumeWithoutReconnect?(accountId: string): Promise<boolean>
   /** Lists the calendars the user can choose from. Providers without it have no calendar choice. */
   listCalendars?(accountId: string): Promise<CalendarChoiceList>
 }

@@ -205,4 +205,35 @@ describe('getCalendarAccountIdentity', () => {
       })
     ).toBe('google:email:person@example.com')
   })
+
+  it('gives macOS Calendar one identity for the whole Mac, with no email or tokens', () => {
+    const account = makeAccount({ provider: 'macos-calendar', email: '' })
+
+    expect(getCalendarAccountIdentity(account, null)).toBe('macos-calendar:local')
+    expect(getCalendarAccountIdentity({ ...account, id: 'acct-2' }, undefined)).toBe(
+      'macos-calendar:local'
+    )
+  })
+
+  it('does not give the other tokenless source a shared identity', () => {
+    expect(
+      getCalendarAccountIdentity(makeAccount({ provider: 'local-outlook', email: '' }), null)
+    ).toBeNull()
+  })
+})
+
+describe('isSameCalendarAccount for macOS Calendar', () => {
+  it('treats a second macOS Calendar account as the same one, so a reconnect replaces it', () => {
+    const first = makeAccount({ id: 'a', provider: 'macos-calendar', email: '' })
+    const second = makeAccount({ id: 'b', provider: 'macos-calendar', email: '' })
+
+    expect(isSameCalendarAccount(first, second)).toBe(true)
+  })
+
+  it('never matches macOS Calendar with another provider', () => {
+    const mac = makeAccount({ id: 'a', provider: 'macos-calendar', email: '' })
+    const google = makeAccount({ id: 'b', provider: 'google', email: '' })
+
+    expect(isSameCalendarAccount(mac, google)).toBe(false)
+  })
 })

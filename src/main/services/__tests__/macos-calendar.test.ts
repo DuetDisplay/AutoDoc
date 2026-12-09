@@ -9,6 +9,7 @@ import {
 } from '../calendar-error-classification'
 import {
   MACOS_CALENDAR_PERMISSION_MESSAGE,
+  getCalendarConnectErrorKind,
   isMacCalendarPermissionMessage
 } from '../../../shared/calendar-errors'
 
@@ -97,6 +98,40 @@ describe('MacosCalendarProvider', () => {
     setPlatform(realPlatform)
   })
 
+  describe('resuming after access was turned off', () => {
+    it('can resume once access is full', async () => {
+      helper.status.mockResolvedValue({ authorization: 'full' })
+
+      await expect(provider.canResumeWithoutReconnect()).resolves.toBe(true)
+    })
+
+    it.each(['denied', 'restricted', 'write-only', 'not-determined'] as const)(
+      'cannot resume while access is %s',
+      async (authorization) => {
+        helper.status.mockResolvedValue({ authorization })
+
+        await expect(provider.canResumeWithoutReconnect()).resolves.toBe(false)
+      }
+    )
+
+    it('cannot resume when the helper fails, and never throws', async () => {
+      helper.status.mockRejectedValue(new MacCalendarHelperError('status', 'timeout'))
+
+      await expect(provider.canResumeWithoutReconnect()).resolves.toBe(false)
+    })
+
+    it('does not start the helper off macOS', async () => {
+      setPlatform('win32')
+
+      await expect(provider.canResumeWithoutReconnect()).resolves.toBe(false)
+      expect(helper.status).not.toHaveBeenCalled()
+    })
+
+    it('says its saved choice is never swapped for defaults', () => {
+      expect(provider.keepsMissingChoice).toBe(true)
+    })
+  })
+
   describe('connect', () => {
     it('refuses on other platforms', async () => {
       setPlatform('win32')
@@ -177,6 +212,16 @@ describe('MacosCalendarProvider', () => {
       const error = await provider.connect().catch((err: unknown) => err)
       expect(error).toBeInstanceOf(CalendarTransientError)
       expect(error).not.toBeInstanceOf(MacCalendarPermissionError)
+      // The renderer tells the user to try again, not to open System Settings.
+      expect(getCalendarConnectErrorKind(error)).toBe('not-answered')
+    })
+
+    it('reports a refused permission to the renderer as permission-denied', async () => {
+      helper.status.mockResolvedValue({ authorization: 'denied' })
+
+      const error = await provider.connect().catch((err: unknown) => err)
+
+      expect(getCalendarConnectErrorKind(error)).toBe('permission-denied')
     })
 
     it('stops when cancelled before the prompt appears', async () => {

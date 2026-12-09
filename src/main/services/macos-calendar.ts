@@ -20,7 +20,10 @@ import {
   ReconnectRequiredCalendarAuthError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
-import { MACOS_CALENDAR_ACCESS_OFF_MESSAGE } from '../../shared/calendar-errors'
+import {
+  MACOS_CALENDAR_ACCESS_OFF_MESSAGE,
+  MACOS_CALENDAR_NOT_ANSWERED_MESSAGE
+} from '../../shared/calendar-errors'
 import { extractMeetingUrlFromBody, extractMeetingUrlFromLocation } from './calendar-meeting-url'
 import {
   MacCalendarHelperError,
@@ -205,6 +208,8 @@ export function toMacCalendarEvent(accountId: string, event: MacEventRaw): Calen
 export class MacosCalendarProvider implements CalendarProvider {
   readonly providerType = 'macos-calendar' as const
 
+  readonly keepsMissingChoice = true
+
   private connectAttempt: { cancelled: boolean } | null = null
   private lastMissingCount = 0
   private lastLeftOut = 'false:0'
@@ -215,7 +220,9 @@ export class MacosCalendarProvider implements CalendarProvider {
 
   async connect(): Promise<CalendarAccount> {
     if (process.platform !== 'darwin') {
-      throw new UnsupportedCalendarAccountError('macOS Calendar is only available on a Mac.')
+      throw new UnsupportedCalendarAccountError(
+        'macOS Calendar (local) is only available on a Mac.'
+      )
     }
 
     const attempt = { cancelled: false }
@@ -242,7 +249,7 @@ export class MacosCalendarProvider implements CalendarProvider {
         // Nobody answered the prompt: that is not a refusal, and AutoDoc isn't in System
         // Settings yet for the user to change, so let them try again.
         if (answer.timedOut || answer.authorization === 'not-determined') {
-          throw new CalendarTransientError('The calendar access request was not answered.')
+          throw new CalendarTransientError(MACOS_CALENDAR_NOT_ANSWERED_MESSAGE)
         }
         authorization = answer.authorization
       }
@@ -278,6 +285,17 @@ export class MacosCalendarProvider implements CalendarProvider {
 
   async refreshTokens(): Promise<void> {
     // No tokens.
+  }
+
+  /** Access is a toggle in System Settings, so turning it back on needs no reconnect. */
+  async canResumeWithoutReconnect(): Promise<boolean> {
+    if (process.platform !== 'darwin') return false
+    try {
+      return (await macCalendarHelper.status()).authorization === 'full'
+    } catch {
+      // Cannot tell: stay marked, and look again at the next sync.
+      return false
+    }
   }
 
   async listCalendars(): Promise<CalendarChoiceList> {

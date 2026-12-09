@@ -22,9 +22,32 @@ export const MACOS_CALENDAR_PERMISSION_MESSAGE = 'AutoDoc needs full access to y
 
 /** macOS Calendar access was turned off after the calendar was connected. */
 export const MACOS_CALENDAR_ACCESS_OFF_MESSAGE =
-  'macOS Calendar access was turned off. Allow it in System Settings to resume calendar sync.'
+  'macOS Calendar (local) access was turned off. Allow it in System Settings to resume calendar sync.'
+
+/** The macOS permission prompt was shown but nobody answered it (so access is neither given nor refused). */
+export const MACOS_CALENDAR_NOT_ANSWERED_MESSAGE = 'The calendar access request was not answered.'
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 export function isMacCalendarPermissionMessage(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return message.includes(MACOS_CALENDAR_PERMISSION_MESSAGE)
+  return errorText(error).includes(MACOS_CALENDAR_PERMISSION_MESSAGE)
+}
+
+/**
+ * How a failed `calendar:connect` should be explained. Cancelling is not an error and is not
+ * classified here.
+ * - `permission-denied`: macOS Calendar access was refused or limited; offer to open System
+ *   Settings (`permissions:open-settings` with `calendars`).
+ * - `not-answered`: the macOS prompt timed out unanswered; trying again is enough.
+ * - `generic`: anything else.
+ */
+export type CalendarConnectErrorKind = 'permission-denied' | 'not-answered' | 'generic'
+
+export function getCalendarConnectErrorKind(error: unknown): CalendarConnectErrorKind {
+  const message = errorText(error)
+  if (message.includes(MACOS_CALENDAR_PERMISSION_MESSAGE)) return 'permission-denied'
+  if (message.includes(MACOS_CALENDAR_NOT_ANSWERED_MESSAGE)) return 'not-answered'
+  return 'generic'
 }

@@ -60,6 +60,17 @@ export interface LocalOutlookAvailability {
 
 export type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
 
+/**
+ * Which calendar sources that read from another app on this computer can be offered here, from
+ * `calendar:get-local-sources`. Each is false where the source cannot work: Local Outlook off
+ * Windows or without classic Outlook installed, macOS Calendar (local) off macOS or without the
+ * bundled helper.
+ */
+export interface LocalCalendarSources {
+  localOutlook: boolean
+  macosCalendar: boolean
+}
+
 export interface CalendarAccount {
   id: string
   provider: CalendarProviderType
@@ -126,7 +137,18 @@ export interface CalendarChoice {
 }
 
 export type CalendarChoiceList =
-  | { status: 'ok'; calendars: CalendarChoice[]; selectedIds: string[] }
+  | {
+      status: 'ok'
+      calendars: CalendarChoice[]
+      selectedIds: string[]
+      /**
+       * macOS Calendar only: calendars were chosen before, but none of them exists any more (an
+       * account was removed and added again, which gives its calendars new IDs). Nothing is read
+       * until the user chooses again, so `selectedIds` is empty and the picker should say "Your
+       * calendars changed. Choose again." Absent otherwise.
+       */
+      savedChoiceGone?: boolean
+    }
   /** The account's sign-in doesn't allow listing calendars; reconnecting can grant it. */
   | { status: 'needs-reconnect' }
   /** The operating system denied calendar access. */
@@ -161,10 +183,21 @@ export interface CalendarEvent {
   selfResponse?: CalendarSelfResponse
   /** The user organised this event. */
   isOrganizer?: boolean
+  /**
+   * Copies of this event from other sources that were removed as duplicates. Auto-record choices
+   * made on a removed copy still apply to this event.
+   */
+  mergedFrom?: CalendarMergedEvent[]
   /** The organizer cancelled the event but the calendar still lists it. */
   isCancelled?: boolean
   /** A focus time, out-of-office or working-location block rather than a meeting. */
   isBlock?: boolean
+}
+
+/** What is kept of a duplicate that was removed: the keys auto-record may have been saved under. */
+export interface CalendarMergedEvent {
+  id: string
+  recurringEventId: string | null
 }
 
 export type CalendarSelfResponse =

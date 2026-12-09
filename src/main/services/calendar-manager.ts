@@ -3,6 +3,7 @@ import { migrateLegacyTokens, hasTokensForAccount, loadTokensForAccount } from '
 import { GoogleCalendarProvider } from './calendar'
 import { MicrosoftCalendarProvider } from './microsoft-calendar'
 import { LocalOutlookCalendarProvider } from './local-outlook-calendar'
+import { MacosCalendarProvider } from './macos-calendar'
 import { MAX_SELECTED_CALENDARS, type CalendarProvider } from './calendar-types'
 import {
   dedupeCalendarEvents,
@@ -18,6 +19,7 @@ import type {
   CalendarProviderType,
   OAuthTokens
 } from '../../shared/types'
+import { isTokenlessCalendarProvider } from '../../shared/calendar-providers'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
 import { SavedCalendarEventsStore } from './calendar-saved-events'
 import { captureMessage } from './sentry-reporter'
@@ -94,6 +96,7 @@ export class CalendarManager {
   // syncing.
   private statuses = new Map<string, CalendarAccountStatus>()
   private statusListener: ((statuses: CalendarAccountStatus[]) => void) | null = null
+  private accountsListener: ((accounts: CalendarAccount[]) => void) | null = null
   private lastEmittedStatuses = '[]'
   // Accounts being disconnected or replaced: a fetch that finishes meanwhile must not store
   // anything for them.
@@ -115,7 +118,9 @@ export class CalendarManager {
     this.providers = new Map<string, CalendarProvider>([
       ['google', new GoogleCalendarProvider()],
       ['microsoft', new MicrosoftCalendarProvider()],
-      ['local-outlook', new LocalOutlookCalendarProvider()]
+      ['local-outlook', new LocalOutlookCalendarProvider()],
+      // Registered on every platform so connect() finds it; connect() itself refuses it off macOS.
+      ['macos-calendar', new MacosCalendarProvider()]
     ])
   }
 
@@ -133,6 +138,15 @@ export class CalendarManager {
    */
   onStatusChanged(listener: (statuses: CalendarAccountStatus[]) => void): void {
     this.statusListener = listener
+  }
+
+  /**
+   * Called with the full account list when a change not made by the user's own click happens: an
+   * account marked as needing a reconnect, or resuming by itself. Settings only reads the
+   * accounts when it opens, so it listens for this to keep the notice current.
+   */
+  onAccountsChanged(listener: (accounts: CalendarAccount[]) => void): void {
+    this.accountsListener = listener
   }
 
   private emitStatusesIfChanged(): void {
@@ -208,10 +222,10 @@ export class CalendarManager {
     }
 
     // Step 3: Validate each has tokens, remove orphans, and collapse duplicate accounts.
-    // Local Outlook accounts have no OAuth tokens — their persisted record IS the
-    // connection state, so requiring a token entry would drop them on every restart.
+    // Local Outlook and macOS Calendar accounts have no OAuth tokens — their persisted record IS
+    // the connection state, so requiring a token entry would drop them on every restart.
     const validAccounts = saved.filter(
-      (account) => account.provider === 'local-outlook' || hasTokensForAccount(account.id)
+      (account) => isTokenlessCalendarProvider(account.provider) || hasTokensForAccount(account.id)
     )
     const hydratedAccounts = await this.refreshUnknownAccountEmails(validAccounts)
     this.accounts = await this.removeDuplicateAccounts(hydratedAccounts)
@@ -252,6 +266,9 @@ export class CalendarManager {
   async connect(providerType: CalendarProviderType): Promise<CalendarAccount> {
     if (providerType === 'local-outlook' && process.platform !== 'win32') {
       throw new Error('The local Outlook calendar is only available on Windows.')
+    }
+    if (providerType === 'macos-calendar' && process.platform !== 'darwin') {
+      throw new Error('macOS Calendar (local) is only available on a Mac.')
     }
     // Supersede any in-flight attempt instead of rejecting. A previous attempt can
     // be left dangling when the user abandons the OAuth tab, and rejecting here
@@ -330,6 +347,11 @@ export class CalendarManager {
     const saved = current.selectedCalendarIds
     const live = saved?.filter((id) => known.has(id))
     if (saved && saved.length > 0 && live && live.length === 0) {
+      // Nothing is saved or read: swapping in the defaults could bring back calendars the user
+      // left out on purpose. The picker is told, and the user chooses again.
+      if (provider.keepsMissingChoice) {
+        return { ...result, selectedIds: [], savedChoiceGone: true }
+      }
       const fallback = defaults.slice(0, MAX_SELECTED_CALENDARS)
       this.updateAccount(accountId, {
         // Google's default is "unset" (primary only); never save an empty choice.
@@ -387,6 +409,16 @@ export class CalendarManager {
   }
 
   async fetchAllUpcomingEvents(): Promise<CalendarEvent[]> {
+    // An account whose permission was turned back on rejoins before anything is read, so no
+    // caller leaves it out. Awaited only when there is such an account: the usual path must start
+    // its provider reads in the same turn.
+    if (this.hasResumableAccounts() && (await this.resumeRecoveredAccounts())) {
+      this.publishAfterResume()
+    }
+    return this.fetchAllUpcomingEventsShared()
+  }
+
+  private fetchAllUpcomingEventsShared(): Promise<CalendarEvent[]> {
     // Coalesce concurrent callers onto the in-flight fetch. Every navigation to
     // Upcoming fires calendar:get-events (twice under StrictMode), while manual
     // syncs, post-connect fetches, and the scheduled sync all add more calls.
@@ -711,6 +743,62 @@ export class CalendarManager {
     arm()
   }
 
+  /** Accounts marked `reconnect-required` whose provider can tell when access works again. */
+  private resumableAccounts(): CalendarAccount[] {
+    return this.accounts.filter(
+      (account) =>
+        account.syncIssue === 'reconnect-required' &&
+        this.providers.get(account.provider)?.canResumeWithoutReconnect !== undefined
+    )
+  }
+
+  private hasResumableAccounts(): boolean {
+    return this.resumableAccounts().length > 0
+  }
+
+  /**
+   * Lets an account marked `reconnect-required` resume once its provider says access works again
+   * (macOS Calendar: the permission is a switch in System Settings, not a token, so asking for a
+   * reconnect would be needless). The issue is cleared through `updateAccount`, which bumps the
+   * revision so fetches that began before are not shared with or published over later ones.
+   * Returns whether any account resumed.
+   */
+  private async resumeRecoveredAccounts(): Promise<boolean> {
+    let resumed = false
+    for (const candidate of this.resumableAccounts()) {
+      const provider = this.providers.get(candidate.provider)
+      const canResume = (await provider?.canResumeWithoutReconnect?.(candidate.id)) === true
+      // The account may have been disconnected, replaced or resumed by another caller meanwhile.
+      const current = this.accounts.find((a) => a.id === candidate.id)
+      if (!canResume || !current || current.syncIssue !== 'reconnect-required') continue
+      if (!this.isLive(candidate.id)) continue
+      this.updateAccount(candidate.id, { syncIssue: undefined })
+      this.accountsListener?.(this.getAccounts())
+      logAutodocEvent({
+        area: 'calendar',
+        level: 'info',
+        message: 'Calendar account resumed after access was restored',
+        context: { provider: candidate.provider }
+      })
+      resumed = true
+    }
+    return resumed
+  }
+
+  /**
+   * An account resumed during a read that began before it did, so that read's result cannot be
+   * published. Reads again and publishes through the callback `startSync` was given.
+   */
+  private publishAfterResume(): void {
+    void this.fetchUpcomingForSync()
+      .then((events) => {
+        if (events) this.syncCallback?.(events)
+      })
+      .catch((err) => {
+        console.error('Calendar refresh after access was restored failed:', err)
+      })
+  }
+
   /** Synchronous, so the provider requests start in the same turn as before. */
   private clearUnsyncableAccountData(): void {
     for (const id of [...this.lastGood.keys(), ...this.statuses.keys()]) {
@@ -849,8 +937,11 @@ export class CalendarManager {
    * a sync that began earlier must not publish over it with the old choice.
    */
   private async fetchUpcomingForSync(): Promise<CalendarEvent[] | null> {
+    // Before the revision is read: an account resuming changes it, and this sync must be the one
+    // that includes the account and publishes.
+    if (this.hasResumableAccounts()) await this.resumeRecoveredAccounts()
     const revision = this.accountRevision
-    const events = await this.fetchAllUpcomingEvents()
+    const events = await this.fetchAllUpcomingEventsShared()
     return this.accountRevision === revision ? events : null
   }
 
@@ -915,6 +1006,7 @@ export class CalendarManager {
 
     if (changed) {
       this.saveAccounts()
+      this.accountsListener?.(this.getAccounts())
       const message =
         syncIssue === 'reconnect-required'
           ? 'Calendar account requires reconnect'
@@ -943,6 +1035,8 @@ export class CalendarManager {
   ): Promise<CalendarAccount[]> {
     return await Promise.all(
       accounts.map(async (account) => {
+        // Accounts with no sign-in have no email to fetch; macOS Calendar's is empty by design.
+        if (isTokenlessCalendarProvider(account.provider)) return account
         if (!isPlaceholderCalendarEmail(account.email)) {
           return account
         }

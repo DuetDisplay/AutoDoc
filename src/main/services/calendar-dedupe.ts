@@ -20,10 +20,17 @@ function normalizeTokenValue(token: string | undefined): string | null {
   return normalized ? normalized : null
 }
 
+/** There is one macOS Calendar per Mac, so one account stands for all of it. */
+const MACOS_CALENDAR_IDENTITY = 'macos-calendar:local'
+
 export function getCalendarAccountIdentity(
   account: CalendarAccount,
   tokens: Partial<OAuthTokens> | null | undefined
 ): string | null {
+  // No email and no tokens: without this a second connect would add another account, and the
+  // calendar choice would not carry over.
+  if (account.provider === 'macos-calendar') return MACOS_CALENDAR_IDENTITY
+
   const email = normalizeAccountEmail(account.email)
   if (email) {
     return `${account.provider}:email:${email}`
