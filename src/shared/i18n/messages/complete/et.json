@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Ühenda macOS-i kalender (kohalik)",
   "upcoming.macosCalendar": "macOS-i kalender (kohalik)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc vajab juurdepääsu sinu kalendritele. Luba see süsteemisätetes ja proovi uuesti.",
-  "upcoming.macosCalendarNotAnswered": "Kalendrile juurdepääsu taotlusele ei vastatud. Proovi uuesti ühendada."
+  "upcoming.macosCalendarNotAnswered": "Kalendrile juurdepääsu taotlusele ei vastatud. Proovi uuesti ühendada.",
+  "upcoming.statusMacosCalendarsChanged": "Sinu macOS-i kalendrid muutusid. Vali need uuesti seadetes."
 }

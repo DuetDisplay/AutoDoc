@@ -133,7 +133,7 @@ export function CalendarPicker({
       // Never show a list from an earlier expand or another account id.
       setLoad({ phase: 'idle' })
     }
-  }, [supported, expanded, account.id, retry])
+  }, [supported, expanded, account.id, retry, account.syncIssue])
 
   // Leaving with a toggle still waiting must not lose it.
   useEffect(
@@ -202,11 +202,22 @@ export function CalendarPicker({
       </button>
       {expanded && (
         <div id={panelId} className="flex flex-col gap-2">
-          {load.phase === 'idle' && (
-            <p role="status" className="text-[12px] text-ink-muted">
-              {t('settings.calendarsLoading')}
-            </p>
-          )}
+          {/* One live region for the loading line and the notice. It is mounted before the list
+              arrives, so the notice is announced when it appears. The negative margin cancels
+              the gap an empty region would add. */}
+          <div
+            role="status"
+            className={load.phase === 'idle' || showChoiceGone ? undefined : '-mb-2'}
+          >
+            {load.phase === 'idle' && (
+              <p className="text-[12px] text-ink-muted">{t('settings.calendarsLoading')}</p>
+            )}
+            {showChoiceGone && (
+              <p className="text-[12px] text-ink-muted text-pretty">
+                {t('settings.calendarsChoiceGone')}
+              </p>
+            )}
+          </div>
           {load.phase === 'failed' && (
             <div className="flex flex-wrap items-center gap-2">
               <p role="alert" className="min-w-0 flex-1 text-[11px] text-clay-dark text-pretty">
@@ -264,11 +275,6 @@ export function CalendarPicker({
                 )}
               </div>
             ))}
-          {showChoiceGone && (
-            <p role="status" className="text-[12px] text-ink-muted text-pretty">
-              {t('settings.calendarsChoiceGone')}
-            </p>
-          )}
           {list?.status === 'ok' &&
             groupBySource(list.calendars).map((group) => (
               <fieldset key={group.title ?? ''} className="flex flex-col gap-1 border-0 p-0 m-0">

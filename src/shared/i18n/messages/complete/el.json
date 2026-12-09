@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Σύνδεση: Ημερολόγιο macOS (τοπικό)",
   "upcoming.macosCalendar": "Ημερολόγιο macOS (τοπικό)",
   "upcoming.macosCalendarPermissionDenied": "Το AutoDoc χρειάζεται πρόσβαση στα ημερολόγιά σας. Επιτρέψτε την στις Ρυθμίσεις συστήματος και δοκιμάστε ξανά.",
-  "upcoming.macosCalendarNotAnswered": "Το αίτημα πρόσβασης στα ημερολόγια δεν απαντήθηκε. Δοκιμάστε να συνδεθείτε ξανά."
+  "upcoming.macosCalendarNotAnswered": "Το αίτημα πρόσβασης στα ημερολόγια δεν απαντήθηκε. Δοκιμάστε να συνδεθείτε ξανά.",
+  "upcoming.statusMacosCalendarsChanged": "Τα ημερολόγια macOS άλλαξαν. Επιλέξτε τα ξανά στις Ρυθμίσεις."
 }

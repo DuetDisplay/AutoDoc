@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Pripojiť Kalendár macOS (miestny)",
   "upcoming.macosCalendar": "Kalendár macOS (miestny)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc potrebuje prístup k vašim kalendárom. Povoľte ho v Nastaveniach systému a skúste to znova.",
-  "upcoming.macosCalendarNotAnswered": "Žiadosť o prístup ku kalendárom zostala bez odpovede. Skúste sa pripojiť znova."
+  "upcoming.macosCalendarNotAnswered": "Žiadosť o prístup ku kalendárom zostala bez odpovede. Skúste sa pripojiť znova.",
+  "upcoming.statusMacosCalendarsChanged": "Vaše kalendáre macOS sa zmenili. Vyberte ich znova v Nastaveniach."
 }

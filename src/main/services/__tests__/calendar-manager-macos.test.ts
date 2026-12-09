@@ -333,6 +333,59 @@ describe('CalendarManager with macOS Calendar (local)', () => {
       // The defaults were never looked up.
       expect(helper.listCalendars).not.toHaveBeenCalled()
     })
+
+    it('reports calendars-changed while none of the choice exists, and clears it when one comes back', async () => {
+      internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['gone-1', 'gone-2'] })]
+      const pushed: unknown[][] = []
+      cm.onStatusChanged((statuses) => pushed.push(statuses))
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 2 })
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(cm.getAccountStatuses()).toEqual([
+        {
+          accountId: MAC_ID,
+          provider: 'macos-calendar',
+          reason: 'calendars-changed',
+          usingSavedCopy: false,
+          syncedAt: null
+        }
+      ])
+      expect(pushed).toHaveLength(1)
+
+      // One of the chosen calendars exists again: the notice goes away.
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 1 })
+      await cm.fetchAllUpcomingEvents()
+      expect(cm.getAccountStatuses()).toEqual([])
+      expect(pushed).toHaveLength(2)
+    })
+
+    it('does not report calendars-changed when only part of the choice is gone', async () => {
+      internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['gone', 'cal-a'] })]
+      helper.events.mockResolvedValue({
+        authorization: 'full',
+        events: [macEvent('one')],
+        missingCalendars: 1
+      })
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(cm.getAccountStatuses()).toEqual([])
+    })
+
+    it('clears calendars-changed as soon as the user chooses again', async () => {
+      internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['gone'] })]
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 1 })
+      await cm.fetchAllUpcomingEvents()
+      expect(cm.getAccountStatuses()).toHaveLength(1)
+      const pushed: unknown[][] = []
+      cm.onStatusChanged((statuses) => pushed.push(statuses))
+
+      await cm.setSelectedCalendars(MAC_ID, ['cal-a'])
+
+      expect(cm.getAccountStatuses()).toEqual([])
+      expect(pushed).toEqual([[]])
+    })
   })
 
   describe('listing calendars when the saved choice is gone', () => {

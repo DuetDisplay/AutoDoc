@@ -87,12 +87,15 @@ export interface CalendarAccount {
  * - `sync-failed`: a temporary failure (any provider, including a Local Outlook read that failed
  *   for another reason than Outlook being closed).
  * - `primary-missing`: Google's primary calendar was deleted or is disabled for the user.
+ * - `calendars-changed`: macOS Calendar only: every calendar the user chose is gone (an account was
+ *   removed and added again), so nothing is read until they choose again. Needs no saved copy.
  */
 export type CalendarStatusReason =
   | 'outlook-closed'
   | 'outlook-not-ready'
   | 'sync-failed'
   | 'primary-missing'
+  | 'calendars-changed'
 
 /**
  * A non-blocking, per-account notice for Upcoming. Held in memory only and recomputed on every

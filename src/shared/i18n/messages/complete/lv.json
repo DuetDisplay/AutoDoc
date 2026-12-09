@@ -487,14 +487,15 @@
   "upcoming.statusProviderFailed": "Neizdevās atjaunināt: {provider}.",
   "settings.calendarPrimaryMissing": "Nevar atrast šī konta galveno kalendāru. Pārbaudiet to Google kalendārā vai izvēlieties citus kalendārus.",
   "settings.calendarPrimaryMissingCheck": "Nevar atrast šī konta galveno kalendāru. Pārbaudiet to Google kalendārā.",
-  "settings.addMacosCalendar": "Pievienot macOS kalendārs (lokālais)",
+  "settings.addMacosCalendar": "Pievienot macOS kalendāru (lokālo)",
   "settings.macosCalendarAccount": "macOS kalendārs (lokālais)",
   "settings.syncReconnectRequiredMacos": "Piekļuve kalendāriem ir izslēgta. Atļaujiet AutoDoc piekļuvi sadaļā Sistēmas iestatījumi › Privātums un drošība › Kalendāri, un sinhronizācija tiks atsākta.",
   "settings.calendarsPermissionDenied": "AutoDoc nevar lasīt jūsu kalendārus. Atļaujiet piekļuvi sadaļā Sistēmas iestatījumi › Privātums un drošība › Kalendāri.",
   "settings.openPrivacySettings": "Atvērt privātuma iestatījumus",
   "settings.calendarsChoiceGone": "Jūsu kalendāri ir mainījušies. Izvēlieties vēlreiz.",
-  "upcoming.connectMacosCalendar": "Pievienot macOS kalendārs (lokālais)",
+  "upcoming.connectMacosCalendar": "Pievienot macOS kalendāru (lokālo)",
   "upcoming.macosCalendar": "macOS kalendārs (lokālais)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc ir nepieciešama piekļuve jūsu kalendāriem. Atļaujiet to sistēmas iestatījumos un mēģiniet vēlreiz.",
-  "upcoming.macosCalendarNotAnswered": "Uz piekļuves pieprasījumu kalendāriem netika atbildēts. Mēģiniet pievienoties vēlreiz."
+  "upcoming.macosCalendarNotAnswered": "Uz piekļuves pieprasījumu kalendāriem netika atbildēts. Mēģiniet pievienoties vēlreiz.",
+  "upcoming.statusMacosCalendarsChanged": "Jūsu macOS kalendāri ir mainījušies. Izvēlieties tos vēlreiz iestatījumos."
 }

@@ -117,6 +117,8 @@ export class CalendarManager {
   // Accounts whose notice is showing. In memory only and never `syncIssue`, so the account keeps
   // syncing.
   private statuses = new Map<string, CalendarAccountStatus>()
+  /** Accounts whose latest upcoming read found none of the saved calendars (macOS Calendar). */
+  private savedChoiceGone = new Set<string>()
   private statusListener: ((statuses: CalendarAccountStatus[]) => void) | null = null
   private accountsListener: ((accounts: CalendarAccount[]) => void) | null = null
   // Accounts saved by this app on another platform (a copied store). They are neither shown nor
@@ -203,6 +205,7 @@ export class CalendarManager {
   ): Promise<void> {
     const hadCopy = this.lastGood.delete(accountId)
     this.statuses.delete(accountId)
+    this.savedChoiceGone.delete(accountId)
     // An account that left (disconnected, replaced, duplicate) keeps no starting streak or retry.
     if (alwaysDeleteFile) {
       this.clearStarting(accountId)
@@ -529,7 +532,20 @@ export class CalendarManager {
       if (!isOutlookStartingError(reason) && mayStore(i)) this.clearStarting(account.id)
       if (result.status === 'fulfilled') {
         events.push(...result.value)
-        if (mayStore(i)) this.storeGoodRead(account, provider, result.value)
+        if (mayStore(i)) {
+          this.storeGoodRead(account, provider, result.value)
+          // Read nothing because every chosen calendar is gone: say so (no saved copy to show),
+          // and never switch to other calendars. A later read that finds one clears it again.
+          if (this.savedChoiceGone.has(account.id)) {
+            this.statuses.set(account.id, {
+              accountId: account.id,
+              provider: account.provider,
+              reason: 'calendars-changed',
+              usingSavedCopy: false,
+              syncedAt: null
+            })
+          }
+        }
         continue
       }
 
@@ -666,8 +682,15 @@ export class CalendarManager {
     }
     const provider = this.providers.get(account.provider)
     if (!provider) return Promise.resolve([])
+    this.savedChoiceGone.delete(account.id)
     const promise: Promise<CalendarEvent[]> = provider
-      .fetchUpcomingEvents(account.id, { calendarIds: account.selectedCalendarIds })
+      .fetchUpcomingEvents(account.id, {
+        calendarIds: account.selectedCalendarIds,
+        // Only providers that keep a vanished choice (rather than falling back) report it.
+        ...(provider.keepsMissingChoice
+          ? { onSavedChoiceGone: () => this.savedChoiceGone.add(account.id) }
+          : {})
+      })
       .finally(() => {
         if (this.accountReads.get(account.id)?.promise === promise) {
           this.accountReads.delete(account.id)

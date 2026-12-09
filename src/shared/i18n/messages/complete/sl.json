@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Poveži Koledar macOS (lokalni)",
   "upcoming.macosCalendar": "Koledar macOS (lokalni)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc potrebuje dostop do vaših koledarjev. Dovolite ga v sistemskih nastavitvah in poskusite znova.",
-  "upcoming.macosCalendarNotAnswered": "Zahteva za dostop do koledarjev je ostala brez odgovora. Poskusite se znova povezati."
+  "upcoming.macosCalendarNotAnswered": "Zahteva za dostop do koledarjev je ostala brez odgovora. Poskusite se znova povezati.",
+  "upcoming.statusMacosCalendarsChanged": "Vaši koledarji macOS so se spremenili. Znova jih izberite v Nastavitvah."
 }

@@ -10,6 +10,11 @@ export { MAX_SELECTED_CALENDARS } from '../../shared/calendar-limits'
 export interface CalendarFetchOptions {
   /** The account's saved calendar choice; undefined means the provider default. */
   calendarIds?: string[]
+  /**
+   * Called when `calendarIds` was a saved choice and none of those calendars exists any more, so
+   * nothing was read. Lets the manager tell the user without the provider returning an error.
+   */
+  onSavedChoiceGone?: () => void
 }
 
 export interface CalendarProvider {

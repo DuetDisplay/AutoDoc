@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "macOS-Kalender (lokal) verbinden",
   "upcoming.macosCalendar": "macOS-Kalender (lokal)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc benötigt Zugriff auf deine Kalender. Erlaube ihn in den Systemeinstellungen und versuche es dann erneut.",
-  "upcoming.macosCalendarNotAnswered": "Die Anfrage für den Kalenderzugriff wurde nicht beantwortet. Versuche die Verbindung erneut."
+  "upcoming.macosCalendarNotAnswered": "Die Anfrage für den Kalenderzugriff wurde nicht beantwortet. Versuche die Verbindung erneut.",
+  "upcoming.statusMacosCalendarsChanged": "Deine macOS-Kalender haben sich geändert. Wähle sie in den Einstellungen erneut aus."
 }

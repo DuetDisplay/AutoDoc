@@ -318,7 +318,7 @@ export class MacosCalendarProvider implements CalendarProvider {
       now,
       now + UPCOMING_DAYS * DAY_MS,
       MAX_UPCOMING_EVENTS,
-      options?.calendarIds
+      options
     )
   }
 
@@ -328,13 +328,7 @@ export class MacosCalendarProvider implements CalendarProvider {
     options?: CalendarFetchOptions
   ): Promise<CalendarEvent[]> {
     const now = Date.now()
-    return this.fetchEvents(
-      accountId,
-      now - daysBack * DAY_MS,
-      now,
-      MAX_RECENT_EVENTS,
-      options?.calendarIds
-    )
+    return this.fetchEvents(accountId, now - daysBack * DAY_MS, now, MAX_RECENT_EVENTS, options)
   }
 
   private async readChoices(): Promise<CalendarChoice[]> {
@@ -348,8 +342,9 @@ export class MacosCalendarProvider implements CalendarProvider {
     startMs: number,
     endMs: number,
     maxEvents: number,
-    calendarIds: string[] | undefined
+    options: CalendarFetchOptions | undefined
   ): Promise<CalendarEvent[]> {
+    const calendarIds = options?.calendarIds
     // Never ask the helper for "all calendars", which is what EventKit does with an empty
     // list: without a choice, read the defaults.
     const chosen =
@@ -374,7 +369,10 @@ export class MacosCalendarProvider implements CalendarProvider {
     }
     // When none of the choice exists any more (a full account resync gives calendars new IDs),
     // the helper reads nothing. Never fall back to other calendars here: the user may have
-    // left them out on purpose. The picker shows the change and asks them to choose again.
+    // left them out on purpose. Upcoming and the picker say so and ask them to choose again.
+    if (calendarIds && calendarIds.length > 0 && missing >= chosen.length) {
+      options?.onSavedChoiceGone?.()
+    }
 
     const leftOut = `${Boolean(result.truncated)}:${result.skipped ?? 0}`
     if (leftOut !== this.lastLeftOut && (result.truncated || (result.skipped ?? 0) > 0)) {

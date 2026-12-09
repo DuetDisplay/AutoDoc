@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "macOS Naptár (helyi) csatlakoztatása",
   "upcoming.macosCalendar": "macOS Naptár (helyi)",
   "upcoming.macosCalendarPermissionDenied": "Az AutoDocnak hozzáférésre van szüksége a naptáraihoz. Engedélyezze a Rendszerbeállításokban, majd próbálja újra.",
-  "upcoming.macosCalendarNotAnswered": "A naptár-hozzáférési kérésre nem érkezett válasz. Próbáljon meg újra csatlakozni."
+  "upcoming.macosCalendarNotAnswered": "A naptár-hozzáférési kérésre nem érkezett válasz. Próbáljon meg újra csatlakozni.",
+  "upcoming.statusMacosCalendarsChanged": "A macOS-naptárai megváltoztak. Válassza ki őket újra a Beállításokban."
 }

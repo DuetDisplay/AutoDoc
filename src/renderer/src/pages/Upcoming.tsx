@@ -75,6 +75,8 @@ function calendarStatusLines(
             ? t('upcoming.statusOutlookFailed')
             : t('upcoming.statusOutlookFailedSaved', { time })
       }
+    } else if (status.reason === 'calendars-changed') {
+      text = t('upcoming.statusMacosCalendarsChanged')
     } else if (status.reason === 'sync-failed') {
       const provider = getCalendarProviderName(status.provider, t)
       text =

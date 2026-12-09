@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Подключить Календарь macOS (локальный)",
   "upcoming.macosCalendar": "Календарь macOS (локальный)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc нужен доступ к вашим календарям. Разрешите его в Системных настройках и повторите попытку.",
-  "upcoming.macosCalendarNotAnswered": "Запрос на доступ к календарям остался без ответа. Попробуйте подключиться ещё раз."
+  "upcoming.macosCalendarNotAnswered": "Запрос на доступ к календарям остался без ответа. Попробуйте подключиться ещё раз.",
+  "upcoming.statusMacosCalendarsChanged": "Ваши календари macOS изменились. Выберите их снова в настройках."
 }

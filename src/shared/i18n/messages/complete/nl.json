@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "macOS Agenda (lokaal) verbinden",
   "upcoming.macosCalendar": "macOS Agenda (lokaal)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc heeft toegang tot je agenda’s nodig. Sta dit toe in Systeeminstellingen en probeer het opnieuw.",
-  "upcoming.macosCalendarNotAnswered": "Het verzoek om toegang tot agenda’s is niet beantwoord. Probeer opnieuw verbinding te maken."
+  "upcoming.macosCalendarNotAnswered": "Het verzoek om toegang tot agenda’s is niet beantwoord. Probeer opnieuw verbinding te maken.",
+  "upcoming.statusMacosCalendarsChanged": "Je macOS-agenda’s zijn gewijzigd. Kies ze opnieuw in Instellingen."
 }

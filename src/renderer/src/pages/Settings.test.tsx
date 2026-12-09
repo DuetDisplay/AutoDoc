@@ -1448,6 +1448,55 @@ describe('Settings Windows meeting languages', () => {
       expect(screen.queryByText('Microsoft account')).not.toBeInTheDocument()
     })
 
+    it('opens the picker by itself when every chosen calendar is gone, and leaves it closed otherwise', async () => {
+      const changed = {
+        accountId: 'acct-mac',
+        provider: 'macos-calendar',
+        reason: 'calendars-changed',
+        usingSavedCopy: false,
+        syncedAt: null
+      }
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': [changed],
+        'calendar:list-calendars': {
+          status: 'ok',
+          calendars: [],
+          selectedIds: [],
+          savedChoiceGone: true
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      expect(await screen.findByText('Your calendars changed. Choose again.')).toBeInTheDocument()
+      const toggle = screen.getByRole('button', { name: 'Choose calendars' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+      // Closing it again is respected while the same notice stays.
+      await user.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await act(async () => {
+        api.emit('calendar:status-updated', [changed])
+      })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('keeps the picker closed for a macOS account with no notice', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': []
+      })
+      render(<Settings />)
+
+      const toggle = await screen.findByRole('button', { name: 'Choose calendars' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
     it('shows access-off guidance with an Open Privacy Settings button, and clears it when the account resumes', async () => {
       const api = installMockElectronApi({
         ...base,

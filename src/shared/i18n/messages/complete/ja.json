@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "macOS カレンダー (ローカル) を接続",
   "upcoming.macosCalendar": "macOS カレンダー (ローカル)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc にはカレンダーへのアクセスが必要です。システム設定で許可してから、もう一度お試しください。",
-  "upcoming.macosCalendarNotAnswered": "カレンダーへのアクセス要求に応答がありませんでした。もう一度接続してください。"
+  "upcoming.macosCalendarNotAnswered": "カレンダーへのアクセス要求に応答がありませんでした。もう一度接続してください。",
+  "upcoming.statusMacosCalendarsChanged": "macOS のカレンダーが変更されました。設定でもう一度選択してください。"
 }

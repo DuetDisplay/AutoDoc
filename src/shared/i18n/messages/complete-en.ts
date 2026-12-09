@@ -605,5 +605,7 @@ export const completeEn = {
   'upcoming.macosCalendarPermissionDenied':
     'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.',
   'upcoming.macosCalendarNotAnswered':
-    'The calendar access request wasn’t answered. Try connecting again.'
+    'The calendar access request wasn’t answered. Try connecting again.',
+  'upcoming.statusMacosCalendarsChanged':
+    'Your macOS calendars changed. Choose them again in Settings.'
 } as const

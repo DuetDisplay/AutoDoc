@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Poveži Kalendar macOS (lokalni)",
   "upcoming.macosCalendar": "Kalendar macOS (lokalni)",
   "upcoming.macosCalendarPermissionDenied": "AutoDocu je potreban pristup vašim kalendarima. Dopustite ga u Postavkama sustava i pokušajte ponovno.",
-  "upcoming.macosCalendarNotAnswered": "Zahtjev za pristup kalendarima ostao je bez odgovora. Pokušajte se ponovno povezati."
+  "upcoming.macosCalendarNotAnswered": "Zahtjev za pristup kalendarima ostao je bez odgovora. Pokušajte se ponovno povezati.",
+  "upcoming.statusMacosCalendarsChanged": "Vaši macOS kalendari promijenili su se. Ponovno ih odaberite u Postavkama."
 }

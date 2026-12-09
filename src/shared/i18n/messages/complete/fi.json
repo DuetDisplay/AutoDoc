@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Yhdistä macOS-kalenteri (paikallinen)",
   "upcoming.macosCalendar": "macOS-kalenteri (paikallinen)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc tarvitsee pääsyn kalentereihisi. Salli pääsy Järjestelmäasetuksissa ja yritä uudelleen.",
-  "upcoming.macosCalendarNotAnswered": "Kalenterien käyttöpyyntöön ei vastattu. Yritä yhdistää uudelleen."
+  "upcoming.macosCalendarNotAnswered": "Kalenterien käyttöpyyntöön ei vastattu. Yritä yhdistää uudelleen.",
+  "upcoming.statusMacosCalendarsChanged": "macOS-kalenterisi ovat muuttuneet. Valitse ne uudelleen Asetuksissa."
 }

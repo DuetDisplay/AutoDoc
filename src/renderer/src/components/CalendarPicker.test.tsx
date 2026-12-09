@@ -469,6 +469,47 @@ describe('CalendarPicker', () => {
       await screen.findByText('Your calendars changed. Choose again.')
     })
 
+    it('announces the notice: its live region is there before the list arrives', async () => {
+      const list = deferred<CalendarChoiceList>()
+      renderPicker({ account: macAccount }, { 'calendar:list-calendars': () => list.promise })
+
+      // The loading line sits in the region the notice will appear in.
+      const region = screen.getByRole('status')
+      expect(region).toHaveTextContent('Loading calendars…')
+
+      await act(async () => list.resolve({ ...okList(macCalendars, []), savedChoiceGone: true }))
+
+      await screen.findByText('Your calendars changed. Choose again.')
+      expect(region).toHaveTextContent('Your calendars changed. Choose again.')
+      expect(region).toBeInTheDocument()
+    })
+
+    it('reads the list again once access is back (the account stops needing a reconnect)', async () => {
+      const handler = vi
+        .fn()
+        .mockResolvedValueOnce({ status: 'permission-denied' })
+        .mockResolvedValue(okList(macCalendars, ['icloud-1']))
+      const denied = createCalendarAccount({
+        id: 'acct-mac',
+        provider: 'macos-calendar',
+        email: '',
+        syncIssue: 'reconnect-required'
+      })
+      const { rerenderWith } = renderPicker(
+        { account: denied },
+        { 'calendar:list-calendars': handler }
+      )
+      await screen.findByRole('button', { name: 'Open Privacy Settings' })
+
+      rerenderWith({ account: macAccount })
+
+      expect(await screen.findByRole('group', { name: 'iCloud' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Open Privacy Settings' })
+      ).not.toBeInTheDocument()
+      expect(handler).toHaveBeenCalledTimes(2)
+    })
+
     it('does not show the notice for an ordinary list', async () => {
       renderPicker(
         { account: macAccount },

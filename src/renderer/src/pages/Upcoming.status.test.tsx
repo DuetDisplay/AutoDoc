@@ -99,6 +99,11 @@ describe('Upcoming calendar status line', () => {
       'macOS Calendar (local) couldn’t update.'
     ],
     [
+      'macOS Calendar with every chosen calendar gone',
+      status({ provider: 'macos-calendar', reason: 'calendars-changed', usingSavedCopy: false }),
+      'Your macOS calendars changed. Choose them again in Settings.'
+    ],
+    [
       'Microsoft failed without a copy',
       status({ provider: 'microsoft', reason: 'sync-failed', usingSavedCopy: false }),
       'Microsoft Outlook couldn’t update.'

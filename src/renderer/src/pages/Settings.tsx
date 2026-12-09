@@ -166,6 +166,28 @@ export function Settings() {
   const [expandedCalendarPickers, setExpandedCalendarPickers] = useState<Record<string, boolean>>(
     {}
   )
+  // macOS Calendar can lose every calendar the user chose (the account was removed and added
+  // again). Open that account's picker once per occurrence, so the notice and the list are seen.
+  const autoOpenedCalendarPickers = useRef(new Set<string>())
+  useEffect(() => {
+    const changed = new Set<string>()
+    for (const status of calendarStatuses) {
+      if (status.reason !== 'calendars-changed') continue
+      const account = accounts.find((a) => a.id === status.accountId)
+      if (account) changed.add(calendarAccountKey(account))
+    }
+    for (const key of autoOpenedCalendarPickers.current) {
+      if (!changed.has(key)) autoOpenedCalendarPickers.current.delete(key)
+    }
+    const fresh = [...changed].filter((key) => !autoOpenedCalendarPickers.current.has(key))
+    if (fresh.length === 0) return
+    for (const key of fresh) autoOpenedCalendarPickers.current.add(key)
+    setExpandedCalendarPickers((current) => {
+      const next = { ...current }
+      for (const key of fresh) next[key] = true
+      return next
+    })
+  }, [calendarStatuses, accounts])
   // Accounts whose picker has loaded a list it cannot offer choices from.
   const [pickerLocked, setPickerLocked] = useState<Record<string, boolean>>({})
   const [reconnectedCalendars, setReconnectedCalendars] = useState<Record<string, boolean>>({})

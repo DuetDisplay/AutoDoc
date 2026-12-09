@@ -496,5 +496,6 @@
   "upcoming.connectMacosCalendar": "Conectează Calendar macOS (local)",
   "upcoming.macosCalendar": "Calendar macOS (local)",
   "upcoming.macosCalendarPermissionDenied": "AutoDoc are nevoie de acces la calendarele tale. Permite-l în Setări de sistem, apoi încearcă din nou.",
-  "upcoming.macosCalendarNotAnswered": "Cererea de acces la calendare nu a primit răspuns. Încearcă să te conectezi din nou."
+  "upcoming.macosCalendarNotAnswered": "Cererea de acces la calendare nu a primit răspuns. Încearcă să te conectezi din nou.",
+  "upcoming.statusMacosCalendarsChanged": "Calendarele tale macOS s-au schimbat. Alege-le din nou în Setări."
 }

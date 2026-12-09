@@ -325,6 +325,33 @@ describe('MacosCalendarProvider', () => {
       expect(JSON.stringify(logAutodocEvent.mock.calls)).not.toContain('old-a')
     })
 
+    it('tells the caller when none of the saved choice exists, and only then', async () => {
+      const onSavedChoiceGone = vi.fn()
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 2 })
+      await provider.fetchUpcomingEvents('acct', {
+        calendarIds: ['old-a', 'old-b'],
+        onSavedChoiceGone
+      })
+      expect(onSavedChoiceGone).toHaveBeenCalledTimes(1)
+
+      onSavedChoiceGone.mockClear()
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 1 })
+      await provider.fetchUpcomingEvents('acct', {
+        calendarIds: ['old-a', 'still-here'],
+        onSavedChoiceGone
+      })
+      expect(onSavedChoiceGone).not.toHaveBeenCalled()
+
+      // No saved choice (defaults are read): nothing is "gone".
+      helper.listCalendars.mockResolvedValue({
+        authorization: 'full',
+        calendars: [calendar({ id: 'personal' })]
+      })
+      helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 0 })
+      await provider.fetchUpcomingEvents('acct', { onSavedChoiceGone })
+      expect(onSavedChoiceGone).not.toHaveBeenCalled()
+    })
+
     it('logs missing calendars once per change, not on every sync', async () => {
       helper.events.mockResolvedValue({ authorization: 'full', events: [], missingCalendars: 1 })
       const options = { calendarIds: ['cal-work', 'gone'] }
