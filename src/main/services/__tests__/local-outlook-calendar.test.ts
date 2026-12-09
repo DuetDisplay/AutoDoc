@@ -550,6 +550,108 @@ describe('LocalOutlookCalendarProvider', () => {
     expect(script.split(".TrimEnd('.'")).toHaveLength(3)
   })
 
+  describe('what an appointment says about the user', () => {
+    function comAppointment(extra: Record<string, unknown> = {}): Record<string, unknown> {
+      return {
+        EntryID: 'AABBCC',
+        Subject: 'Roadmap Sync',
+        Start: iso(2),
+        End: iso(3),
+        AllDayEvent: false,
+        Attendees: null,
+        GlobalAppointmentID: '040000008200E000',
+        AppointmentRecurrenceState: 0,
+        JoinUrl: null,
+        ...extra
+      }
+    }
+
+    async function read(appointments: Record<string, unknown>[]): Promise<CalendarEvent[]> {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      respondToEventsWith({
+        Events: appointments.map((appointment, index) => ({
+          ...appointment,
+          EntryID: `AA${index}`
+        })),
+        Truncated: false
+      })
+      return provider.fetchUpcomingEvents(account.id)
+    }
+
+    it('reads ResponseStatus and MeetingStatus, each in its own try, and returns them', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      respondToEventsWith({ Events: [], Truncated: false })
+      await provider.fetchUpcomingEvents(account.id)
+      const { script, env } = lastSpawnedScript()
+      expectEnvContract(script, env)
+      expect(script).toContain(
+        'try { $responseStatus = [int]$appt.ResponseStatus } catch { $responseStatus = $null }'
+      )
+      expect(script).toContain(
+        'try { $meetingStatus = [int]$appt.MeetingStatus } catch { $meetingStatus = $null }'
+      )
+      expect(script).toContain('ResponseStatus = $responseStatus;')
+      expect(script).toContain('MeetingStatus = $meetingStatus;')
+      // Both reads sit before the item is added, inside the per-item try.
+      const addIdx = script.indexOf('$events.Add(')
+      expect(script.indexOf('$responseStatus = [int]')).toBeLessThan(addIdx)
+      expect(script.indexOf('$meetingStatus = [int]')).toBeLessThan(addIdx)
+      expectAttachOnly(script)
+    })
+
+    it.each([
+      [2, 'tentative'],
+      [3, 'accepted'],
+      [4, 'declined'],
+      [5, 'needs-action'],
+      [0, 'unknown']
+    ])('maps a received meeting with ResponseStatus %i to %s', async (ResponseStatus, expected) => {
+      const [event] = await read([comAppointment({ ResponseStatus, MeetingStatus: 3 })])
+      expect(event.selfResponse).toBe(expected)
+      expect(event.isOrganizer).toBe(false)
+      expect(event.isCancelled).toBeUndefined()
+    })
+
+    it.each([0, 1])(
+      'reads MeetingStatus %i as the user\u2019s own accepted entry',
+      async (MeetingStatus) => {
+        const [event] = await read([comAppointment({ ResponseStatus: 0, MeetingStatus })])
+        expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+      }
+    )
+
+    it('reads ResponseStatus 1 (organized) as the user organizing', async () => {
+      const [event] = await read([comAppointment({ ResponseStatus: 1, MeetingStatus: 1 })])
+      expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+    })
+
+    it.each([5, 7])('reads MeetingStatus %i as cancelled', async (MeetingStatus) => {
+      const [event] = await read([comAppointment({ ResponseStatus: 0, MeetingStatus })])
+      expect(event.isCancelled).toBe(true)
+    })
+
+    it('keeps the event and says nothing when either read failed or was missing', async () => {
+      const events = await read([
+        comAppointment({ ResponseStatus: null, MeetingStatus: 3 }),
+        comAppointment({ ResponseStatus: 3, MeetingStatus: null }),
+        comAppointment()
+      ])
+      expect(events).toHaveLength(3)
+      expect(events[0]).toMatchObject({ selfResponse: 'unknown', isOrganizer: false })
+      expect(events[1].selfResponse).toBe('accepted')
+      expect(events[1].isOrganizer).toBeUndefined()
+      expect(events[2].selfResponse).toBe('unknown')
+      expect(events[2].isOrganizer).toBeUndefined()
+      expect(events[2].isCancelled).toBeUndefined()
+    })
+  })
+
   it('survives an app restart without token-store entries', async () => {
     usePlatform('win32')
     const { CalendarManager } = await import('../calendar-manager')

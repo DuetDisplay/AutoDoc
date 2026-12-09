@@ -2,7 +2,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { access } from 'node:fs/promises'
 import { OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
-import type { CalendarAccount, CalendarEvent } from '../../shared/types'
+import type { CalendarAccount, CalendarEvent, CalendarSelfResponse } from '../../shared/types'
 import type { CalendarProvider } from './calendar-types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
@@ -57,6 +57,38 @@ interface ComAppointment {
   GlobalAppointmentID: string | null
   AppointmentRecurrenceState: number
   JoinUrl: string | null
+  /** OlResponseStatus; null or missing when the script could not read it. */
+  ResponseStatus?: number | null
+  /** OlMeetingStatus; null or missing when the script could not read it. */
+  MeetingStatus?: number | null
+}
+
+// OlMeetingStatus: 0 non-meeting and 1 meeting are the user's own; 5 and 7 are cancelled.
+const OL_MEETING_NON_MEETING = 0
+const OL_MEETING = 1
+const OL_MEETING_CANCELED = 5
+const OL_MEETING_RECEIVED_AND_CANCELED = 7
+// OlResponseStatus.
+const OL_RESPONSE_ORGANIZED = 1
+const OL_RESPONSE_TENTATIVE = 2
+const OL_RESPONSE_ACCEPTED = 3
+const OL_RESPONSE_DECLINED = 4
+const OL_RESPONSE_NOT_RESPONDED = 5
+
+function toOutlookSelfResponse(responseStatus: number | null | undefined): CalendarSelfResponse {
+  switch (responseStatus) {
+    case OL_RESPONSE_ORGANIZED:
+    case OL_RESPONSE_ACCEPTED:
+      return 'accepted'
+    case OL_RESPONSE_TENTATIVE:
+      return 'tentative'
+    case OL_RESPONSE_DECLINED:
+      return 'declined'
+    case OL_RESPONSE_NOT_RESPONDED:
+      return 'needs-action'
+    default:
+      return 'unknown'
+  }
 }
 
 interface ComEventsPayload {
@@ -215,6 +247,12 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `          $recips.Add([PSCustomObject]@{ Name = [string]$r.Name; Email = $addr });`,
   `        } catch { continue };`,
   `      };`,
+  //     ResponseStatus and MeetingStatus: each read has its own try, so an item that cannot answer
+  //     one still comes back with everything else (null means "unknown" to the app).
+  `      $responseStatus = $null;`,
+  `      try { $responseStatus = [int]$appt.ResponseStatus } catch { $responseStatus = $null };`,
+  `      $meetingStatus = $null;`,
+  `      try { $meetingStatus = [int]$appt.MeetingStatus } catch { $meetingStatus = $null };`,
   `      $events.Add([PSCustomObject]@{`,
   `        EntryID = $appt.EntryID;`,
   `        Subject = $appt.Subject;`,
@@ -225,6 +263,8 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `        GlobalAppointmentID = $appt.GlobalAppointmentID;`,
   `        AppointmentRecurrenceState = [int]$appt.RecurrenceState;`,
   `        JoinUrl = $joinUrl;`,
+  `        ResponseStatus = $responseStatus;`,
+  `        MeetingStatus = $meetingStatus;`,
   `      });`,
   `      if ($events.Count -ge [int]$env:AUTODOC_MAX_EVENTS) { break };`,
   `    } catch {`,
@@ -535,6 +575,22 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       externalId = toHexIdentity(event.EntryID) ?? seriesId ?? crypto.randomUUID()
     }
 
+    // The user's own entries (a plain appointment, or a meeting they organise) are accepted.
+    const ownEntry =
+      event.MeetingStatus === OL_MEETING_NON_MEETING ||
+      event.MeetingStatus === OL_MEETING ||
+      event.ResponseStatus === OL_RESPONSE_ORGANIZED
+    const isCancelled =
+      event.MeetingStatus === OL_MEETING_CANCELED ||
+      event.MeetingStatus === OL_MEETING_RECEIVED_AND_CANCELED
+    // A missing or null MeetingStatus (an older script, or a read that failed) leaves the
+    // organizer unknown rather than "not me".
+    const isOrganizer = ownEntry
+      ? true
+      : typeof event.MeetingStatus === 'number'
+        ? false
+        : undefined
+
     return {
       id: `local-outlook_${externalId}`,
       externalId,
@@ -548,7 +604,10 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       attendees: parseAttendees(event.Attendees, email),
       meetingUrl: event.JoinUrl,
       autoRecord: 'off',
-      syncedAt: Date.now()
+      syncedAt: Date.now(),
+      selfResponse: ownEntry ? 'accepted' : toOutlookSelfResponse(event.ResponseStatus),
+      ...(isOrganizer === undefined ? {} : { isOrganizer }),
+      ...(isCancelled ? { isCancelled: true } : {})
     }
   }
 }
