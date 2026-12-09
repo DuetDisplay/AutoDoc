@@ -43,7 +43,7 @@ If you remove an account from the Calendar app and add it again, its calendars g
 
 ## Meetings that are in more than one place
 
-If the same meeting arrives through a Google, Microsoft or Outlook (classic) account you have also connected to AutoDoc, AutoDoc shows it once. It usually keeps the copy from that account, which has the fuller details, and keeps the Mac copy only when it shows more clearly that you are attending. The same meeting in two of your Mac calendars (for example iCloud and Exchange) is also shown once. Your Auto-record choice for a meeting applies to every copy.
+If the same meeting arrives through a Google or Microsoft account you have also connected to AutoDoc, AutoDoc shows it once. It usually keeps the copy from that account, which has the fuller details, and keeps the Mac copy only when it shows more clearly that you are attending. The same meeting in two of your Mac calendars (for example iCloud and Exchange) is normally also shown once, when both copies carry the same invitation ID. Your Auto-record choice for a meeting applies to every copy.
 
 ## Removing it
 

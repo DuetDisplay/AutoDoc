@@ -360,6 +360,31 @@ describe('CalendarManager with macOS Calendar (local)', () => {
       expect(pushed).toHaveLength(2)
     })
 
+    it('ignores a stale read that finds the old choice gone after the user chose again', async () => {
+      internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['gone'] })]
+      type Events = Awaited<ReturnType<typeof helper.events>>
+      let finishStale!: (value: Events) => void
+      let finishNew!: (value: Events) => void
+      helper.events
+        .mockImplementationOnce(() => new Promise<Events>((resolve) => (finishStale = resolve)))
+        .mockImplementationOnce(() => new Promise<Events>((resolve) => (finishNew = resolve)))
+
+      const stale = cm.fetchAllUpcomingEvents()
+      await vi.waitFor(() => expect(helper.events).toHaveBeenCalledTimes(1))
+      await cm.setSelectedCalendars(MAC_ID, ['cal-a'])
+      const fresh = cm.fetchAllUpcomingEvents()
+      await vi.waitFor(() => expect(helper.events).toHaveBeenCalledTimes(2))
+
+      // The stale read ends first, finding nothing of the old choice; the new read still works.
+      finishStale({ authorization: 'full', events: [], missingCalendars: 1 })
+      await stale
+      finishNew({ authorization: 'full', events: [macEvent('one')], missingCalendars: 0 })
+      const events = await fresh
+
+      expect(events.map((e) => e.externalId)).toEqual(['one'])
+      expect(cm.getAccountStatuses()).toEqual([])
+    })
+
     it('does not report calendars-changed when only part of the choice is gone', async () => {
       internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['gone', 'cal-a'] })]
       helper.events.mockResolvedValue({

@@ -1484,6 +1484,52 @@ describe('Settings Windows meeting languages', () => {
       expect(toggle).toHaveAttribute('aria-expanded', 'false')
     })
 
+    it('does not reopen a closed picker when a failed sync interrupts the notice, but does for a new occurrence', async () => {
+      const statusFor = (reason: string) => ({
+        accountId: 'acct-mac',
+        provider: 'macos-calendar',
+        reason,
+        usingSavedCopy: false,
+        syncedAt: null
+      })
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': [statusFor('calendars-changed')],
+        'calendar:list-calendars': {
+          status: 'ok',
+          calendars: [],
+          selectedIds: [],
+          savedChoiceGone: true
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+      const toggle = await screen.findByRole('button', { name: 'Choose calendars' })
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+      await user.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+      // A temporary failure replaces the notice, then the notice comes back: same occurrence.
+      await act(async () => {
+        api.emit('calendar:status-updated', [statusFor('sync-failed')])
+      })
+      await act(async () => {
+        api.emit('calendar:status-updated', [statusFor('calendars-changed')])
+      })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+      // The notice really ended (a good read), and later happens again: a new occurrence.
+      await act(async () => {
+        api.emit('calendar:status-updated', [])
+      })
+      await act(async () => {
+        api.emit('calendar:status-updated', [statusFor('calendars-changed')])
+      })
+      await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+    })
+
     it('keeps the picker closed for a macOS account with no notice', async () => {
       installMockElectronApi({
         ...base,

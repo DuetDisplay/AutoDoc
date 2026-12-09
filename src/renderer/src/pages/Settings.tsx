@@ -171,13 +171,18 @@ export function Settings() {
   const autoOpenedCalendarPickers = useRef(new Set<string>())
   useEffect(() => {
     const changed = new Set<string>()
+    // Accounts still in the same occurrence: a temporary failed sync replaces the notice for a
+    // while, and the notice coming back is not a new occurrence.
+    const ongoing = new Set<string>()
     for (const status of calendarStatuses) {
-      if (status.reason !== 'calendars-changed') continue
+      if (status.reason !== 'calendars-changed' && status.reason !== 'sync-failed') continue
       const account = accounts.find((a) => a.id === status.accountId)
-      if (account) changed.add(calendarAccountKey(account))
+      if (!account) continue
+      ongoing.add(calendarAccountKey(account))
+      if (status.reason === 'calendars-changed') changed.add(calendarAccountKey(account))
     }
     for (const key of autoOpenedCalendarPickers.current) {
-      if (!changed.has(key)) autoOpenedCalendarPickers.current.delete(key)
+      if (!ongoing.has(key)) autoOpenedCalendarPickers.current.delete(key)
     }
     const fresh = [...changed].filter((key) => !autoOpenedCalendarPickers.current.has(key))
     if (fresh.length === 0) return

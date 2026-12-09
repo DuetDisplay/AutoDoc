@@ -117,8 +117,12 @@ export class CalendarManager {
   // Accounts whose notice is showing. In memory only and never `syncIssue`, so the account keeps
   // syncing.
   private statuses = new Map<string, CalendarAccountStatus>()
-  /** Accounts whose latest upcoming read found none of the saved calendars (macOS Calendar). */
-  private savedChoiceGone = new Set<string>()
+  /**
+   * What one upcoming read found, held per read (not per account) so a stale read that finishes
+   * late can never mark a newer choice as gone. `savedChoiceGone`: none of the saved calendars
+   * exists any more (macOS Calendar).
+   */
+  private readOutcomes = new WeakMap<Promise<CalendarEvent[]>, { savedChoiceGone: boolean }>()
   private statusListener: ((statuses: CalendarAccountStatus[]) => void) | null = null
   private accountsListener: ((accounts: CalendarAccount[]) => void) | null = null
   // Accounts saved by this app on another platform (a copied store). They are neither shown nor
@@ -205,7 +209,6 @@ export class CalendarManager {
   ): Promise<void> {
     const hadCopy = this.lastGood.delete(accountId)
     this.statuses.delete(accountId)
-    this.savedChoiceGone.delete(accountId)
     // An account that left (disconnected, replaced, duplicate) keeps no starting streak or retry.
     if (alwaysDeleteFile) {
       this.clearStarting(accountId)
@@ -503,11 +506,8 @@ export class CalendarManager {
     }
     const startedChoices = syncableAccounts.map(choiceKeyOf)
 
-    const results = await Promise.allSettled(
-      syncableAccounts.map(async (account) => {
-        return this.readAccountUpcoming(account)
-      })
-    )
+    const reads = syncableAccounts.map((account) => this.readAccountUpcoming(account))
+    const results = await Promise.allSettled(reads)
 
     // Stored copies and notices are only written while the accounts and calendar choices are
     // the ones this fetch started with; a stale fetch still returns its events to its callers.
@@ -536,7 +536,7 @@ export class CalendarManager {
           this.storeGoodRead(account, provider, result.value)
           // Read nothing because every chosen calendar is gone: say so (no saved copy to show),
           // and never switch to other calendars. A later read that finds one clears it again.
-          if (this.savedChoiceGone.has(account.id)) {
+          if (this.readOutcomes.get(reads[i])?.savedChoiceGone) {
             this.statuses.set(account.id, {
               accountId: account.id,
               provider: account.provider,
@@ -682,13 +682,13 @@ export class CalendarManager {
     }
     const provider = this.providers.get(account.provider)
     if (!provider) return Promise.resolve([])
-    this.savedChoiceGone.delete(account.id)
+    const outcome = { savedChoiceGone: false }
     const promise: Promise<CalendarEvent[]> = provider
       .fetchUpcomingEvents(account.id, {
         calendarIds: account.selectedCalendarIds,
         // Only providers that keep a vanished choice (rather than falling back) report it.
         ...(provider.keepsMissingChoice
-          ? { onSavedChoiceGone: () => this.savedChoiceGone.add(account.id) }
+          ? { onSavedChoiceGone: () => (outcome.savedChoiceGone = true) }
           : {})
       })
       .finally(() => {
@@ -696,6 +696,7 @@ export class CalendarManager {
           this.accountReads.delete(account.id)
         }
       })
+    this.readOutcomes.set(promise, outcome)
     this.accountReads.set(account.id, { choiceKey, revision, promise })
     return promise
   }
