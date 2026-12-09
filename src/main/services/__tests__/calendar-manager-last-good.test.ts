@@ -48,6 +48,9 @@ interface ManagerInternals {
   providers: Map<string, unknown>
   accounts: CalendarAccount[]
   lastGood: Map<string, unknown>
+  syncCallback: ((events: CalendarEvent[]) => void) | null
+  accountRevision: number
+  startingFirstSeen: Map<string, number>
 }
 
 function internals(cm: CalendarManager): ManagerInternals {
@@ -413,18 +416,21 @@ describe('CalendarManager last good events and account status', () => {
         expect(calls('g1')).toBe(1)
       })
 
-      it('stops on success, after one normal sync that updates the account', async () => {
+      it('stops on success, after exactly one normal sync that updates the account', async () => {
         fetchUpcoming.mockRejectedValueOnce(starting(90))
         await cm.fetchAllUpcomingEvents()
         expect(cm.getAccountStatuses()).toHaveLength(1)
         fetchUpcoming.mockResolvedValue([event('a', 1, 2, 'o1')])
 
         await vi.advanceTimersByTimeAsync(20 * SECOND)
-        const callsAfterSuccess = fetchUpcoming.mock.calls.length
+
+        // First read, the retry read, and the one sync that follows it.
+        expect(fetchUpcoming).toHaveBeenCalledTimes(3)
         expect(cm.getAccountStatuses()).toEqual([])
+        expect(vi.getTimerCount()).toBe(0)
 
         await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
-        expect(fetchUpcoming).toHaveBeenCalledTimes(callsAfterSuccess)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(3)
       })
 
       it('publishes the events after a success when sync is running', async () => {
@@ -443,12 +449,114 @@ describe('CalendarManager last good events and account status', () => {
       it('stops on disconnect', async () => {
         fetchUpcoming.mockRejectedValue(starting(10))
         await cm.fetchAllUpcomingEvents()
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+        expect(vi.getTimerCount()).toBe(1)
+
         await cm.disconnect('o1')
-        const calls = fetchUpcoming.mock.calls.length
 
+        expect(vi.getTimerCount()).toBe(0)
         await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+      })
 
-        expect(fetchUpcoming).toHaveBeenCalledTimes(calls)
+      it('writes nothing and does not re-arm when disconnected during a retry read', async () => {
+        await seedGoodRead()
+        fetchUpcoming.mockRejectedValueOnce(starting(90))
+        await cm.fetchAllUpcomingEvents()
+        const slow = deferred<CalendarEvent[]>()
+        fetchUpcoming.mockReturnValueOnce(slow.promise)
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(3)
+
+        await cm.disconnect('o1')
+        changes.length = 0
+        slow.reject(starting(90))
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(cm.getAccountStatuses()).toEqual([])
+        expect(internals(cm).lastGood.has('o1')).toBe(false)
+        expect(changes).toEqual([])
+        expect(vi.getTimerCount()).toBe(0)
+        await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(3)
+      })
+
+      it('publishes nothing from a retry read that an account change overtook', async () => {
+        const published: CalendarEvent[][] = []
+        internals(cm).syncCallback = (events: CalendarEvent[]) => published.push(events)
+        fetchUpcoming.mockRejectedValueOnce(starting(90))
+        await cm.fetchAllUpcomingEvents()
+        const slow = deferred<CalendarEvent[]>()
+        fetchUpcoming.mockReturnValueOnce(slow.promise)
+        await vi.advanceTimersByTimeAsync(20 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+
+        internals(cm).accountRevision++
+        slow.resolve([event('a', 1, 2, 'o1')])
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(published).toEqual([])
+        expect(fetchUpcoming).toHaveBeenCalledTimes(2)
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      it('stopSync cancels the retry chain', async () => {
+        fetchUpcoming.mockRejectedValue(starting(10))
+        await cm.fetchAllUpcomingEvents()
+        expect(vi.getTimerCount()).toBe(1)
+
+        cm.stopSync()
+
+        expect(vi.getTimerCount()).toBe(0)
+        await vi.advanceTimersByTimeAsync(5 * 60 * SECOND)
+        expect(fetchUpcoming).toHaveBeenCalledTimes(1)
+      })
+
+      it('forgets the streak and the chain of an account that reconnecting replaces', async () => {
+        Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+        internals(cm).accounts = [account(LOCAL_ID, { provider: 'local-outlook' })]
+        fetchUpcoming.mockRejectedValue(starting(10))
+        await cm.fetchAllUpcomingEvents()
+        expect(vi.getTimerCount()).toBe(1)
+        const replacement = account('22222222-2222-4333-8444-555555555555', {
+          provider: 'local-outlook',
+          email: `${LOCAL_ID}@example.test`
+        })
+        useProvider('local-outlook', {
+          persistsLastGood: true,
+          connect: vi.fn(async () => replacement)
+        })
+
+        await cm.connect('local-outlook')
+
+        expect(vi.getTimerCount()).toBe(0)
+        expect(internals(cm).startingFirstSeen.has(LOCAL_ID)).toBe(false)
+      })
+
+      it('a successful retry gets a sync that started after the read, not an older one', async () => {
+        const published: CalendarEvent[][] = []
+        internals(cm).syncCallback = (events: CalendarEvent[]) => published.push(events)
+        internals(cm).accounts = [account('g1'), o1()]
+        let googleCalls = 0
+        let outlookCalls = 0
+        const slowGoogle = deferred<CalendarEvent[]>()
+        fetchUpcoming.mockImplementation(async (id: string) => {
+          if (id === 'g1') return ++googleCalls === 2 ? slowGoogle.promise : []
+          // The first two reads fail; later ones succeed.
+          if (++outlookCalls <= 2) throw starting(90)
+          return [event('a', 1, 2, 'o1')]
+        })
+        await cm.fetchAllUpcomingEvents() // arms the retry
+        const older = cm.fetchAllUpcomingEvents() // Outlook fails again; Google still pending
+
+        await vi.advanceTimersByTimeAsync(20 * SECOND) // retry read succeeds
+        slowGoogle.resolve([])
+        await older
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(published.at(-1)?.map((e) => e.externalId)).toEqual(['a'])
+        expect(cm.getAccountStatuses()).toEqual([])
       })
 
       it('stops when the result is no longer a starting error', async () => {

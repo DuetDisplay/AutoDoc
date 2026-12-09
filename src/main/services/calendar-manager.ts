@@ -155,6 +155,8 @@ export class CalendarManager {
   ): Promise<void> {
     const hadCopy = this.lastGood.delete(accountId)
     this.statuses.delete(accountId)
+    // An account that left (disconnected, replaced, duplicate) keeps no starting streak or retry.
+    if (alwaysDeleteFile) this.clearStarting(accountId)
     if (provider?.persistsLastGood && (hadCopy || alwaysDeleteFile)) {
       // Only an account that left stays removed; one that keeps syncing saves again.
       await this.savedEvents.remove(accountId, { permanent: alwaysDeleteFile })
@@ -374,7 +376,6 @@ export class CalendarManager {
         await provider.disconnect(accountId)
       }
       await this.clearAccountData(accountId, provider, true)
-      this.clearStarting(accountId)
 
       this.accounts = this.accounts.filter((a) => a.id !== accountId)
       this.saveAccounts()
@@ -598,6 +599,8 @@ export class CalendarManager {
   ): boolean {
     const now = Date.now()
     if (!this.startingFirstSeen.has(account.id)) this.startingFirstSeen.set(account.id, now)
+    // Without an age (an elevated Outlook denies StartTime) this is a guess from first-seen;
+    // clicking into an elevated Outlook will not help AutoDoc, which cannot attach to it at all.
     const seconds = error.outlookRunningSeconds
     const notReady =
       seconds !== undefined
@@ -687,9 +690,17 @@ export class CalendarManager {
         arm()
         return
       }
-      // Success or another outcome: a normal sync stores it, updates the notice and publishes.
+      // Success or another outcome: a fresh sync stores it, updates the notice and publishes.
+      // It goes through the callback `startSync` was given, the same path as the normal cycle;
+      // the app starts sync whenever an account exists, so the callback is set by now.
       stop()
-      void this.fetchUpcomingForSync()
+      const olderSync = this.upcomingInFlight?.promise
+      void (async () => {
+        // A sync that began before this read may have read Outlook while it was still failing:
+        // wait it out so the update comes from a sync that started after the read.
+        if (olderSync) await olderSync.catch(() => undefined)
+        return this.fetchUpcomingForSync()
+      })()
         .then((events) => {
           if (events) this.syncCallback?.(events)
         })
