@@ -111,13 +111,21 @@ function chooseCopy(current: CalendarEvent, incoming: CalendarEvent): CalendarEv
   return incoming.syncedAt >= current.syncedAt ? incoming : current
 }
 
-/** The preferred copy, with the auto-record choice of either copy. */
+/**
+ * The preferred copy, with the auto-record choice and the meeting link of either copy: a copy
+ * that says the user attends can win without having the link the other copy carries.
+ */
 function pickPreferredEvent(current: CalendarEvent, incoming: CalendarEvent): CalendarEvent {
   const preferred = chooseCopy(current, incoming)
   const other = preferred === current ? incoming : current
-  return preferred.autoRecord === 'off' && other.autoRecord !== 'off'
-    ? { ...preferred, autoRecord: other.autoRecord }
-    : preferred
+  const carriesAutoRecord = preferred.autoRecord === 'off' && other.autoRecord !== 'off'
+  const carriesLink = !preferred.meetingUrl && Boolean(other.meetingUrl)
+  if (!carriesAutoRecord && !carriesLink) return preferred
+  return {
+    ...preferred,
+    ...(carriesAutoRecord ? { autoRecord: other.autoRecord } : {}),
+    ...(carriesLink ? { meetingUrl: other.meetingUrl } : {})
+  }
 }
 
 export function dedupeCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {

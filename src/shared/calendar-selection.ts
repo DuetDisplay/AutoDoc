@@ -248,7 +248,8 @@ export function selectCurrentMeeting(input: SelectCurrentMeetingInput): Calendar
     const start = Math.min(...members.map((member) => member.startTime))
     const end = Math.max(...members.map((member) => member.endTime))
     // The meeting is in progress when any copy is; a meeting that has not started yet never
-    // counts as an auto-record meeting.
+    // counts as an auto-record meeting. The flag is on when any copy of the meeting has it, a
+    // copy the user declined on another account included: the choice belongs to the meeting.
     const running = members.some(inProgress)
     candidates.push({
       event: representative,
@@ -257,7 +258,7 @@ export function selectCurrentMeeting(input: SelectCurrentMeetingInput): Calendar
       start,
       end,
       startsSoon: !running,
-      autoRecord: running && members.some((member) => isAutoRecordEnabled(member)),
+      autoRecord: running && copies.some((copy) => isAutoRecordEnabled(copy)),
       agreement: members
         .map((member) => linkAgreement(member, appId))
         .reduce((best, current) =>

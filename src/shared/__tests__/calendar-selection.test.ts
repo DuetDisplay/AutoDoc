@@ -238,6 +238,21 @@ describe('selectCurrentMeeting: copies of one meeting', () => {
     expect(selection).toMatchObject({ rule: 'auto_record' })
   })
 
+  it('counts auto-record set on a declined copy when an accepted copy of the meeting survives', () => {
+    const copies = [
+      meeting('attended', '10:00', '11:00', { iCalUid: 'uid-1', selfResponse: 'accepted' }),
+      meeting('declined', '10:00', '11:00', { iCalUid: 'uid-1', selfResponse: 'declined' })
+    ]
+    const later = meeting('later', '10:20', '11:00')
+    // Auto-record is on only for the declined copy; the meeting is still the auto-record one.
+    const selection = prompt([...copies, later], '10:30', { autoRecord: ['declined'] })
+    expect(chosenId(selection)).toBe('attended')
+    expect(selection).toMatchObject({ rule: 'auto_record' })
+    // With no accepted copy the declined meeting is gone, auto-record or not.
+    const gone = prompt([copies[1], later], '10:30', { autoRecord: ['declined'] })
+    expect(chosenId(gone)).toBe('later')
+  })
+
   it('ranks a group by its best copy and takes the best link agreement of its copies', () => {
     // The auto-record copy ranks worst, but the group still counts as a meeting the user attends.
     const grouped = prompt(

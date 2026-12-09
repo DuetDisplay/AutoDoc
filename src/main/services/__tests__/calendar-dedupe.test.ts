@@ -105,6 +105,38 @@ describe('dedupeCalendarEvents', () => {
     }
   })
 
+  it('carries the meeting link over when the stronger copy has none', () => {
+    const link = 'https://zoom.us/j/123'
+    const accepted = makeEvent({ accountId: 'work', selfResponse: 'accepted', meetingUrl: null })
+    const weaker = makeEvent({
+      accountId: 'home',
+      selfResponse: 'not-invited',
+      meetingUrl: link,
+      attendees: ['a@example.com'],
+      syncedAt: 500
+    })
+    for (const order of [
+      [accepted, weaker],
+      [weaker, accepted]
+    ]) {
+      const events = dedupeCalendarEvents(order)
+      expect(events).toHaveLength(1)
+      expect(events[0]).toMatchObject({
+        accountId: 'work',
+        selfResponse: 'accepted',
+        meetingUrl: link
+      })
+    }
+    // A winner with its own link keeps it.
+    const own = makeEvent({
+      accountId: 'own',
+      selfResponse: 'accepted',
+      meetingUrl: 'https://own.example/x'
+    })
+    const [kept] = dedupeCalendarEvents([own, weaker])
+    expect(kept.meetingUrl).toBe('https://own.example/x')
+  })
+
   it('keeps the richer duplicate event payload when one has more meeting data', () => {
     const events = dedupeCalendarEvents([
       makeEvent({ accountId: 'acct-1', meetingUrl: null, attendees: [], syncedAt: 100 }),
