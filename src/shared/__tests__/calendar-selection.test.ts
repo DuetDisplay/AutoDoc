@@ -145,6 +145,11 @@ describe('selectCurrentMeeting: nothing to choose', () => {
     expect(chosenId(selection)).toBe('real')
   })
 
+  it('still counts a meeting in its last moment', () => {
+    expect(chosenId(prompt([meeting('a', '10:00', '11:00')], '11:00'))).toBe('a')
+    expect(chosenId(prompt([meeting('a', '11:00', '12:00')], '11:00'))).toBe('a')
+  })
+
   it('does not count a meeting that has ended or not started', () => {
     expect(prompt([meeting('a', '10:01', '11:00')], '10:00').kind).toBe('none')
     expect(prompt([meeting('a', '09:00', '09:59')], '10:00').kind).toBe('none')
@@ -231,6 +236,37 @@ describe('selectCurrentMeeting: copies of one meeting', () => {
     })
     expect(chosenId(selection)).toBe('mine')
     expect(selection).toMatchObject({ rule: 'auto_record' })
+  })
+
+  it('ranks a group by its best copy and takes the best link agreement of its copies', () => {
+    // The auto-record copy ranks worst, but the group still counts as a meeting the user attends.
+    const grouped = prompt(
+      [
+        meeting('early', '10:00', '12:00', { title: 'Early' }),
+        meeting('late-auto', '10:20', '12:00', { iCalUid: 'uid-1', selfResponse: 'not-invited' }),
+        meeting('late-mine', '10:20', '12:00', { iCalUid: 'uid-1', selfResponse: 'accepted' })
+      ],
+      '10:30',
+      { autoRecord: ['early', 'late-auto'] }
+    )
+    expect(chosenId(grouped)).toBe('late-auto')
+
+    // One copy carries the link, the other does not: the group matches the app.
+    const linked = prompt(
+      [
+        meeting('no-link', '10:00', '11:00', { iCalUid: 'uid-2', title: 'Planning' }),
+        meeting('with-link', '10:00', '11:00', {
+          iCalUid: 'uid-2',
+          title: 'Planning',
+          meetingUrl: ZOOM
+        }),
+        meeting('rival', '10:00', '11:00', { title: 'Rival' })
+      ],
+      '10:30',
+      { appId: 'zoom' }
+    )
+    expect(linked).toMatchObject({ kind: 'chosen', rule: 'app_evidence' })
+    expect(linked.kind === 'chosen' && linked.diagnostics.candidates[0].linkAgreement).toBe('match')
   })
 
   it('lets a declined copy take the other copies of that meeting with it', () => {
@@ -638,6 +674,12 @@ describe('selectCurrentMeeting: naming mode', () => {
     expect(naming(events, '10:51', '10:49').kind).toBe('none')
     // A call that began after the start is a call inside the meeting, handled as in progress.
     expect(naming(events, '11:05', '11:01')).toMatchObject({ kind: 'chosen', startsSoon: false })
+  })
+
+  it('does not count a meeting for a call that began after its start', () => {
+    // The anchor is later than the clock (clock skew): it can never put the call inside the
+    // 10 minutes before the meeting.
+    expect(naming([meeting('eleven', '11:00', '12:00')], '10:59', '11:01').kind).toBe('none')
   })
 
   it('does not name a call after a declined, cancelled or all-day meeting that starts soon', () => {
