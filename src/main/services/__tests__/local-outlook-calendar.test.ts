@@ -626,9 +626,15 @@ describe('LocalOutlookCalendarProvider', () => {
       }
     )
 
-    it('reads ResponseStatus 1 (organized) as the user organizing', async () => {
-      const [event] = await read([comAppointment({ ResponseStatus: 1, MeetingStatus: 1 })])
-      expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+    it('reads ResponseStatus 1 (organized) as the user organizing, whatever MeetingStatus says', async () => {
+      const events = await read([
+        comAppointment({ ResponseStatus: 1, MeetingStatus: 1 }),
+        comAppointment({ ResponseStatus: 1, MeetingStatus: 3 }),
+        comAppointment({ ResponseStatus: 1, MeetingStatus: null })
+      ])
+      for (const event of events) {
+        expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+      }
     })
 
     it.each([5, 7])('reads MeetingStatus %i as cancelled', async (MeetingStatus) => {

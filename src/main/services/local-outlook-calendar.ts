@@ -75,9 +75,9 @@ const OL_RESPONSE_ACCEPTED = 3
 const OL_RESPONSE_DECLINED = 4
 const OL_RESPONSE_NOT_RESPONDED = 5
 
+// The organizer's own response (OL_RESPONSE_ORGANIZED) is handled as an own entry in mapEvent.
 function toOutlookSelfResponse(responseStatus: number | null | undefined): CalendarSelfResponse {
   switch (responseStatus) {
-    case OL_RESPONSE_ORGANIZED:
     case OL_RESPONSE_ACCEPTED:
       return 'accepted'
     case OL_RESPONSE_TENTATIVE:

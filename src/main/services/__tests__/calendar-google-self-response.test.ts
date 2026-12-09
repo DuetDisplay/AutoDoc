@@ -129,6 +129,23 @@ describe('Google events: what they say about the user', () => {
       expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
     })
 
+    it('reads the organizer flag on the user\u2019s own attendee row', async () => {
+      calendars({
+        primary: {
+          items: [
+            googleEvent('a', {
+              attendees: [
+                { email: ME, self: true, organizer: true, responseStatus: 'needsAction' },
+                { email: COLLEAGUE, responseStatus: 'accepted' }
+              ]
+            })
+          ]
+        }
+      })
+      const [event] = await read()
+      expect(event).toMatchObject({ selfResponse: 'needs-action', isOrganizer: true })
+    })
+
     it('reads an organizer attendee row with no answer as accepted', async () => {
       calendars({
         primary: {

@@ -66,6 +66,12 @@ describe('Microsoft Graph events: what they say about the user', () => {
     expect(invite).toMatchObject({ selfResponse: 'unknown', isOrganizer: false })
   })
 
+  it('reads response organizer as the user organizing even when isOrganizer is missing', async () => {
+    respondWith([graphEvent('a', { responseStatus: { response: 'organizer' } })])
+    const [event] = await new MicrosoftCalendarProvider().fetchUpcomingEvents('acct')
+    expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+  })
+
   it('says nothing when Graph sends no response', async () => {
     respondWith([graphEvent('a')])
     const [event] = await new MicrosoftCalendarProvider().fetchUpcomingEvents('acct')
