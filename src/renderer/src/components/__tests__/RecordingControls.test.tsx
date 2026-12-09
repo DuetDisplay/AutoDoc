@@ -568,9 +568,14 @@ describe('RecordingControls: which meeting is this?', () => {
     await userEvent.keyboard('{ArrowUp}')
     expect(none).toHaveFocus()
     expect([alpha, beta, none].map((button) => button.tabIndex)).toEqual([-1, -1, 0])
-    // Tab never leaves the dialog while it is open.
+    // The group is a single tab stop, and Tab never leaves the open dialog.
     await userEvent.tab()
-    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+    expect(none).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    expect(none).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    await userEvent.tab()
+    expect(alpha).toHaveFocus()
   })
 
   it('picks the focused meeting with Enter, reports it to main and starts with that event', async () => {
@@ -774,15 +779,13 @@ describe('RecordingControls: which meeting is this?', () => {
 
   describe('answers that need no question', () => {
     it('a chosen meeting skips the meeting step and links its event', async () => {
-      useCalendarStore
-        .getState()
-        .setEvents([
-          createCalendarEvent({
-            id: 'b',
-            recurringEventId: 'series-b',
-            meetingUrl: 'https://teams.microsoft.com/l/x'
-          })
-        ])
+      useCalendarStore.getState().setEvents([
+        createCalendarEvent({
+          id: 'b',
+          recurringEventId: 'series-b',
+          meetingUrl: 'https://teams.microsoft.com/l/x'
+        })
+      ])
       main({
         current: () =>
           answer({
@@ -855,20 +858,18 @@ describe('RecordingControls: which meeting is this?', () => {
 
     it('10:58: main names the next meeting, so the recording is not pinned to the one that is ending', async () => {
       const now = Date.now()
-      useCalendarStore
-        .getState()
-        .setEvents([
-          createCalendarEvent({
-            id: 'ending',
-            startTime: now - 58 * 60_000,
-            endTime: now + 2 * 60_000
-          }),
-          createCalendarEvent({
-            id: 'next',
-            startTime: now + 2 * 60_000,
-            endTime: now + 62 * 60_000
-          })
-        ])
+      useCalendarStore.getState().setEvents([
+        createCalendarEvent({
+          id: 'ending',
+          startTime: now - 58 * 60_000,
+          endTime: now + 2 * 60_000
+        }),
+        createCalendarEvent({
+          id: 'next',
+          startTime: now + 2 * 60_000,
+          endTime: now + 62 * 60_000
+        })
+      ])
       main({
         current: () =>
           answer({
