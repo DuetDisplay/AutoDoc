@@ -578,6 +578,8 @@ export const completeEn = {
   'upcoming.statusOutlookFailed': 'Outlook (classic) calendar couldn’t update.',
   'upcoming.statusProviderFailedSaved': '{provider} couldn’t update. Showing events from {time}.',
   'upcoming.statusProviderFailed': '{provider} couldn’t update.',
+  'settings.calendarPrimaryMissingCheck':
+    'Can’t find this account’s main calendar. Check it in Google Calendar.',
   'settings.calendarPrimaryMissing':
     'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.'
 } as const

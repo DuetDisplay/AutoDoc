@@ -273,9 +273,26 @@ export function Upcoming({
   const todayLabel = t('upcoming.today')
   const tomorrowLabel = t('upcoming.tomorrow')
 
+  // "Today" moves on while the page stays open, so re-evaluate at local midnight and on focus.
+  const [dayTick, setDayTick] = useState(0)
+  useEffect(() => {
+    const now = new Date()
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+    const timer = window.setTimeout(
+      () => setDayTick((n) => n + 1),
+      nextMidnight.getTime() - now.getTime() + 1000
+    )
+    const onFocus = () => setDayTick((n) => n + 1)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [dayTick])
   const statusLines = useMemo(
     () => calendarStatusLines(statuses, t, dateLocale),
-    [statuses, t, dateLocale]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick re-reads the current day
+    [statuses, t, dateLocale, dayTick]
   )
 
   const groupedEvents = useMemo(() => {

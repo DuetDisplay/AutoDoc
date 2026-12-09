@@ -21,7 +21,7 @@ interface CalendarState {
   setStatuses: (statuses: CalendarAccountStatus[]) => void
   /** Reads the current statuses; ignored if a push arrived while the read was in flight. */
   refreshStatuses: () => Promise<void>
-  /** Loads the statuses and follows pushes. Returns the unsubscribe function. */
+  /** Loads the statuses and follows pushes; the last unsubscribe clears them. */
   subscribeStatuses: () => () => void
   /** Registers an in-flight calendar fetch under a caller-owned token; idempotent per token. */
   beginSync: (token: object) => void
@@ -31,6 +31,7 @@ interface CalendarState {
 
 // Bumped on every push so an older getter response cannot overwrite newer pushed data.
 let statusPushVersion = 0
+let statusSubscribers = 0
 
 export const useCalendarStore = create<CalendarState>((set, get) => ({
   accounts: [],
@@ -76,8 +77,20 @@ export const useCalendarStore = create<CalendarState>((set, get) => ({
       statusPushVersion += 1
       get().setStatuses(statuses)
     })
+    statusSubscribers += 1
     void get().refreshStatuses()
-    return unsubscribe
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      unsubscribe()
+      statusSubscribers -= 1
+      if (statusSubscribers === 0) {
+        // Nobody follows pushes any more, so what is held would be stale on return.
+        statusPushVersion += 1
+        get().setStatuses([])
+      }
+    }
   },
   beginSync: (token) =>
     set((state) => {

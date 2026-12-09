@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Alegeți limba vorbită în întâlniri. Noile transcrieri și notițe vor fi în această limbă.",
   "askAi.indexingPreparingAnnouncement": "Pregătirea întâlnirilor pentru Întreabă AI.",
   "askAi.indexingPausedAnnouncement": "Pregătirea pentru Întreabă AI este în pauză cât timp se înregistrează o întâlnire sau se creează notițe.",
-  "upcoming.statusOutlookClosedSaved": "Deschide Outlook (classic) pentru actualizare. Se afișează evenimentele din {time}.",
-  "upcoming.statusOutlookClosed": "Deschide Outlook (classic) ca să îți vezi evenimentele.",
-  "upcoming.statusOutlookFailedSaved": "Calendarul Outlook (classic) nu a putut fi actualizat. Se afișează evenimentele din {time}.",
-  "upcoming.statusOutlookFailed": "Calendarul Outlook (classic) nu a putut fi actualizat.",
+  "upcoming.statusOutlookClosedSaved": "Deschide Outlook (clasic) pentru actualizare. Se afișează evenimentele din {time}.",
+  "upcoming.statusOutlookClosed": "Deschide Outlook (clasic) ca să îți vezi evenimentele.",
+  "upcoming.statusOutlookFailedSaved": "Calendarul Outlook (clasic) nu a putut fi actualizat. Se afișează evenimentele din {time}.",
+  "upcoming.statusOutlookFailed": "Calendarul Outlook (clasic) nu a putut fi actualizat.",
   "upcoming.statusProviderFailedSaved": "{provider} nu a putut fi actualizat. Se afișează evenimentele din {time}.",
   "upcoming.statusProviderFailed": "{provider} nu a putut fi actualizat.",
-  "settings.calendarPrimaryMissing": "Nu se găsește calendarul principal al acestui cont. Verifică-l în Google Calendar sau alege alte calendare."
+  "settings.calendarPrimaryMissing": "Nu se găsește calendarul principal al acestui cont. Verifică-l în Google Calendar sau alege alte calendare.",
+  "settings.calendarPrimaryMissingCheck": "Nu se găsește calendarul principal al acestui cont. Verifică-l în Google Calendar."
 }

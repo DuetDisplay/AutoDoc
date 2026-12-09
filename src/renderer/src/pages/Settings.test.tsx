@@ -498,6 +498,85 @@ describe('Settings', () => {
     expect(screen.queryByText(/needs to be reconnected/)).not.toBeInTheDocument()
   })
 
+  it('drops the "choose other calendars" hint when the picker cannot list calendars', async () => {
+    installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-accounts': [
+        createCalendarAccount({ id: 'acct-a', provider: 'google', email: 'a@gmail.com' })
+      ],
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'needs-reconnect' },
+      'calendar:get-status': [
+        {
+          accountId: 'acct-a',
+          provider: 'google',
+          reason: 'primary-missing',
+          usingSavedCopy: false,
+          syncedAt: null
+        }
+      ]
+    })
+    const user = userEvent.setup()
+    render(<Settings />)
+
+    expect(await screen.findByTestId('calendar-primary-missing')).toHaveTextContent(
+      'or choose other calendars'
+    )
+    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    await screen.findByRole('button', { name: 'Reconnect' })
+    await waitFor(() =>
+      expect(screen.getByTestId('calendar-primary-missing')).toHaveTextContent(
+        'Can’t find this account’s main calendar. Check it in Google Calendar.'
+      )
+    )
+    expect(screen.getByTestId('calendar-primary-missing')).not.toHaveTextContent(
+      'choose other calendars'
+    )
+  })
+
+  it('reads the calendar status again after a disconnect', async () => {
+    let disconnected = false
+    const api = installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-accounts': () => [
+        createCalendarAccount({ id: 'acct-a', provider: 'google', email: 'a@gmail.com' })
+      ],
+      'calendar:get-events': [],
+      'calendar:disconnect': () => {
+        disconnected = true
+      },
+      'calendar:get-status': () =>
+        disconnected
+          ? []
+          : [
+              {
+                accountId: 'acct-a',
+                provider: 'google',
+                reason: 'primary-missing',
+                usingSavedCopy: false,
+                syncedAt: null
+              }
+            ]
+    })
+    const user = userEvent.setup()
+    render(<Settings />)
+    await screen.findByTestId('calendar-primary-missing')
+    await user.click(screen.getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() =>
+      expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:get-status').length).toBe(2)
+    )
+  })
+
   it('removes downloaded AI components from settings', async () => {
     let storageInfo = createStorageInfo()
 

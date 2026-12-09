@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Upcoming } from './Upcoming'
 import { useCalendarStore } from '../stores/calendar'
 import {
@@ -9,21 +9,11 @@ import {
   installMockElectronApi,
   resetRendererStores
 } from '../test/fixtures'
-import { dateLocaleForUiLanguage } from '../../../shared/ui-language'
 import type { CalendarAccountStatus } from '../../../shared/types'
 
-const locale = dateLocaleForUiLanguage('en')
-const DAY_MS = 24 * 60 * 60 * 1000
-
-const timeOf = (ms: number) =>
-  new Date(ms).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
-const dateTimeOf = (ms: number) =>
-  new Date(ms).toLocaleString(locale, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
-  })
+// Newer ICU puts a narrow no-break space before AM/PM; compare with plain spaces.
+const lineText = (text: string) =>
+  screen.findByText((content) => content.replace(/\s/g, ' ') === text)
 
 function status(overrides: Partial<CalendarAccountStatus>): CalendarAccountStatus {
   return {
@@ -51,17 +41,22 @@ function setup(statuses: CalendarAccountStatus[]) {
 }
 
 describe('Upcoming calendar status line', () => {
-  beforeEach(() => resetRendererStores())
+  // Local time throughout, so the expectations hold in any host time zone.
+  const today = new Date(2026, 11, 8, 9, 5).getTime()
+  const earlier = new Date(2026, 11, 5, 9, 5).getTime()
 
-  // Same calendar day as "now" by construction, whatever the host time zone.
-  const today = Date.now()
-  const earlier = today - 3 * DAY_MS
+  beforeEach(() => {
+    resetRendererStores()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 8, 15, 0))
+  })
+  afterEach(() => vi.useRealTimers())
 
   it.each([
     [
       'Outlook closed with a saved copy',
       status({ reason: 'outlook-closed', syncedAt: today }),
-      `Open Outlook (classic) to update. Showing events from ${timeOf(today)}.`
+      `Open Outlook (classic) to update. Showing events from 9:05 AM.`
     ],
     [
       'Outlook closed without a copy',
@@ -71,7 +66,7 @@ describe('Upcoming calendar status line', () => {
     [
       'Outlook failed with a copy',
       status({ reason: 'sync-failed', syncedAt: today }),
-      `Outlook (classic) calendar couldn’t update. Showing events from ${timeOf(today)}.`
+      `Outlook (classic) calendar couldn’t update. Showing events from 9:05 AM.`
     ],
     [
       'Outlook failed without a copy',
@@ -81,7 +76,7 @@ describe('Upcoming calendar status line', () => {
     [
       'Google failed with a copy',
       status({ provider: 'google', reason: 'sync-failed', syncedAt: today }),
-      `Google Calendar couldn’t update. Showing events from ${timeOf(today)}.`
+      `Google Calendar couldn’t update. Showing events from 9:05 AM.`
     ],
     [
       'Microsoft failed without a copy',
@@ -90,15 +85,13 @@ describe('Upcoming calendar status line', () => {
     ]
   ])('shows the wording for %s', async (_name, input, expected) => {
     setup([input])
-    expect(await screen.findByText(expected)).toBeInTheDocument()
+    expect(await lineText(expected)).toBeInTheDocument()
   })
 
   it('includes the date when the copy is from an earlier day', async () => {
     setup([status({ reason: 'outlook-closed', syncedAt: earlier })])
     expect(
-      await screen.findByText(
-        `Open Outlook (classic) to update. Showing events from ${dateTimeOf(earlier)}.`
-      )
+      await lineText('Open Outlook (classic) to update. Showing events from Dec 5, 9:05 AM.')
     ).toBeInTheDocument()
   })
 
@@ -192,8 +185,109 @@ describe('Upcoming status refresh after get-events', () => {
         <Upcoming />
       </MemoryRouter>
     )
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     await user.click(await screen.findByRole('button', { name: /connect google calendar/i }))
+    expect(await screen.findByText('Google Calendar couldn’t update.')).toBeInTheDocument()
+  })
+})
+
+describe('Upcoming status line over time and updates', () => {
+  const failedCopy = (syncedAt: number | null) =>
+    status({ provider: 'google', reason: 'sync-failed', syncedAt })
+  const grab = () => screen.getByRole('status').querySelector('p')
+
+  beforeEach(() => resetRendererStores())
+  afterEach(() => vi.useRealTimers())
+
+  async function renderAt(now: Date, statuses: CalendarAccountStatus[]) {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(now)
+    const api = installMockElectronApi({
+      'calendar:get-accounts': () => [createCalendarAccount()],
+      'calendar:get-events': () => [],
+      'calendar:get-status': () => statuses
+    })
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    return api
+  }
+  const text = () => grab()?.textContent?.replace(/\s/g, ' ')
+
+  it('adds the date once local midnight passes', async () => {
+    await renderAt(new Date(2026, 11, 8, 23, 50), [
+      failedCopy(new Date(2026, 11, 8, 16, 50).getTime())
+    ])
+    expect(text()).toBe('Google Calendar couldn’t update. Showing events from 4:50 PM.')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20 * 60 * 1000)
+    })
+    expect(text()).toBe('Google Calendar couldn’t update. Showing events from Dec 8, 4:50 PM.')
+  })
+
+  it('re-evaluates the day when the window regains focus', async () => {
+    await renderAt(new Date(2026, 11, 8, 23, 50), [
+      failedCopy(new Date(2026, 11, 8, 16, 50).getTime())
+    ])
+    vi.setSystemTime(new Date(2026, 11, 9, 8, 0))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(text()).toBe('Google Calendar couldn’t update. Showing events from Dec 8, 4:50 PM.')
+  })
+
+  it('leaves the line untouched when an identical status is pushed again', async () => {
+    const api = await renderAt(new Date(2026, 11, 8, 12, 0), [failedCopy(null)])
+    const before = grab()
+    expect(before).not.toBeNull()
+    await act(async () => {
+      api.emit('calendar:status-updated', [failedCopy(null)])
+    })
+    expect(grab()).toBe(before)
+  })
+
+  it('removes the line when a push drops its account', async () => {
+    const api = await renderAt(new Date(2026, 11, 8, 12, 0), [
+      failedCopy(null),
+      status({
+        accountId: 'other',
+        provider: 'microsoft',
+        reason: 'sync-failed',
+        usingSavedCopy: false
+      })
+    ])
+    expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(2)
+    await act(async () => {
+      api.emit('calendar:status-updated', [failedCopy(null)])
+    })
+    expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
+    expect(screen.queryByText('Microsoft Outlook couldn’t update.')).not.toBeInTheDocument()
+  })
+
+  it('reads the status again after the Sync button', async () => {
+    vi.useRealTimers()
+    let reads = 0
+    installMockElectronApi({
+      'calendar:get-accounts': () => [createCalendarAccount()],
+      'calendar:get-events': () => [],
+      'calendar:sync': () => [],
+      'calendar:get-status': () => (++reads > 1 ? [failedCopy(null)] : [])
+    })
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2))
+    const before = reads
+    useCalendarStore.setState({ statuses: [] })
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sync' }))
+    await waitFor(() => expect(reads).toBeGreaterThan(before))
     expect(await screen.findByText('Google Calendar couldn’t update.')).toBeInTheDocument()
   })
 })

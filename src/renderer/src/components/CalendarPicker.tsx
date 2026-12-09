@@ -25,6 +25,8 @@ interface CalendarPickerProps {
   indent?: boolean
   /** Reports whether the picker is showing the "can't see your calendar list" line instead of choices. */
   onUnavailableChange?: (unavailable: boolean) => void
+  /** Reports whether the list is loaded and offers choices; false once it is known to be unusable. */
+  onChoosableChange?: (choosable: boolean) => void
 }
 
 type LoadState =
@@ -53,7 +55,8 @@ export function CalendarPicker({
   reconnecting = false,
   reconnectError = null,
   indent = true,
-  onUnavailableChange
+  onUnavailableChange,
+  onChoosableChange
 }: CalendarPickerProps) {
   const t = useT()
   const panelId = useId()
@@ -149,6 +152,10 @@ export function CalendarPicker({
   useEffect(() => {
     onUnavailableChange?.(unavailable)
   }, [unavailable, onUnavailableChange])
+  const choosable = list === null || list.status === 'ok'
+  useEffect(() => {
+    onChoosableChange?.(choosable)
+  }, [choosable, onChoosableChange])
 
   if (!supported) return null
 

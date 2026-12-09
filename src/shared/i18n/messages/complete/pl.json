@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Wybierz język używany podczas spotkań. Nowe transkrypcje i notatki będą tworzone w tym języku.",
   "askAi.indexingPreparingAnnouncement": "Przygotowywanie spotkań do funkcji Zapytaj AI.",
   "askAi.indexingPausedAnnouncement": "Przygotowywanie do Zapytaj AI wstrzymano, gdy trwa nagrywanie spotkania lub tworzenie notatek.",
-  "upcoming.statusOutlookClosedSaved": "Otwórz Outlook (classic), aby zaktualizować. Wyświetlane są wydarzenia z: {time}.",
-  "upcoming.statusOutlookClosed": "Otwórz Outlook (classic), aby zobaczyć swoje wydarzenia.",
-  "upcoming.statusOutlookFailedSaved": "Nie udało się zaktualizować kalendarza Outlook (classic). Wyświetlane są wydarzenia z: {time}.",
-  "upcoming.statusOutlookFailed": "Nie udało się zaktualizować kalendarza Outlook (classic).",
+  "upcoming.statusOutlookClosedSaved": "Otwórz Outlook (klasyczny), aby zaktualizować. Wyświetlane są wydarzenia z: {time}.",
+  "upcoming.statusOutlookClosed": "Otwórz Outlook (klasyczny), aby zobaczyć swoje wydarzenia.",
+  "upcoming.statusOutlookFailedSaved": "Nie udało się zaktualizować kalendarza Outlook (klasyczny). Wyświetlane są wydarzenia z: {time}.",
+  "upcoming.statusOutlookFailed": "Nie udało się zaktualizować kalendarza Outlook (klasyczny).",
   "upcoming.statusProviderFailedSaved": "Nie udało się zaktualizować: {provider}. Wyświetlane są wydarzenia z: {time}.",
   "upcoming.statusProviderFailed": "Nie udało się zaktualizować: {provider}.",
-  "settings.calendarPrimaryMissing": "Nie można znaleźć głównego kalendarza tego konta. Sprawdź go w Kalendarzu Google lub wybierz inne kalendarze."
+  "settings.calendarPrimaryMissing": "Nie można znaleźć głównego kalendarza tego konta. Sprawdź go w Kalendarzu Google lub wybierz inne kalendarze.",
+  "settings.calendarPrimaryMissingCheck": "Nie można znaleźć głównego kalendarza tego konta. Sprawdź go w Kalendarzu Google."
 }

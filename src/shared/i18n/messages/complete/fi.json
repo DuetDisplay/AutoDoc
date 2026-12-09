@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Valitse kokouksissasi puhuttu kieli. Uudet litteroinnit ja muistiinpanot tehdään tällä kielellä.",
   "askAi.indexingPreparingAnnouncement": "Kokouksiasi valmistellaan tekoälyltä kysymistä varten.",
   "askAi.indexingPausedAnnouncement": "Kokousten valmistelu tekoälyltä kysymistä varten on tauolla, kun kokousta tallennetaan tai muistiinpanoja luodaan.",
-  "upcoming.statusOutlookClosedSaved": "Avaa Outlook (classic) päivittääksesi. Näytetään tapahtumat ajalta {time}.",
-  "upcoming.statusOutlookClosed": "Avaa Outlook (classic) nähdäksesi tapahtumasi.",
-  "upcoming.statusOutlookFailedSaved": "Outlook (classic) -kalenterin päivitys epäonnistui. Näytetään tapahtumat ajalta {time}.",
-  "upcoming.statusOutlookFailed": "Outlook (classic) -kalenterin päivitys epäonnistui.",
+  "upcoming.statusOutlookClosedSaved": "Avaa Outlook (perinteinen) päivittääksesi. Näytetään tapahtumat ajalta {time}.",
+  "upcoming.statusOutlookClosed": "Avaa Outlook (perinteinen) nähdäksesi tapahtumasi.",
+  "upcoming.statusOutlookFailedSaved": "Outlook (perinteinen) -kalenterin päivitys epäonnistui. Näytetään tapahtumat ajalta {time}.",
+  "upcoming.statusOutlookFailed": "Outlook (perinteinen) -kalenterin päivitys epäonnistui.",
   "upcoming.statusProviderFailedSaved": "Päivitys epäonnistui: {provider}. Näytetään tapahtumat ajalta {time}.",
   "upcoming.statusProviderFailed": "Päivitys epäonnistui: {provider}.",
-  "settings.calendarPrimaryMissing": "Tilin pääkalenteria ei löydy. Tarkista se Google-kalenterista tai valitse muita kalentereita."
+  "settings.calendarPrimaryMissing": "Tilin pääkalenteria ei löydy. Tarkista se Google-kalenterista tai valitse muita kalentereita.",
+  "settings.calendarPrimaryMissingCheck": "Tilin pääkalenteria ei löydy. Tarkista se Google-kalenterista."
 }

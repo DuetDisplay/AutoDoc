@@ -478,5 +478,6 @@
   "upcoming.statusOutlookFailed": "Outlook (classic) のカレンダーを更新できませんでした。",
   "upcoming.statusProviderFailedSaved": "{provider} を更新できませんでした。{time} の予定を表示しています。",
   "upcoming.statusProviderFailed": "{provider} を更新できませんでした。",
-  "settings.calendarPrimaryMissing": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認するか、他のカレンダーを選択してください。"
+  "settings.calendarPrimaryMissing": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認するか、他のカレンダーを選択してください。",
+  "settings.calendarPrimaryMissingCheck": "このアカウントのメインカレンダーが見つかりません。Google カレンダーで確認してください。"
 }

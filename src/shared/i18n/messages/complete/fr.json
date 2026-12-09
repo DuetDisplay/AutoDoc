@@ -478,5 +478,6 @@
   "upcoming.statusOutlookFailed": "Impossible d’actualiser le calendrier Outlook (classic).",
   "upcoming.statusProviderFailedSaved": "Impossible d’actualiser {provider}. Affichage des événements de {time}.",
   "upcoming.statusProviderFailed": "Impossible d’actualiser {provider}.",
-  "settings.calendarPrimaryMissing": "Impossible de trouver le calendrier principal de ce compte. Vérifiez-le dans Google Agenda ou choisissez d’autres calendriers."
+  "settings.calendarPrimaryMissing": "Impossible de trouver le calendrier principal de ce compte. Vérifiez-le dans Google Agenda ou choisissez d’autres calendriers.",
+  "settings.calendarPrimaryMissingCheck": "Impossible de trouver le calendrier principal de ce compte. Vérifiez-le dans Google Agenda."
 }

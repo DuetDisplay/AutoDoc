@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Odaberite jezik koji se govori na vašim sastancima. Novi transkripti i bilješke bit će na tom jeziku.",
   "askAi.indexingPreparingAnnouncement": "Priprema sastanaka za Pitaj AI.",
   "askAi.indexingPausedAnnouncement": "Priprema za Pitaj AI pauzirana je dok se snima sastanak ili izrađuju bilješke.",
-  "upcoming.statusOutlookClosedSaved": "Za ažuriranje otvorite Outlook (classic). Prikazuju se događaji iz {time}.",
-  "upcoming.statusOutlookClosed": "Otvorite Outlook (classic) da biste vidjeli svoje događaje.",
-  "upcoming.statusOutlookFailedSaved": "Kalendar Outlook (classic) nije bilo moguće ažurirati. Prikazuju se događaji iz {time}.",
-  "upcoming.statusOutlookFailed": "Kalendar Outlook (classic) nije bilo moguće ažurirati.",
-  "upcoming.statusProviderFailedSaved": "Ažuriranje nije uspjelo: {provider}. Prikazuju se događaji iz {time}.",
+  "upcoming.statusOutlookClosedSaved": "Za ažuriranje otvorite Outlook (klasični). Prikazuju se događaji, stanje od {time}.",
+  "upcoming.statusOutlookClosed": "Otvorite Outlook (klasični) da biste vidjeli svoje događaje.",
+  "upcoming.statusOutlookFailedSaved": "Kalendar Outlook (klasični) nije bilo moguće ažurirati. Prikazuju se događaji, stanje od {time}.",
+  "upcoming.statusOutlookFailed": "Kalendar Outlook (klasični) nije bilo moguće ažurirati.",
+  "upcoming.statusProviderFailedSaved": "Ažuriranje nije uspjelo: {provider}. Prikazuju se događaji, stanje od {time}.",
   "upcoming.statusProviderFailed": "Ažuriranje nije uspjelo: {provider}.",
-  "settings.calendarPrimaryMissing": "Glavni kalendar ovog računa nije pronađen. Provjerite ga u Google Kalendaru ili odaberite druge kalendare."
+  "settings.calendarPrimaryMissing": "Glavni kalendar ovog računa nije pronađen. Provjerite ga u Google Kalendaru ili odaberite druge kalendare.",
+  "settings.calendarPrimaryMissingCheck": "Glavni kalendar ovog računa nije pronađen. Provjerite ga u Google Kalendaru."
 }

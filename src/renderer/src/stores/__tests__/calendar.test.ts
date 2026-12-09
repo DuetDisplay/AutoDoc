@@ -146,8 +146,10 @@ describe('useCalendarStore statuses', () => {
     expect(useCalendarStore.getState().statuses).toEqual([sample('b')])
 
     unsubscribe()
+    // The last subscriber leaving drops what it held, so a return never shows stale lines.
+    expect(useCalendarStore.getState().statuses).toEqual([])
     api.emit('calendar:status-updated', [sample('c')])
-    expect(useCalendarStore.getState().statuses).toEqual([sample('b')])
+    expect(useCalendarStore.getState().statuses).toEqual([])
   })
 
   it('refreshes on demand, and a push beats an older in-flight read', async () => {

@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Vælg det sprog, der tales på dine møder. Nye transskriptioner og noter vil være på dette sprog.",
   "askAi.indexingPreparingAnnouncement": "Dine møder gøres klar til Spørg AI.",
   "askAi.indexingPausedAnnouncement": "Klargøring til Spørg AI er sat på pause, mens et møde optages, eller noter bliver lavet.",
-  "upcoming.statusOutlookClosedSaved": "Åbn Outlook (classic) for at opdatere. Viser begivenheder fra {time}.",
-  "upcoming.statusOutlookClosed": "Åbn Outlook (classic) for at se dine begivenheder.",
-  "upcoming.statusOutlookFailedSaved": "Kalenderen i Outlook (classic) kunne ikke opdateres. Viser begivenheder fra {time}.",
-  "upcoming.statusOutlookFailed": "Kalenderen i Outlook (classic) kunne ikke opdateres.",
+  "upcoming.statusOutlookClosedSaved": "Åbn Outlook (klassisk) for at opdatere. Viser begivenheder fra {time}.",
+  "upcoming.statusOutlookClosed": "Åbn Outlook (klassisk) for at se dine begivenheder.",
+  "upcoming.statusOutlookFailedSaved": "Kalenderen i Outlook (klassisk) kunne ikke opdateres. Viser begivenheder fra {time}.",
+  "upcoming.statusOutlookFailed": "Kalenderen i Outlook (klassisk) kunne ikke opdateres.",
   "upcoming.statusProviderFailedSaved": "{provider} kunne ikke opdateres. Viser begivenheder fra {time}.",
   "upcoming.statusProviderFailed": "{provider} kunne ikke opdateres.",
-  "settings.calendarPrimaryMissing": "Kontoens hovedkalender blev ikke fundet. Tjek den i Google Kalender, eller vælg andre kalendere."
+  "settings.calendarPrimaryMissing": "Kontoens hovedkalender blev ikke fundet. Tjek den i Google Kalender, eller vælg andre kalendere.",
+  "settings.calendarPrimaryMissingCheck": "Kontoens hovedkalender blev ikke fundet. Tjek den i Google Kalender."
 }

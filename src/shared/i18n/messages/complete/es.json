@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Elige el idioma que se habla en tus reuniones. Las nuevas transcripciones y notas usarán este idioma.",
   "askAi.indexingPreparingAnnouncement": "Preparando tus reuniones para Preguntar a la IA.",
   "askAi.indexingPausedAnnouncement": "La preparación para Preguntar a la IA está pausada mientras se graba una reunión o se crean las notas.",
-  "upcoming.statusOutlookClosedSaved": "Abre Outlook (classic) para actualizar. Se muestran los eventos de {time}.",
-  "upcoming.statusOutlookClosed": "Abre Outlook (classic) para ver tus eventos.",
-  "upcoming.statusOutlookFailedSaved": "No se pudo actualizar el calendario de Outlook (classic). Se muestran los eventos de {time}.",
-  "upcoming.statusOutlookFailed": "No se pudo actualizar el calendario de Outlook (classic).",
+  "upcoming.statusOutlookClosedSaved": "Abre Outlook (clásico) para actualizar. Se muestran los eventos de {time}.",
+  "upcoming.statusOutlookClosed": "Abre Outlook (clásico) para ver tus eventos.",
+  "upcoming.statusOutlookFailedSaved": "No se pudo actualizar el calendario de Outlook (clásico). Se muestran los eventos de {time}.",
+  "upcoming.statusOutlookFailed": "No se pudo actualizar el calendario de Outlook (clásico).",
   "upcoming.statusProviderFailedSaved": "No se pudo actualizar {provider}. Se muestran los eventos de {time}.",
   "upcoming.statusProviderFailed": "No se pudo actualizar {provider}.",
-  "settings.calendarPrimaryMissing": "No se encuentra el calendario principal de esta cuenta. Compruébalo en Google Calendar o elige otros calendarios."
+  "settings.calendarPrimaryMissing": "No se encuentra el calendario principal de esta cuenta. Compruébalo en Google Calendar o elige otros calendarios.",
+  "settings.calendarPrimaryMissingCheck": "No se encuentra el calendario principal de esta cuenta. Compruébalo en Google Calendar."
 }

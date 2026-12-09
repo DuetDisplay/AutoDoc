@@ -135,6 +135,7 @@ export function Settings() {
     accounts,
     statuses: calendarStatuses,
     subscribeStatuses,
+    refreshStatuses,
     setAccounts,
     upsertAccount,
     removeAccount,
@@ -148,6 +149,8 @@ export function Settings() {
   const [expandedCalendarPickers, setExpandedCalendarPickers] = useState<Record<string, boolean>>(
     {}
   )
+  // Accounts whose picker has loaded a list it cannot offer choices from.
+  const [pickerLocked, setPickerLocked] = useState<Record<string, boolean>>({})
   const [reconnectedCalendars, setReconnectedCalendars] = useState<Record<string, boolean>>({})
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
@@ -311,6 +314,7 @@ export function Settings() {
       try {
         const events = await window.electronAPI.invoke('calendar:get-events')
         setEvents(events)
+        void refreshStatuses()
       } finally {
         endSync(syncToken)
       }
@@ -339,6 +343,7 @@ export function Settings() {
     removeAccount(accountId)
     const events = await window.electronAPI.invoke('calendar:get-events')
     setEvents(events)
+    void refreshStatuses()
   }
 
   const handleCheckForUpdates = () => {
@@ -595,7 +600,9 @@ export function Settings() {
                           className="text-[11px] text-clay-dark ml-[26px] text-pretty"
                           data-testid="calendar-primary-missing"
                         >
-                          {t('settings.calendarPrimaryMissing')}
+                          {pickerLocked[account.id]
+                            ? t('settings.calendarPrimaryMissingCheck')
+                            : t('settings.calendarPrimaryMissing')}
                         </p>
                       )}
                     {account.provider === 'google' && (
@@ -612,6 +619,13 @@ export function Settings() {
                           }))
                         }
                         reconnected={reconnectedCalendars[calendarAccountKey(account)] === true}
+                        onChoosableChange={(choosable) =>
+                          setPickerLocked((current) =>
+                            (current[account.id] === true) === !choosable
+                              ? current
+                              : { ...current, [account.id]: !choosable }
+                          )
+                        }
                       />
                     )}
                   </div>

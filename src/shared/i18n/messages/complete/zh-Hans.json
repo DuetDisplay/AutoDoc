@@ -478,5 +478,6 @@
   "upcoming.statusOutlookFailed": "Outlook (classic) 日历无法更新。",
   "upcoming.statusProviderFailedSaved": "{provider} 无法更新。当前显示的是 {time} 的日程。",
   "upcoming.statusProviderFailed": "{provider} 无法更新。",
-  "settings.calendarPrimaryMissing": "找不到此账号的主日历。请在 Google 日历中检查，或选择其他日历。"
+  "settings.calendarPrimaryMissing": "找不到此账号的主日历。请在 Google 日历中检查，或选择其他日历。",
+  "settings.calendarPrimaryMissingCheck": "找不到此账号的主日历。请在 Google 日历中检查。"
 }

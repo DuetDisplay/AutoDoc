@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Izvēlieties valodu, kurā runājat sapulcēs. Jaunie transkripti un piezīmes tiks veidoti šajā valodā.",
   "askAi.indexingPreparingAnnouncement": "Sanāksmju sagatavošana funkcijai Jautāt AI.",
   "askAi.indexingPausedAnnouncement": "Sagatavošana funkcijai Jautāt AI ir apturēta, kamēr tiek ierakstīta sanāksme vai veidotas piezīmes.",
-  "upcoming.statusOutlookClosedSaved": "Atveriet Outlook (classic), lai atjauninātu. Tiek rādīti notikumi uz {time}.",
-  "upcoming.statusOutlookClosed": "Atveriet Outlook (classic), lai redzētu savus notikumus.",
-  "upcoming.statusOutlookFailedSaved": "Outlook (classic) kalendāru neizdevās atjaunināt. Tiek rādīti notikumi uz {time}.",
-  "upcoming.statusOutlookFailed": "Outlook (classic) kalendāru neizdevās atjaunināt.",
+  "upcoming.statusOutlookClosedSaved": "Atveriet Outlook (klasiskais), lai atjauninātu. Tiek rādīti notikumi uz {time}.",
+  "upcoming.statusOutlookClosed": "Atveriet Outlook (klasiskais), lai redzētu savus notikumus.",
+  "upcoming.statusOutlookFailedSaved": "Outlook (klasiskais) kalendāru neizdevās atjaunināt. Tiek rādīti notikumi uz {time}.",
+  "upcoming.statusOutlookFailed": "Outlook (klasiskais) kalendāru neizdevās atjaunināt.",
   "upcoming.statusProviderFailedSaved": "Neizdevās atjaunināt: {provider}. Tiek rādīti notikumi uz {time}.",
   "upcoming.statusProviderFailed": "Neizdevās atjaunināt: {provider}.",
-  "settings.calendarPrimaryMissing": "Nevar atrast šī konta galveno kalendāru. Pārbaudiet to Google kalendārā vai izvēlieties citus kalendārus."
+  "settings.calendarPrimaryMissing": "Nevar atrast šī konta galveno kalendāru. Pārbaudiet to Google kalendārā vai izvēlieties citus kalendārus.",
+  "settings.calendarPrimaryMissingCheck": "Nevar atrast šī konta galveno kalendāru. Pārbaudiet to Google kalendārā."
 }

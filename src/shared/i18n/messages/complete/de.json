@@ -472,11 +472,12 @@
   "announcement.meetingLanguageDescription": "Wählen Sie die Sprache, die in Ihren Besprechungen gesprochen wird. Neue Transkripte und Notizen werden in dieser Sprache erstellt.",
   "askAi.indexingPreparingAnnouncement": "Ihre Besprechungen werden für „KI fragen“ vorbereitet.",
   "askAi.indexingPausedAnnouncement": "Die Vorbereitung für „KI fragen“ pausiert, während eine Besprechung aufgenommen wird oder Notizen erstellt werden.",
-  "upcoming.statusOutlookClosedSaved": "Öffne Outlook (classic), um zu aktualisieren. Angezeigt werden Termine von {time}.",
-  "upcoming.statusOutlookClosed": "Öffne Outlook (classic), um deine Termine zu sehen.",
-  "upcoming.statusOutlookFailedSaved": "Der Kalender in Outlook (classic) konnte nicht aktualisiert werden. Angezeigt werden Termine von {time}.",
-  "upcoming.statusOutlookFailed": "Der Kalender in Outlook (classic) konnte nicht aktualisiert werden.",
-  "upcoming.statusProviderFailedSaved": "{provider} konnte nicht aktualisiert werden. Angezeigt werden Termine von {time}.",
+  "upcoming.statusOutlookClosedSaved": "Öffne Outlook (Classic), um zu aktualisieren. Angezeigt werden Termine, Stand: {time}.",
+  "upcoming.statusOutlookClosed": "Öffne Outlook (Classic), um deine Termine zu sehen.",
+  "upcoming.statusOutlookFailedSaved": "Der Kalender in Outlook (Classic) konnte nicht aktualisiert werden. Angezeigt werden Termine, Stand: {time}.",
+  "upcoming.statusOutlookFailed": "Der Kalender in Outlook (Classic) konnte nicht aktualisiert werden.",
+  "upcoming.statusProviderFailedSaved": "{provider} konnte nicht aktualisiert werden. Angezeigt werden Termine, Stand: {time}.",
   "upcoming.statusProviderFailed": "{provider} konnte nicht aktualisiert werden.",
-  "settings.calendarPrimaryMissing": "Der Hauptkalender dieses Kontos wurde nicht gefunden. Prüfe ihn in Google Kalender oder wähle andere Kalender."
+  "settings.calendarPrimaryMissing": "Der Hauptkalender dieses Kontos wurde nicht gefunden. Prüfe ihn in Google Kalender oder wähle andere Kalender.",
+  "settings.calendarPrimaryMissingCheck": "Der Hauptkalender dieses Kontos wurde nicht gefunden. Prüfe ihn in Google Kalender."
 }
