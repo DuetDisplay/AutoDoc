@@ -905,6 +905,7 @@ app.whenReady().then(async () => {
 
   registerPermissionSettingsIpc({
     isE2E,
+    isTrustedSender: (sender) => getMainWindow()?.webContents === sender,
     openExternal: (url) => shell.openExternal(url),
     log: logPermissionEvent
   })

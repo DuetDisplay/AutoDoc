@@ -50,12 +50,20 @@ describe('permissions:open-settings', () => {
   const openExternal = vi.fn()
   const log = vi.fn()
 
-  function open(panel: unknown, isE2E = false): unknown {
+  const mainWindow = { id: 'main' }
+  const isTrustedSender = vi.fn((sender: unknown) => sender === mainWindow)
+
+  function open(panel: unknown, isE2E = false, sender: unknown = mainWindow): unknown {
     handle.mockClear()
-    registerPermissionSettingsIpc({ isE2E, openExternal, log })
+    registerPermissionSettingsIpc({
+      isE2E,
+      isTrustedSender: isTrustedSender as never,
+      openExternal,
+      log
+    })
     expect(handle).toHaveBeenCalledWith('permissions:open-settings', expect.any(Function))
     const handler = handle.mock.calls[0][1] as (event: unknown, panel: unknown) => unknown
-    return handler({}, panel)
+    return handler({ sender }, panel)
   }
 
   beforeEach(() => {
@@ -71,6 +79,16 @@ describe('permissions:open-settings', () => {
 
     expect(openExternal).toHaveBeenCalledTimes(1)
     expect(openExternal).toHaveBeenCalledWith(CALENDARS_URL)
+  })
+
+  it('opens nothing for any panel when the sender is not the main window', () => {
+    setPlatform('darwin')
+
+    open('calendars', false, { id: 'other-window' })
+    open('screen', false, { id: 'other-window' })
+
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(log).not.toHaveBeenCalled()
   })
 
   it('opens nothing for Calendars on Windows', () => {

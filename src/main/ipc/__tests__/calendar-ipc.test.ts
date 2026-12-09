@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerCalendarIpc } from '../calendar-ipc'
-import { setAutoRecord } from '../../services/auto-record-store'
+import { getAutoRecordMode, setAutoRecord } from '../../services/auto-record-store'
 import type { CalendarEvent, AutoRecordMode, CalendarProviderType } from '../../../shared/types'
 import type { CalendarManager } from '../../services/calendar-manager'
 import {
@@ -743,7 +743,7 @@ describe('calendar IPC', () => {
       expect(register()([plain])[0].autoRecord).toBe('off')
     })
 
-    it('switches the choice off for the removed copy too when the user changes the survivor', async () => {
+    it('switches the choice off on the removed copy too when the user switches the survivor off', async () => {
       setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
       register()
       await (handler('calendar:get-events') as () => Promise<unknown>)()
@@ -754,23 +754,52 @@ describe('calendar IPC', () => {
       expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
         expect.objectContaining({ id: 'google_g1', autoRecord: 'off' })
       ])
+      expect(getAutoRecordMode('macos-calendar_m1', 'mac-series')).toBe('off')
+      expect(getAutoRecordMode('google_g1', 'google-series')).toBe('off')
     })
 
-    it('moves a choice to the survivor without leaving the old one on', async () => {
-      setAutoRecord('macos-calendar_m1', null, 'once')
+    it.each(['series', 'once'] as const)(
+      'writes a %s choice to the survivor and to the removed copy',
+      async (mode) => {
+        register()
+        await (handler('calendar:get-events') as () => Promise<unknown>)()
+        const edit = handler('calendar:set-auto-record')
+
+        edit({}, 'google_g1', 'google-series', mode)
+
+        expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
+          expect.objectContaining({ id: 'google_g1', autoRecord: mode })
+        ])
+        expect(getAutoRecordMode('google_g1', 'google-series')).toBe(mode)
+        expect(getAutoRecordMode('macos-calendar_m1', 'mac-series')).toBe(mode)
+      }
+    )
+
+    it('keeps the choice when the source of the surviving copy is disconnected', async () => {
+      const register2 = register()
+      await (handler('calendar:get-events') as () => Promise<unknown>)()
+      handler('calendar:set-auto-record')({}, 'google_g1', 'google-series', 'series')
+
+      // Google is gone: the macOS copy is no longer merged into anything.
+      const macCopy: CalendarEvent = {
+        ...survivor,
+        id: 'macos-calendar_m1',
+        provider: 'macos-calendar',
+        recurringEventId: 'mac-series',
+        mergedFrom: undefined
+      }
+
+      expect(register2([macCopy])[0].autoRecord).toBe('series')
+    })
+
+    it('does not change a choice made on another event', async () => {
+      setAutoRecord('macos-calendar_other', 'other-series', 'series')
       register()
       await (handler('calendar:get-events') as () => Promise<unknown>)()
-      const edit = handler('calendar:set-auto-record')
 
-      edit({}, 'google_g1', 'google-series', 'series')
-      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
-        expect.objectContaining({ autoRecord: 'series' })
-      ])
-      edit({}, 'google_g1', 'google-series', 'off')
+      handler('calendar:set-auto-record')({}, 'google_g1', 'google-series', 'once')
 
-      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
-        expect.objectContaining({ autoRecord: 'off' })
-      ])
+      expect(getAutoRecordMode('macos-calendar_other', 'other-series')).toBe('series')
     })
   })
 })

@@ -268,11 +268,12 @@ export function registerCalendarIpc(
   ipcMain.handle(
     'calendar:set-auto-record',
     (_event, eventId: string, recurringEventId: string | null, mode: AutoRecordMode) => {
-      // The event may stand in for duplicates that were removed. A choice saved under one of
-      // them would keep applying (and could not be switched off), so clear them first. Read
-      // from the events main published, not from the renderer.
+      // The event may stand in for duplicates that were removed. Write the choice to each of
+      // them as well, so it still holds if the source of the surviving copy is disconnected and
+      // a removed copy comes back, and so an "off" leaves nothing switched on. Read from the
+      // events main published, not from the renderer.
       const absorbed = latestEvents.find((event) => event.id === eventId)?.mergedFrom
-      for (const copy of absorbed ?? []) setAutoRecord(copy.id, copy.recurringEventId, 'off')
+      for (const copy of absorbed ?? []) setAutoRecord(copy.id, copy.recurringEventId, mode)
       setAutoRecord(eventId, recurringEventId, mode)
       // Recompute all occurrences locally, including independent once preferences.
       publishEvents(latestEvents)

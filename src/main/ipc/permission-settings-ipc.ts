@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, type WebContents } from 'electron'
 
 export type PermissionSettingsPanel = 'screen' | 'microphone' | 'calendars'
 
@@ -23,10 +23,13 @@ export function getPermissionSettingsUrl(panel: unknown, platform: NodeJS.Platfo
 
 export function registerPermissionSettingsIpc(options: {
   isE2E: boolean
+  /** Only the main window may open a settings page. */
+  isTrustedSender: (sender: WebContents) => boolean
   openExternal: (url: string) => unknown
   log: (message: string, context?: Record<string, unknown>) => void
 }): void {
-  ipcMain.handle('permissions:open-settings', (_event, panel: unknown) => {
+  ipcMain.handle('permissions:open-settings', (event, panel: unknown) => {
+    if (!options.isTrustedSender(event.sender)) return
     if (options.isE2E) {
       options.log('permissions_open_settings_e2e_skipped', { panel })
       return
