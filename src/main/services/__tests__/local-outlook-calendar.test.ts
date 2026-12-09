@@ -329,7 +329,7 @@ describe('LocalOutlookCalendarProvider', () => {
       )
     })
 
-    it.each(['null', '', 'not json', '42'])(
+    it.each(['null', '', 'not json', '42', '[]'])(
       'treats events output %j as a temporary failure, not a crash',
       async (stdout) => {
         const { provider, account } = await connectedProvider()

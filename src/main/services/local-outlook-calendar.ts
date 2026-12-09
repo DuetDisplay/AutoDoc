@@ -354,7 +354,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
             AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
           })
         )
-        if (typeof parsed !== 'object' || parsed === null) {
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
           throw new Error('Unexpected output from the local Outlook profile read')
         }
         raw = parsed as ComOutlookAccount
@@ -465,7 +465,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       const parsed: unknown = JSON.parse(stdout)
       // PowerShell prints `null` when it has nothing to serialise: handled below as a temporary
       // failure, like empty or broken output.
-      if (typeof parsed !== 'object' || parsed === null) {
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new Error('Unexpected output from the local Outlook calendar read')
       }
       payload = parsed as ComEventsPayload
