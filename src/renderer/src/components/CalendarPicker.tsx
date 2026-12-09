@@ -23,6 +23,8 @@ interface CalendarPickerProps {
   reconnectError?: string | null
   /** Indent under an account row (Settings); onboarding turns it off. */
   indent?: boolean
+  /** Reports whether the picker is showing the "can't see your calendar list" line instead of choices. */
+  onUnavailableChange?: (unavailable: boolean) => void
 }
 
 type LoadState =
@@ -50,7 +52,8 @@ export function CalendarPicker({
   reconnected = false,
   reconnecting = false,
   reconnectError = null,
-  indent = true
+  indent = true,
+  onUnavailableChange
 }: CalendarPickerProps) {
   const t = useT()
   const panelId = useId()
@@ -65,6 +68,7 @@ export function CalendarPicker({
   const pendingRef = useRef<string[] | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveSeqRef = useRef(0)
+  const savedSeqRef = useRef(0)
   const accountIdRef = useRef(account.id)
   useEffect(() => {
     accountIdRef.current = account.id
@@ -76,8 +80,11 @@ export function CalendarPicker({
     inFlightRef.current += 1
     try {
       await window.electronAPI.invoke('calendar:set-selected-calendars', accountId, ids)
-      // A newer save carries the full set again, so only the latest one decides what is saved.
-      if (seq === saveSeqRef.current) savedRef.current = ids
+      // Saves can finish out of order: the newest success decides what counts as saved.
+      if (seq > savedSeqRef.current) {
+        savedSeqRef.current = seq
+        savedRef.current = ids
+      }
     } catch (err) {
       console.error('Failed to save calendar choice:', err)
       if (notify && seq === saveSeqRef.current && pendingRef.current === null) {
@@ -136,6 +143,13 @@ export function CalendarPicker({
     [save]
   )
 
+  const list = load.phase === 'loaded' ? load.list : null
+  const unavailable =
+    list !== null && list.status !== 'ok' && (list.status !== 'needs-reconnect' || reconnected)
+  useEffect(() => {
+    onUnavailableChange?.(unavailable)
+  }, [unavailable, onUnavailableChange])
+
   if (!supported) return null
 
   const toggle = (id: string, checked: boolean): void => {
@@ -160,7 +174,6 @@ export function CalendarPicker({
     focusAfterLoadRef.current = true
     onReconnect()
   }
-  const list = load.phase === 'loaded' ? load.list : null
 
   return (
     <div className={`flex flex-col gap-1${indent ? ' ml-[26px]' : ''}`}>

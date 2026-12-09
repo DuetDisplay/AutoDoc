@@ -282,7 +282,8 @@ export function Settings() {
   const {
     connectingProvider,
     connect,
-    error: connectError
+    error: connectError,
+    errorProvider: connectErrorProvider
   } = useCalendarConnect({
     onConnected: async (account) => {
       upsertAccount(account)
@@ -586,8 +587,8 @@ export function Settings() {
                       <CalendarPicker
                         account={account}
                         onReconnect={() => handleConnect('google')}
-                        reconnecting={connectingProvider !== null}
-                        reconnectError={connectError}
+                        reconnecting={connectingProvider === 'google'}
+                        reconnectError={connectErrorProvider === 'google' ? connectError : null}
                         expanded={expandedCalendarPickers[calendarAccountKey(account)] === true}
                         onExpandedChange={(expanded) =>
                           setExpandedCalendarPickers((current) => ({

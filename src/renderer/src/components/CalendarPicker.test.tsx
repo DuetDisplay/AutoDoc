@@ -351,4 +351,47 @@ describe('CalendarPicker', () => {
       expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveFocus()
     )
   })
+
+  it('rolls back to the newest successful save when a later save fails', async () => {
+    const first = deferred<void>()
+    const second = deferred<void>()
+    let call = 0
+    renderPicker(
+      {},
+      {
+        'calendar:list-calendars': okList(calendars, ['primary']),
+        'calendar:set-selected-calendars': () => (++call === 1 ? first.promise : second.promise)
+      }
+    )
+    const work = await screen.findByRole('checkbox', { name: /Work/ })
+    fireEvent.click(work)
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    const holidays = screen.getByRole('checkbox', { name: /Holidays/ })
+    fireEvent.click(holidays)
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    await act(async () => {
+      first.resolve()
+    })
+    await act(async () => {
+      second.reject(new Error('later failure'))
+    })
+
+    await waitFor(() => expect(holidays).not.toBeChecked())
+    expect(work).toBeChecked()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+  })
+
+  it('reports when it shows the unavailable line instead of choices', async () => {
+    const onUnavailableChange = vi.fn()
+    renderPicker(
+      { reconnected: true, onUnavailableChange },
+      { 'calendar:list-calendars': { status: 'needs-reconnect' } }
+    )
+    await screen.findByText(/can’t see your calendar list/)
+    expect(onUnavailableChange).toHaveBeenLastCalledWith(true)
+  })
 })

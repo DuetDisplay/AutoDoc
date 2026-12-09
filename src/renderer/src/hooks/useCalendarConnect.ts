@@ -17,6 +17,8 @@ interface UseCalendarConnectResult {
   connectingProvider: CalendarProviderType | null
   isConnecting: boolean
   error: string | null
+  /** The provider whose attempt produced `error`. */
+  errorProvider: CalendarProviderType | null
   connect: (provider: CalendarProviderType) => Promise<void>
   clearError: () => void
 }
@@ -137,6 +139,7 @@ export function useCalendarConnect(
                 : t('upcoming.microsoftOutlook')
           }))
       : null,
+    errorProvider,
     connect,
     clearError
   }

@@ -100,4 +100,12 @@ describe('useCalendarStore upsertAccount', () => {
 
     expect(useCalendarStore.getState().accounts.map((a) => a.id)).toEqual(['a', 'b'])
   })
+
+  it('treats placeholder emails as no identity', () => {
+    const { upsertAccount } = useCalendarStore.getState()
+    upsertAccount({ ...account('a'), email: 'unknown@gmail.com' })
+    upsertAccount({ ...account('b'), email: 'Unknown@Gmail.com' })
+
+    expect(useCalendarStore.getState().accounts.map((a) => a.id)).toEqual(['a', 'b'])
+  })
 })

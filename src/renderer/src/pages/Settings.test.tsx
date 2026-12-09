@@ -1237,4 +1237,37 @@ describe('Settings Windows meeting languages', () => {
     expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
   })
+
+  it('keeps a failed Microsoft connect out of the Google Reconnect button', async () => {
+    const account = createCalendarAccount()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': [account],
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'needs-reconnect' },
+      'calendar:connect': async () => {
+        await gate
+        throw new Error('denied')
+      }
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    await screen.findByRole('button', { name: 'Reconnect' })
+
+    await user.click(screen.getByRole('button', { name: /add microsoft/i }))
+    // Only a Google connect relabels the Google button.
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
+    await act(async () => release())
+    await screen.findByRole('button', { name: /add microsoft/i })
+    expect(screen.queryByText(/couldn.t connect/i)).not.toBeInTheDocument()
+  })
 })

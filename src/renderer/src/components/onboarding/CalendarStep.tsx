@@ -13,6 +13,7 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
   const [googleAccount, setGoogleAccount] = useState<CalendarAccount | null>(null)
   const [pickerExpanded, setPickerExpanded] = useState(true)
   const [reconnected, setReconnected] = useState(false)
+  const [pickerUnavailable, setPickerUnavailable] = useState(false)
   const localOutlookAvailable = useLocalOutlookAvailability()
 
   const {
@@ -58,12 +59,16 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
         <>
           {googleAccount && (
             <div className="max-w-[360px] mx-auto mb-6 text-left">
-              <h3 className="text-[13px] font-semibold text-ink mb-1">
-                {t('onboarding.chooseCalendarsTitle')}
-              </h3>
-              <p className="text-[12px] text-ink-muted mb-2">
-                {t('onboarding.chooseCalendarsHint')}
-              </p>
+              {!pickerUnavailable && (
+                <>
+                  <h3 className="text-[13px] font-semibold text-ink mb-1">
+                    {t('onboarding.chooseCalendarsTitle')}
+                  </h3>
+                  <p className="text-[12px] text-ink-muted mb-2">
+                    {t('onboarding.chooseCalendarsHint')}
+                  </p>
+                </>
+              )}
               <CalendarPicker
                 account={googleAccount}
                 onReconnect={() => handleConnect('google')}
@@ -73,6 +78,7 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
                 reconnecting={connecting}
                 reconnectError={connectError}
                 indent={false}
+                onUnavailableChange={setPickerUnavailable}
               />
             </div>
           )}

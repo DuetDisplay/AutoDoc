@@ -113,4 +113,19 @@ describe('CalendarStep', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/couldn.t connect/i)
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
   })
+
+  it('hides the heading and hint when a just-connected account cannot list calendars', async () => {
+    installMockElectronApi({
+      'calendar:get-accounts': [],
+      'calendar:connect': createCalendarAccount(),
+      'calendar:list-calendars': { status: 'needs-reconnect' }
+    })
+    const user = userEvent.setup()
+    render(<CalendarStep onNext={vi.fn()} />)
+    await user.click(await screen.findByRole('button', { name: /connect google/i }))
+
+    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+    expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
+    expect(screen.queryByText('You can change this later in Settings.')).not.toBeInTheDocument()
+  })
 })
