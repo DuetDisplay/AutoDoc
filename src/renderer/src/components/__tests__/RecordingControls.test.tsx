@@ -512,8 +512,10 @@ describe('RecordingControls: which meeting is this?', () => {
     expect(buttons.map((button) => button.textContent)).toEqual([
       expect.stringContaining('Synthetic alpha'),
       expect.stringContaining('Synthetic beta'),
-      'None of these'
+      'None of these',
+      'Cancel'
     ])
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
     expect(buttons[0]).toHaveFocus()
     // The window list comes after the answer.
     expect(screen.queryByText('Zoom Meeting')).not.toBeInTheDocument()
@@ -568,14 +570,16 @@ describe('RecordingControls: which meeting is this?', () => {
     await userEvent.keyboard('{ArrowUp}')
     expect(none).toHaveFocus()
     expect([alpha, beta, none].map((button) => button.tabIndex)).toEqual([-1, -1, 0])
-    // The group is a single tab stop, and Tab never leaves the open dialog.
+    // Tab order: the group is one tab stop, then Cancel, then back to the group.
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    await userEvent.tab()
+    expect(cancel).toHaveFocus()
     await userEvent.tab()
     expect(none).toHaveFocus()
     await userEvent.tab({ shift: true })
+    expect(cancel).toHaveFocus()
+    await userEvent.tab({ shift: true })
     expect(none).toHaveFocus()
-    await userEvent.keyboard('{ArrowDown}')
-    await userEvent.tab()
-    expect(alpha).toHaveFocus()
   })
 
   it('picks the focused meeting with Enter, reports it to main and starts with that event', async () => {
@@ -671,6 +675,148 @@ describe('RecordingControls: which meeting is this?', () => {
     expect(logged).not.toContain('Synthetic')
   })
 
+  it('has a visible Cancel button that closes without starting and returns focus to Record', async () => {
+    main({ current: () => answer() })
+    const onStart = renderControls()
+    const trigger = screen.getByRole('button', { name: 'Record', exact: true })
+    await userEvent.click(trigger)
+    await chooser()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(onStart).not.toHaveBeenCalled()
+    expect(calls('detection:meeting-picked')).toHaveLength(0)
+    expect(mockInvoke).toHaveBeenCalledWith(
+      'diagnostics:record-action',
+      expect.objectContaining({
+        details: expect.objectContaining({ result: 'cancelled', step: 'meeting' })
+      })
+    )
+  })
+
+  it('cancels from the keyboard by tabbing to Cancel and pressing Enter', async () => {
+    main({ current: () => answer() })
+    const onStart = renderControls()
+    const trigger = screen.getByRole('button', { name: 'Record', exact: true })
+    await userEvent.click(trigger)
+    await chooser()
+    await userEvent.tab()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(onStart).not.toHaveBeenCalled()
+  })
+
+  it('keeps Shift+Tab from the window step heading inside the dialog', async () => {
+    main({ current: () => answer(), picked: () => ({ accepted: true }) })
+    renderControls()
+    await record()
+    await chooser()
+    await userEvent.keyboard('{Enter}')
+    const heading = await screen.findByText('Select a window to record')
+    await waitFor(() => expect(heading).toHaveFocus())
+    await userEvent.tab({ shift: true })
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+    expect(heading).not.toHaveFocus()
+    expect(screen.getByRole('button', { name: /Notes/ })).toHaveFocus()
+  })
+
+  it('keeps focus inside the dialog while a pick is waiting for main', async () => {
+    let resolvePick: (value: unknown) => void = () => {}
+    main({
+      current: () => answer(),
+      picked: () => new Promise((resolve) => (resolvePick = resolve))
+    })
+    renderControls()
+    await record()
+    await chooser()
+    await userEvent.keyboard('{Enter}')
+    const dialog = screen.getByRole('dialog')
+    expect(screen.getByRole('button', { name: /Synthetic alpha/ })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
+    await userEvent.tab()
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    await userEvent.tab({ shift: true })
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    // A second Enter does not report a second pick.
+    await userEvent.keyboard('{Enter}')
+    expect(calls('detection:meeting-picked')).toHaveLength(1)
+    resolvePick({ accepted: true })
+    await screen.findByRole('button', { name: /Zoom Meeting/ })
+  })
+
+  it('does not apply a pick that was cancelled while main was answering', async () => {
+    let resolvePick: (value: unknown) => void = () => {}
+    main({
+      current: () => answer(),
+      picked: () => new Promise((resolve) => (resolvePick = resolve))
+    })
+    const onStart = renderControls()
+    await record()
+    await chooser()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // Record again on the same tie, within the answer time limit.
+    await record()
+    await chooser()
+    resolvePick({ accepted: true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.getByRole('group', { name: 'Meetings in progress' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Zoom Meeting/ })).not.toBeInTheDocument()
+    expect(onStart).not.toHaveBeenCalled()
+  })
+
+  describe('an answer that arrives after the recording started or the controls went away', () => {
+    const deferredSources = () => {
+      let resolve: (value: typeof sources) => void = () => {}
+      const promise = new Promise<typeof sources>((r) => (resolve = r))
+      return { promise, resolve: (value = sources) => resolve(value) }
+    }
+    const controls = (isRecording: boolean, onFetchSources: () => Promise<typeof sources>) => (
+      <RecordingControls
+        isRecording={isRecording}
+        onStartRecording={async () => {}}
+        onStopRecording={() => {}}
+        onFetchSources={onFetchSources}
+      />
+    )
+
+    it.each([
+      ['window step', { kind: 'none' as const, calendarLink: 'unknown' as const, candidates: [] }],
+      ['meeting step', {}]
+    ])(
+      'does not open the %s once an auto-record has started, nor after it stops',
+      async (_name, override) => {
+        const fetching = deferredSources()
+        main({ current: () => answer(override) })
+        const view = render(controls(false, () => fetching.promise))
+        await record()
+        view.rerender(controls(true, () => fetching.promise))
+        fetching.resolve()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(useRecordingPickerStore.getState().isOpen).toBe(false)
+        view.rerender(controls(false, () => fetching.promise))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(useRecordingPickerStore.getState().isOpen).toBe(false)
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      }
+    )
+
+    it('does not open anything after the controls were unmounted', async () => {
+      const fetching = deferredSources()
+      main({ current: () => answer() })
+      const view = render(controls(false, () => fetching.promise))
+      await record()
+      view.unmount()
+      fetching.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(useRecordingPickerStore.getState().isOpen).toBe(false)
+    })
+  })
+
   describe('a pick main does not accept', () => {
     it('asks main once more and shows the new tie', async () => {
       const second = answer({
@@ -738,6 +884,41 @@ describe('RecordingControls: which meeting is this?', () => {
         expect.objectContaining({ selectionEventId: 'b' }),
         { rememberSource: true }
       )
+    })
+
+    it('keeps "None of these" as an explicit none when main rejects it and then has no evidence either', async () => {
+      for (const calendarLink of ['unknown', 'none'] as const) {
+        useRecordingPickerStore.getState().closePicker()
+        mockInvoke.mockReset()
+        let asked = 0
+        main({
+          current: () =>
+            asked++ === 0
+              ? answer()
+              : answer({ kind: 'none', key: 'none:x', candidates: [], calendarLink }),
+          picked: () => ({ accepted: false })
+        })
+        const onStart = vi.fn(async () => {})
+        const view = render(
+          <RecordingControls
+            isRecording={false}
+            onStartRecording={onStart}
+            onStopRecording={() => {}}
+            onFetchSources={async () => sources}
+          />
+        )
+        await record()
+        await userEvent.click(await screen.findByRole('button', { name: 'None of these' }))
+        await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
+        expect(onStart).toHaveBeenCalledWith(
+          'window:1',
+          'Zoom Meeting',
+          expect.objectContaining({ eventId: null, calendarLink: 'none' }),
+          expect.objectContaining({ calendarLink: 'none' }),
+          { rememberSource: true }
+        )
+        view.unmount()
+      }
     })
 
     it("keeps the user's pick when main rejects it twice, and never asks a third time", async () => {

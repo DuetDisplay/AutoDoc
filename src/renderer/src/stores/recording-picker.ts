@@ -20,6 +20,8 @@ export interface MeetingChoice {
 
 interface RecordingPickerState {
   isOpen: boolean
+  /** Bumped on every open and every close, so an answer awaited for one popover can tell it is stale. */
+  generation: number
   step: RecordingPickerStep
   meetingChoice: MeetingChoice | null
   titleKey: MessageKey
@@ -52,6 +54,7 @@ interface RecordingPickerState {
 
 export const useRecordingPickerStore = create<RecordingPickerState>((set) => ({
   isOpen: false,
+  generation: 0,
   step: 'source',
   meetingChoice: null,
   titleKey: 'recording.selectWindowToRecord',
@@ -79,7 +82,8 @@ export const useRecordingPickerStore = create<RecordingPickerState>((set) => ({
     requestId = null,
     diagnosticTrigger = trigger
   }) =>
-    set({
+    set((state) => ({
+      generation: state.generation + 1,
       isOpen: true,
       step,
       meetingChoice,
@@ -93,10 +97,11 @@ export const useRecordingPickerStore = create<RecordingPickerState>((set) => ({
       scoredSourceIds,
       requestId,
       diagnosticTrigger
-    }),
+    })),
 
   closePicker: () =>
-    set({
+    set((state) => ({
+      generation: state.generation + 1,
       isOpen: false,
       step: 'source',
       meetingChoice: null,
@@ -109,5 +114,5 @@ export const useRecordingPickerStore = create<RecordingPickerState>((set) => ({
       scoredSourceIds: [],
       requestId: null,
       diagnosticTrigger: 'manual'
-    })
+    }))
 }))

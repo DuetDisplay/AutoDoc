@@ -153,7 +153,7 @@ function MeetingStep({ choice, disabled, onPick }: MeetingStepProps): ReactEleme
   }
 
   const itemClass =
-    'flex items-center gap-3 p-2 rounded-lg hover:bg-bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage transition-colors text-left disabled:opacity-50'
+    'flex items-center gap-3 p-2 rounded-lg hover:bg-bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage transition-colors text-left aria-disabled:opacity-50'
 
   return (
     <div
@@ -167,10 +167,12 @@ function MeetingStep({ choice, disabled, onPick }: MeetingStepProps): ReactEleme
         <button
           key={candidate.id}
           type="button"
-          disabled={disabled}
+          aria-disabled={disabled || undefined}
           tabIndex={index === activeIndex ? 0 : -1}
           onFocus={() => setActiveIndex(index)}
-          onClick={() => onPick(candidate)}
+          onClick={() => {
+            if (!disabled) onPick(candidate)
+          }}
           className={itemClass}
         >
           <span className="flex flex-col flex-1 min-w-0">
@@ -185,10 +187,12 @@ function MeetingStep({ choice, disabled, onPick }: MeetingStepProps): ReactEleme
       ))}
       <button
         type="button"
-        disabled={disabled}
+        aria-disabled={disabled || undefined}
         tabIndex={activeIndex === count - 1 ? 0 : -1}
         onFocus={() => setActiveIndex(count - 1)}
-        onClick={() => onPick(null)}
+        onClick={() => {
+          if (!disabled) onPick(null)
+        }}
         className={itemClass}
       >
         <span className="text-[12px] text-ink">{t('recording.noneOfTheseMeetings')}</span>
@@ -223,9 +227,13 @@ export function RecordingControls({
   const pickerBodyId = useId()
   const headingRef = useRef<HTMLParagraphElement>(null)
   const previousStepRef = useRef<RecordingPickerStep | null>(null)
-  const pickInFlightRef = useRef(false)
+  // The popover (by its store generation) whose pick is awaiting main, if any.
+  const pickInFlightRef = useRef<number | null>(null)
+  const mountedRef = useRef(true)
+  const isRecordingRef = useRef(isRecording)
+  isRecordingRef.current = isRecording
   const [loading, setLoading] = useState(false)
-  const [pickInFlight, setPickInFlight] = useState(false)
+  const [pickInFlight, setPickInFlight] = useState<number | null>(null)
   const events = useCalendarStore((state) => state.events)
   const {
     isOpen: showPicker,
@@ -244,7 +252,14 @@ export function RecordingControls({
     openPicker,
     closePicker
   } = useRecordingPickerStore()
+  const generation = useRecordingPickerStore((state) => state.generation)
   const placement = useAnchoredPopover(showPicker, triggerRef, 320, 384)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const cancelPickerRef = useRef<() => void>(closePicker)
   useEffect(() => {
     if (!showPicker) return
@@ -255,20 +270,31 @@ export function RecordingControls({
         cancelPickerRef.current()
         triggerRef.current?.focus()
       } else if (event.key === 'Tab') {
-        // The meeting step has one tab stop (the others are tabindex -1), so the trap wraps
-        // between tabbable buttons only.
-        const buttons = pickerRef.current?.querySelectorAll<HTMLButtonElement>(
-          'button:not(:disabled):not([tabindex="-1"])'
+        // Modal: Tab never leaves the dialog. The meeting step has one tab stop in its group
+        // (the other choices are tabindex -1), then Cancel. Focus on the heading, or lost to
+        // the page, comes back in at the first or last stop.
+        const dialog = pickerRef.current
+        if (!dialog) return
+        const stops = Array.from(
+          dialog.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([tabindex="-1"])')
         )
-        if (!buttons?.length) return
-        const first = buttons[0],
-          last = buttons[buttons.length - 1]
-        if (
-          (event.shiftKey && document.activeElement === first) ||
-          (!event.shiftKey && document.activeElement === last)
-        ) {
+        const active = document.activeElement
+        const index = stops.findIndex((stop) => stop === active)
+        const wrapTo =
+          stops.length === 0
+            ? headingRef.current
+            : index === -1
+              ? event.shiftKey
+                ? stops[stops.length - 1]
+                : stops[0]
+              : event.shiftKey && index === 0
+                ? stops[stops.length - 1]
+                : !event.shiftKey && index === stops.length - 1
+                  ? stops[0]
+                  : null
+        if (wrapTo) {
           event.preventDefault()
-          ;(event.shiftKey ? last : first).focus()
+          wrapTo.focus()
         }
       }
     }
@@ -310,10 +336,17 @@ export function RecordingControls({
     [events, pickerSelectionContext]
   )
 
+  /**
+   * A popover must not appear for an answer that arrived after the recording started (an
+   * auto-record won) or after this component went away: it would come back when the recording stops.
+   */
+  const canOpenPicker = (): boolean => mountedRef.current && !isRecordingRef.current
+
   const openSourceStep = (
     fetchedSources: RecordingSource[],
     context: RecordingSelectionContext
   ): void => {
+    if (!canOpenPicker()) return
     const selection = chooseAutoRecordSource(
       fetchedSources,
       context,
@@ -350,6 +383,7 @@ export function RecordingControls({
     windowHint: string | null,
     refetched: boolean
   ): void => {
+    if (!canOpenPicker()) return
     openPicker({
       step: 'meeting',
       meetingChoice: { key: answer.key, candidates: answer.candidates, windowHint, refetched },
@@ -372,7 +406,7 @@ export function RecordingControls({
   /** Whether the answer is a tie to ask the user about. */
   const asksWhichMeeting = (
     answer: CurrentMeetingSelection | null
-  ): answer is CurrentMeetingSelection =>
+  ): answer is CurrentMeetingSelection & { kind: 'ambiguous' } =>
     answer !== null &&
     answer.kind === 'ambiguous' &&
     answer.calendarLink === 'ask' &&
@@ -436,45 +470,44 @@ export function RecordingControls({
   }
 
   const handleMeetingPick = async (candidate: CurrentMeetingCandidate | null): Promise<void> => {
-    const choice = useRecordingPickerStore.getState().meetingChoice
-    if (!choice || pickInFlightRef.current) return
-    pickInFlightRef.current = true
-    setPickInFlight(true)
+    const opened = useRecordingPickerStore.getState()
+    const choice = opened.meetingChoice
+    const openedGeneration = opened.generation
+    if (!choice || opened.step !== 'meeting' || pickInFlightRef.current === openedGeneration) return
+    pickInFlightRef.current = openedGeneration
+    setPickInFlight(openedGeneration)
+    // Any open or close since the pick (Esc, an auto-record, Record again) makes it stale.
+    const isCurrent = (): boolean =>
+      useRecordingPickerStore.getState().generation === openedGeneration
     try {
       const accepted = await reportMeetingPick(choice.key, candidate?.id ?? null)
-      // The popover was cancelled, or main started a recording, while the answer was awaited.
-      const current = useRecordingPickerStore.getState()
-      if (
-        !current.isOpen ||
-        current.step !== 'meeting' ||
-        current.meetingChoice?.key !== choice.key
-      )
-        return
+      if (!isCurrent()) return
 
       if (accepted === false && !choice.refetched) {
         // The offer went stale (a meeting ended, or the call did). Ask once more.
         const fresh = await requestCurrentMeeting(choice.windowHint)
-        const latest = useRecordingPickerStore.getState()
-        if (!latest.isOpen || latest.step !== 'meeting' || latest.meetingChoice?.key !== choice.key)
-          return
+        if (!isCurrent()) return
         if (fresh) {
           if (asksWhichMeeting(fresh)) {
-            openMeetingStep(current.sources, fresh, choice.windowHint, true)
+            openMeetingStep(opened.sources, fresh, choice.windowHint, true)
             return
           }
           const context = buildCurrentMeetingContext(fresh, events)
-          if (context) {
-            openSourceStep(current.sources, context)
+          // "None of these" stays an explicit none when main only has no evidence either.
+          if (context && !(candidate === null && fresh.kind === 'none')) {
+            openSourceStep(opened.sources, context)
             return
           }
         }
       }
       // Accepted, or main cannot confirm (rejected twice, slow, failed): the user's pick stands.
       // `recording:start` still checks the event against main's own calendar cache.
-      openSourceStep(current.sources, buildPickedMeetingContext(candidate, events))
+      openSourceStep(opened.sources, buildPickedMeetingContext(candidate, events))
     } finally {
-      pickInFlightRef.current = false
-      setPickInFlight(false)
+      if (pickInFlightRef.current === openedGeneration) {
+        pickInFlightRef.current = null
+        if (mountedRef.current) setPickInFlight(null)
+      }
     }
   }
 
@@ -492,6 +525,11 @@ export function RecordingControls({
     closePicker()
   }
   cancelPickerRef.current = handleCancelPicker
+
+  const handleCancelButton = (): void => {
+    handleCancelPicker()
+    triggerRef.current?.focus()
+  }
 
   const handleSourceSelect = (source: RecordingSource): void => {
     const scoredIndex = scoredSourceIds.indexOf(source.id)
@@ -550,6 +588,7 @@ export function RecordingControls({
             <div
               ref={pickerRef}
               role="dialog"
+              aria-modal="true"
               aria-labelledby={pickerTitleId}
               aria-describedby={step === 'meeting' && subtitleKey ? pickerBodyId : undefined}
               style={placement}
@@ -572,12 +611,23 @@ export function RecordingControls({
                 </p>
               )}
               {step === 'meeting' && meetingChoice ? (
-                <MeetingStep
-                  key={meetingChoiceToken ?? undefined}
-                  choice={meetingChoice}
-                  disabled={pickInFlight}
-                  onPick={(candidate) => void handleMeetingPick(candidate)}
-                />
+                <>
+                  <MeetingStep
+                    key={meetingChoiceToken ?? undefined}
+                    choice={meetingChoice}
+                    disabled={pickInFlight === generation}
+                    onPick={(candidate) => void handleMeetingPick(candidate)}
+                  />
+                  <div className="flex justify-end mt-2">
+                    <button
+                      type="button"
+                      onClick={handleCancelButton}
+                      className="text-[11px] text-ink-muted px-2 py-1 rounded-md hover:bg-bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage transition-colors"
+                    >
+                      {t('common.cancel')}
+                    </button>
+                  </div>
+                </>
               ) : (
                 <div className="flex flex-col gap-1.5">
                   {orderedSources.map((source) => (
