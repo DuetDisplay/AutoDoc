@@ -319,11 +319,12 @@ export async function isOutlookInstalled(): Promise<boolean> {
 
 export class LocalOutlookCalendarProvider implements CalendarProvider {
   readonly providerType = 'local-outlook' as const
+  // Outlook can only be read while it is open: the manager saves each read for use after a restart.
+  readonly persistsLastGood = true
 
   private pendingConnect: { cancelled: boolean } | null = null
 
   private accounts = new Map<string, string>()
-  private lastUpcomingEvents = new Map<string, CalendarEvent[]>()
 
   isConnected(accountId: string): boolean {
     return this.accounts.has(accountId)
@@ -408,7 +409,6 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
 
   async disconnect(accountId: string): Promise<void> {
     this.accounts.delete(accountId)
-    this.lastUpcomingEvents.delete(accountId)
   }
 
   async fetchAccountEmail(accountId: string): Promise<string | null> {
@@ -419,20 +419,9 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     const now = Date.now()
     const startIso = new Date(now).toISOString()
     const endIso = new Date(now + 7 * DAY_MS).toISOString()
-    try {
-      const events = await this.fetchEvents(accountId, startIso, endIso)
-      this.lastUpcomingEvents.set(accountId, events)
-      return events
-    } catch (error) {
-      const cached = this.lastUpcomingEvents.get(accountId)
-      if (error instanceof OutlookNotRunningError && cached) {
-        console.warn(
-          '[LocalOutlookCalendarProvider] Outlook is not running; serving last known upcoming events'
-        )
-        return cached.filter((event) => event.endTime > Date.now())
-      }
-      throw error
-    }
+    // No fallback to earlier reads here: the manager keeps the last good events (and the saved
+    // copy) for every provider, and needs the failure to tell the user the list is out of date.
+    return this.fetchEvents(accountId, startIso, endIso)
   }
 
   async fetchRecentEvents(accountId: string, daysBack = 7): Promise<CalendarEvent[]> {

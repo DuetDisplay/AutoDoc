@@ -31,8 +31,20 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../services/autodoc-log', () => ({
-  logAutodocFailure
+  logAutodocFailure,
+  logAutodocEvent: vi.fn()
 }))
+vi.mock('../../services/token-store', () => ({
+  migrateLegacyTokens: () => null,
+  hasTokensForAccount: () => true,
+  loadTokensForAccount: () => null
+}))
+vi.mock('../../services/sentry-reporter', () => ({ captureMessage: vi.fn() }))
+
+// What registerCalendarIpc needs from the manager for the per-account notices.
+function managerStatusStubs() {
+  return { onStatusChanged: vi.fn(), getAccountStatuses: vi.fn(() => []) }
+}
 
 describe('calendar IPC', () => {
   beforeEach(() => {
@@ -47,7 +59,8 @@ describe('calendar IPC', () => {
       connect: vi.fn().mockRejectedValue(new Error('Calendar connection cancelled')),
       fetchAllUpcomingEvents: vi.fn(),
       getAccounts: vi.fn(() => []),
-      startSync: vi.fn()
+      startSync: vi.fn(),
+      ...managerStatusStubs()
     } as unknown as CalendarManager
 
     registerCalendarIpc(manager)
@@ -66,7 +79,8 @@ describe('calendar IPC', () => {
       connect: vi.fn().mockRejectedValue(new OutlookNotRunningError('Outlook is not running')),
       fetchAllUpcomingEvents: vi.fn(),
       getAccounts: vi.fn(() => []),
-      startSync: vi.fn()
+      startSync: vi.fn(),
+      ...managerStatusStubs()
     } as unknown as CalendarManager
 
     registerCalendarIpc(manager)
@@ -87,7 +101,8 @@ describe('calendar IPC', () => {
       connect: vi.fn().mockRejectedValue(new Error('Calendar OAuth is not configured')),
       fetchAllUpcomingEvents: vi.fn(),
       getAccounts: vi.fn(() => []),
-      startSync: vi.fn()
+      startSync: vi.fn(),
+      ...managerStatusStubs()
     } as unknown as CalendarManager
 
     registerCalendarIpc(manager)
@@ -118,7 +133,8 @@ describe('calendar IPC', () => {
       connect: vi.fn().mockRejectedValue(new Error('Provider rejected OAuth request')),
       fetchAllUpcomingEvents: vi.fn(),
       getAccounts: vi.fn(() => []),
-      startSync: vi.fn()
+      startSync: vi.fn(),
+      ...managerStatusStubs()
     } as unknown as CalendarManager
 
     registerCalendarIpc(manager)
@@ -144,7 +160,8 @@ describe('calendar IPC', () => {
 
   it('cancels an in-progress calendar connection', () => {
     const manager = {
-      cancelConnect: vi.fn()
+      cancelConnect: vi.fn(),
+      ...managerStatusStubs()
     } as unknown as CalendarManager
 
     registerCalendarIpc(manager)
@@ -180,7 +197,8 @@ describe('calendar IPC', () => {
       const publish = registerCalendarIpc(
         {
           fetchAllUpcomingEvents: fetch,
-          getAccountRevision: () => 0
+          getAccountRevision: () => 0,
+          ...managerStatusStubs()
         } as unknown as CalendarManager,
         onUpdate
       )
@@ -238,6 +256,7 @@ describe('calendar IPC', () => {
         getAccounts: vi.fn(() => []),
         startSync: vi.fn(),
         connect: vi.fn(async () => ({ id: 'a1', provider: 'google', email: 'a@example.test' })),
+        ...managerStatusStubs(),
         ...overrides
       }
       return {
@@ -488,6 +507,68 @@ describe('calendar IPC', () => {
 
       expect(send).toHaveBeenCalledWith('calendar:events-updated', [])
       expect(manager.startSync).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('account status', () => {
+    type Handler = (...args: unknown[]) => Promise<unknown>
+    const handler = (channel: string): Handler =>
+      handle.mock.calls.find(([name]) => name === channel)![1] as Handler
+    const statuses = [
+      {
+        accountId: 'a1',
+        provider: 'local-outlook',
+        reason: 'outlook-closed',
+        usingSavedCopy: true,
+        syncedAt: 5
+      }
+    ]
+
+    it('returns the manager statuses from calendar:get-status', async () => {
+      const manager = { ...managerStatusStubs(), getAccountStatuses: vi.fn(() => statuses) }
+
+      registerCalendarIpc(manager as unknown as CalendarManager)
+
+      expect(handler('calendar:get-status')({})).toBe(statuses)
+    })
+
+    it('pushes the full list to every window when the manager reports a change', () => {
+      const manager = managerStatusStubs()
+      registerCalendarIpc(manager as unknown as CalendarManager)
+
+      const listener = manager.onStatusChanged.mock.calls[0][0] as (s: unknown) => void
+      listener(statuses)
+
+      expect(send).toHaveBeenCalledWith('calendar:status-updated', statuses)
+    })
+
+    it('pushes a status change caused by calendar:get-events, which never publishes events', async () => {
+      const { CalendarManager: RealManager } = await import('../../services/calendar-manager')
+      const real = new RealManager()
+      const providers = (real as unknown as { providers: Map<string, unknown> }).providers
+      providers.set('google', {
+        providerType: 'google',
+        disconnect: vi.fn(),
+        fetchUpcomingEvents: vi.fn().mockRejectedValue(new Error('Request failed with 503')),
+        fetchRecentEvents: vi.fn()
+      })
+      ;(real as unknown as { accounts: unknown[] }).accounts = [
+        { id: 'g1', provider: 'google', email: 'g@example.test', connectedAt: 1 }
+      ]
+      registerCalendarIpc(real)
+
+      await handler('calendar:get-events')({})
+
+      expect(send).not.toHaveBeenCalledWith('calendar:events-updated', expect.anything())
+      expect(send).toHaveBeenCalledWith('calendar:status-updated', [
+        {
+          accountId: 'g1',
+          provider: 'google',
+          reason: 'sync-failed',
+          usingSavedCopy: false,
+          syncedAt: null
+        }
+      ])
     })
   })
 })

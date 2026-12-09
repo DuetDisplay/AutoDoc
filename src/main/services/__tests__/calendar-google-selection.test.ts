@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  GooglePrimaryCalendarMissingError,
   ReconnectRequiredCalendarAuthError,
   isGoogleRateLimitError,
   isInsufficientGoogleScopeError,
@@ -305,7 +306,7 @@ describe('GoogleCalendarProvider calendar choice', () => {
       expect(JSON.stringify(error)).not.toContain('Bearer')
     })
 
-    it('fails the sync when the chosen primary calendar is missing, even if others can be read', async () => {
+    it('reports a missing chosen primary calendar with what the other calendars returned', async () => {
       eventsByCalendar({
         'me@example.com': googleError(404, 'notFound', 'Not Found'),
         'team@group.calendar.google.com': [googleEvent('other', 9)]
@@ -317,15 +318,43 @@ describe('GoogleCalendarProvider calendar choice', () => {
         })
         .catch((err: unknown) => err)
 
-      expect(isMissingGoogleCalendarError(error)).toBe(true)
+      expect(error).toBeInstanceOf(GooglePrimaryCalendarMissingError)
+      expect((error as GooglePrimaryCalendarMissingError).events.map((event) => event.id)).toEqual([
+        'google_other'
+      ])
+      expect(JSON.stringify(error)).not.toContain('me@example.com')
     })
 
-    it('fails the sync when the default primary calendar is missing', async () => {
+    it('reports a missing default primary calendar with no events', async () => {
       eventsByCalendar({ primary: googleError(404, 'notFound', 'Not Found') })
 
       const error = await provider.fetchUpcomingEvents('acct').catch((err: unknown) => err)
 
-      expect(error).toBeInstanceOf(Error)
+      expect(error).toBeInstanceOf(GooglePrimaryCalendarMissingError)
+      expect((error as GooglePrimaryCalendarMissingError).events).toEqual([])
+    })
+
+    it('returns the other calendars for recent events when the primary is missing', async () => {
+      eventsByCalendar({
+        'me@example.com': googleError(404, 'notFound', 'Not Found'),
+        'team@group.calendar.google.com': [googleEvent('other', 9)]
+      })
+
+      const events = await provider.fetchRecentEvents('acct', 7, {
+        calendarIds: ['me@example.com', 'team@group.calendar.google.com']
+      })
+
+      expect(events.map((event) => event.id)).toEqual(['google_other'])
+    })
+
+    it('does not call a missing non-primary calendar a missing primary when none could be read', async () => {
+      eventsByCalendar({ 'team@group.calendar.google.com': googleError(404, 'notFound') })
+
+      const error = await provider
+        .fetchUpcomingEvents('acct', { calendarIds: ['team@group.calendar.google.com'] })
+        .catch((err: unknown) => err)
+
+      expect(error).not.toBeInstanceOf(GooglePrimaryCalendarMissingError)
       expect(isMissingGoogleCalendarError(error)).toBe(true)
     })
 

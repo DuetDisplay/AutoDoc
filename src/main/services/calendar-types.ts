@@ -14,6 +14,11 @@ export interface CalendarFetchOptions {
 
 export interface CalendarProvider {
   readonly providerType: CalendarProviderType
+  /**
+   * The provider's accounts can only be read while another app is open, so the manager also
+   * saves each successful upcoming read to disk (encrypted) for use after a restart.
+   */
+  readonly persistsLastGood?: boolean
 
   connect(): Promise<CalendarAccount>
   cancelConnect?(): void | Promise<void>

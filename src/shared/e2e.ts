@@ -1,5 +1,6 @@
 import type {
   CalendarAccount,
+  CalendarAccountStatus,
   CalendarChoice,
   CalendarEvent,
   OllamaSetupStatus,
@@ -59,6 +60,8 @@ export interface E2EScenario {
   calendar?: {
     accounts?: CalendarAccount[]
     events?: CalendarEvent[]
+    /** What `calendar:get-status` returns (the per-account Upcoming notices). */
+    statuses?: CalendarAccountStatus[]
     /** Calendars the picker lists for an account, keyed by account ID. */
     calendarChoices?: Record<string, CalendarChoice[]>
     connectSucceeds?: boolean

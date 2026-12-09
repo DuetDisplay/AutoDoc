@@ -12,18 +12,22 @@ import {
 } from './calendar-dedupe'
 import type {
   CalendarAccount,
+  CalendarAccountStatus,
   CalendarChoiceList,
   CalendarEvent,
   CalendarProviderType,
   OAuthTokens
 } from '../../shared/types'
-import { logAutodocFailure } from './autodoc-log'
+import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
+import { SavedCalendarEventsStore } from './calendar-saved-events'
 import { captureMessage } from './sentry-reporter'
 import {
   isTransientCalendarError,
   isReconnectRequiredCalendarAuthError,
   isUnsupportedMicrosoftMailboxError,
   isCalendarTransientError,
+  isGooglePrimaryCalendarMissingError,
+  isOutlookNotRunningError,
   isUnsupportedCalendarAccountError
 } from './calendar-error-classification'
 
@@ -36,6 +40,18 @@ function getAccountStore(): Store<{ accounts: CalendarAccount[] }> {
       name: 'autodoc-calendar-accounts'
     })
   return _accountStore
+}
+
+interface LastGood {
+  events: CalendarEvent[]
+  syncedAt: number
+  /** The calendar choice the events were read under; a copy is never used under another one. */
+  choiceKey: string
+}
+
+function choiceKeyOf(account: CalendarAccount): string {
+  const ids = account.selectedCalendarIds
+  return ids && ids.length > 0 ? JSON.stringify([...ids].sort()) : 'default'
 }
 
 export class CalendarManager {
@@ -56,12 +72,68 @@ export class CalendarManager {
     promise: Promise<CalendarEvent[]>
   } | null = null
 
-  constructor() {
+  // The last successful upcoming read of each account, for every provider. This is the only
+  // cache: it is what a transient failure falls back to, and (for providers that persist) what a
+  // restart restores from disk.
+  private lastGood = new Map<string, LastGood>()
+  // Accounts whose notice is showing. In memory only and never `syncIssue`, so the account keeps
+  // syncing.
+  private statuses = new Map<string, CalendarAccountStatus>()
+  private statusListener: ((statuses: CalendarAccountStatus[]) => void) | null = null
+  private lastEmittedStatuses = '[]'
+  // Accounts being disconnected or replaced: a fetch that finishes meanwhile must not store
+  // anything for them.
+  private leavingAccountIds = new Set<string>()
+  private savedEvents: SavedCalendarEventsStore
+
+  constructor(options: { savedEvents?: SavedCalendarEventsStore } = {}) {
+    this.savedEvents = options.savedEvents ?? new SavedCalendarEventsStore()
     this.providers = new Map<string, CalendarProvider>([
       ['google', new GoogleCalendarProvider()],
       ['microsoft', new MicrosoftCalendarProvider()],
       ['local-outlook', new LocalOutlookCalendarProvider()]
     ])
+  }
+
+  /** Per-account notices for Upcoming: events shown from an earlier read, or a missing calendar. */
+  getAccountStatuses(): CalendarAccountStatus[] {
+    return this.accounts.flatMap((account) => {
+      const status = account.syncIssue == null ? this.statuses.get(account.id) : undefined
+      return status ? [{ ...status }] : []
+    })
+  }
+
+  /**
+   * Called with the full list whenever it changes. Only changes made under the current account
+   * set and calendar choice are reported, so a stale fetch never publishes a notice.
+   */
+  onStatusChanged(listener: (statuses: CalendarAccountStatus[]) => void): void {
+    this.statusListener = listener
+  }
+
+  private emitStatusesIfChanged(): void {
+    const statuses = this.getAccountStatuses()
+    const serialized = JSON.stringify(statuses)
+    if (serialized === this.lastEmittedStatuses) return
+    this.lastEmittedStatuses = serialized
+    this.statusListener?.(statuses)
+  }
+
+  private isLive(accountId: string): boolean {
+    return !this.leavingAccountIds.has(accountId) && this.accounts.some((a) => a.id === accountId)
+  }
+
+  /** Forgets what an account last read: its copy, its notice, and (when saved) the file. */
+  private async clearAccountData(
+    accountId: string,
+    provider: CalendarProvider | undefined,
+    alwaysDeleteFile = false
+  ): Promise<void> {
+    const hadCopy = this.lastGood.delete(accountId)
+    this.statuses.delete(accountId)
+    if (provider?.persistsLastGood && (hadCopy || alwaysDeleteFile)) {
+      await this.savedEvents.remove(accountId)
+    }
   }
 
   getAccounts(): CalendarAccount[] {
@@ -118,11 +190,34 @@ export class CalendarManager {
     this.accounts = await this.removeDuplicateAccounts(hydratedAccounts)
     this.accountRevision++
 
+    // Step 4: Restore the saved events of providers that can only be read while another app is
+    // open. They are used only if the first live read fails, so nothing is published from here.
+    await this.restoreSavedEvents()
+
     if (migratedAccountId || JSON.stringify(saved) !== JSON.stringify(this.accounts)) {
       this.saveAccounts()
     }
 
     return this.getAccounts()
+  }
+
+  private async restoreSavedEvents(): Promise<void> {
+    const keep = new Set<string>()
+    for (const account of this.accounts) {
+      if (!this.providers.get(account.provider)?.persistsLastGood) continue
+      // An account that no longer syncs (its issue is saved) has no use for a copy.
+      if (account.syncIssue != null) continue
+      keep.add(account.id)
+      const saved = await this.savedEvents.load(account.id)
+      if (!saved) continue
+      const now = Date.now()
+      this.lastGood.set(account.id, {
+        events: saved.events.filter((event) => event.endTime > now),
+        syncedAt: saved.syncedAt,
+        choiceKey: choiceKeyOf(account)
+      })
+    }
+    await this.savedEvents.sweep(keep)
   }
 
   async connect(providerType: CalendarProviderType): Promise<CalendarAccount> {
@@ -138,6 +233,7 @@ export class CalendarManager {
 
     this.connecting = true
     const attemptId = ++this.connectAttemptId
+    const replacing: string[] = []
     try {
       const provider = this.providers.get(providerType)
       if (!provider) throw new Error(`Unknown provider: ${providerType}`)
@@ -148,7 +244,10 @@ export class CalendarManager {
         isSameCalendarAccount(existing, account, this.getAccountTokens(existing.id), accountTokens)
       for (const existing of this.accounts.filter(isReplaced)) {
         const existingProvider = this.providers.get(existing.provider)
+        this.leavingAccountIds.add(existing.id)
+        replacing.push(existing.id)
         await existingProvider?.disconnect(existing.id)
+        await this.clearAccountData(existing.id, existingProvider, true)
       }
 
       // Read the replaced accounts after the awaits above: a choice saved while the old
@@ -169,8 +268,10 @@ export class CalendarManager {
       this.saveAccounts()
       // New account set: post-connect callers must not share the pre-connect fetch.
       this.accountRevision++
+      this.emitStatusesIfChanged()
       return saved
     } finally {
+      for (const id of replacing) this.leavingAccountIds.delete(id)
       if (this.connectAttemptId === attemptId) {
         this.connecting = false
       }
@@ -238,14 +339,22 @@ export class CalendarManager {
     const account = this.accounts.find((a) => a.id === accountId)
     if (!account) return
 
-    const provider = this.providers.get(account.provider)
-    if (provider) {
-      await provider.disconnect(accountId)
-    }
+    // From here on a fetch that finishes first must not store anything for this account.
+    this.leavingAccountIds.add(accountId)
+    try {
+      const provider = this.providers.get(account.provider)
+      if (provider) {
+        await provider.disconnect(accountId)
+      }
+      await this.clearAccountData(accountId, provider, true)
 
-    this.accounts = this.accounts.filter((a) => a.id !== accountId)
-    this.saveAccounts()
-    this.accountRevision++
+      this.accounts = this.accounts.filter((a) => a.id !== accountId)
+      this.saveAccounts()
+      this.accountRevision++
+    } finally {
+      this.leavingAccountIds.delete(accountId)
+    }
+    this.emitStatusesIfChanged()
   }
 
   async fetchAllUpcomingEvents(): Promise<CalendarEvent[]> {
@@ -268,8 +377,15 @@ export class CalendarManager {
   }
 
   private async fetchAllUpcomingEventsUncached(): Promise<CalendarEvent[]> {
+    const revision = this.accountRevision
+    // An account that no longer syncs must not keep showing an old copy or notice.
+    this.clearUnsyncableAccountData()
     const syncableAccounts = this.accounts.filter((account) => account.syncIssue == null)
-    if (syncableAccounts.length === 0) return []
+    if (syncableAccounts.length === 0) {
+      this.emitStatusesIfChanged()
+      return []
+    }
+    const startedChoices = syncableAccounts.map(choiceKeyOf)
 
     const results = await Promise.allSettled(
       syncableAccounts.map(async (account) => {
@@ -281,54 +397,144 @@ export class CalendarManager {
       })
     )
 
+    // Stored copies and notices are only written while the accounts and calendar choices are
+    // the ones this fetch started with; a stale fetch still returns its events to its callers.
+    const mayStore = (index: number): boolean => {
+      const account = syncableAccounts[index]
+      const current = this.accounts.find((a) => a.id === account.id)
+      return (
+        this.accountRevision === revision &&
+        this.isLive(account.id) &&
+        current !== undefined &&
+        choiceKeyOf(current) === startedChoices[index]
+      )
+    }
+
     const events: CalendarEvent[] = []
     for (let i = 0; i < results.length; i++) {
       const result = results[i]
+      const account = syncableAccounts[i]
+      const provider = this.providers.get(account.provider)
       if (result.status === 'fulfilled') {
         events.push(...result.value)
-      } else {
-        const account = syncableAccounts[i]
-        if (
-          isUnsupportedCalendarAccountError(result.reason) ||
-          isUnsupportedMicrosoftMailboxError(result.reason)
-        ) {
-          await this.markAccountSyncIssue(account?.id, 'unsupported-mailbox', account?.provider)
-          console.warn(
-            `Disabled calendar sync for unsupported account ${account?.email ?? account?.provider ?? 'unknown'}`
-          )
-          continue
-        }
-        if (isReconnectRequiredCalendarAuthError(result.reason)) {
-          await this.markAccountSyncIssue(account?.id, 'reconnect-required', account?.provider)
-          console.warn(
-            `Calendar reconnect required for ${account?.email ?? account?.provider ?? 'unknown'}`
-          )
-          continue
-        }
-        if (isCalendarTransientError(result.reason) || isTransientCalendarError(result.reason)) {
-          console.warn(
-            `Transient calendar fetch failure for ${account?.email ?? account?.provider ?? 'unknown'}:`,
-            result.reason
-          )
-          continue
-        }
-        console.error(
-          `Failed to fetch events for account ${account?.email ?? account?.provider ?? 'unknown'}:`,
-          result.reason
-        )
-        logAutodocFailure({
-          area: 'calendar',
-          message: 'Failed to fetch upcoming calendar events for account',
-          error: result.reason,
-          context: {
-            provider: account?.provider ?? 'unknown',
-            accountIndex: i
-          }
-        })
+        if (mayStore(i)) this.storeGoodRead(account, provider, result.value)
+        continue
       }
+
+      const reason = result.reason
+      // Checked first, before the transient and generic branches: it is expected, repeats every
+      // sync, and must not be reported as a failure each time.
+      if (isGooglePrimaryCalendarMissingError(reason)) {
+        events.push(...reason.events)
+        if (mayStore(i)) {
+          const changed = this.statuses.get(account.id)?.reason !== 'primary-missing'
+          this.storeGoodRead(account, provider, reason.events)
+          this.statuses.set(account.id, {
+            accountId: account.id,
+            provider: account.provider,
+            reason: 'primary-missing',
+            usingSavedCopy: false,
+            syncedAt: null
+          })
+          if (changed) {
+            logAutodocEvent({
+              area: 'calendar',
+              level: 'warn',
+              message: 'Google primary calendar is missing',
+              context: { provider: account.provider, accountIndex: i }
+            })
+          }
+        }
+        continue
+      }
+      if (isUnsupportedCalendarAccountError(reason) || isUnsupportedMicrosoftMailboxError(reason)) {
+        await this.markAccountSyncIssue(account.id, 'unsupported-mailbox', account.provider)
+        await this.clearAccountData(account.id, provider)
+        console.warn(`Disabled calendar sync for an unsupported ${account.provider} account`)
+        continue
+      }
+      if (isReconnectRequiredCalendarAuthError(reason)) {
+        await this.markAccountSyncIssue(account.id, 'reconnect-required', account.provider)
+        await this.clearAccountData(account.id, provider)
+        console.warn(`Calendar reconnect required for a ${account.provider} account`)
+        continue
+      }
+      if (isCalendarTransientError(reason) || isTransientCalendarError(reason)) {
+        // Name only: the message can carry request details.
+        console.warn(
+          `Transient calendar fetch failure (${account.provider}, account ${i}):`,
+          reason instanceof Error ? reason.name : 'unknown'
+        )
+        events.push(...this.useLastGood(account, startedChoices[i], reason, mayStore(i)))
+        continue
+      }
+      // Anything else: events are dropped for this cycle as before, and an older copy must not
+      // come back later.
+      if (mayStore(i)) await this.clearAccountData(account.id, provider)
+      console.error(`Failed to fetch events for a ${account.provider} account:`, reason)
+      logAutodocFailure({
+        area: 'calendar',
+        message: 'Failed to fetch upcoming calendar events for account',
+        error: reason,
+        context: {
+          provider: account.provider,
+          accountIndex: i
+        }
+      })
     }
 
+    if (this.accountRevision === revision) this.emitStatusesIfChanged()
     return dedupeCalendarEvents(events)
+  }
+
+  /** Remembers a successful read, and saves it when the provider's accounts need that. */
+  private storeGoodRead(
+    account: CalendarAccount,
+    provider: CalendarProvider | undefined,
+    events: CalendarEvent[]
+  ): void {
+    const syncedAt = Date.now()
+    this.lastGood.set(account.id, { events, syncedAt, choiceKey: choiceKeyOf(account) })
+    this.statuses.delete(account.id)
+    // Not awaited: a slow disk must not hold up the sync. Never rejects.
+    if (provider?.persistsLastGood) void this.savedEvents.save(account.id, events, syncedAt)
+  }
+
+  /**
+   * After a temporary failure: the account's last good events that have not ended, and a notice
+   * that they are out of date. The notice is only recorded when `record` is set.
+   */
+  private useLastGood(
+    account: CalendarAccount,
+    choiceKey: string,
+    reason: unknown,
+    record: boolean
+  ): CalendarEvent[] {
+    const entry = this.lastGood.get(account.id)
+    const usable = entry && entry.choiceKey === choiceKey ? entry : null
+    if (record) {
+      this.statuses.set(account.id, {
+        accountId: account.id,
+        provider: account.provider,
+        reason: isOutlookNotRunningError(reason) ? 'outlook-closed' : 'sync-failed',
+        usingSavedCopy: usable !== null,
+        syncedAt: usable?.syncedAt ?? null
+      })
+    }
+    const now = Date.now()
+    return usable ? usable.events.filter((event) => event.endTime > now) : []
+  }
+
+  /** Synchronous, so the provider requests start in the same turn as before. */
+  private clearUnsyncableAccountData(): void {
+    for (const id of [...this.lastGood.keys(), ...this.statuses.keys()]) {
+      const account = this.accounts.find((a) => a.id === id)
+      // A disconnecting account cleans up after itself.
+      if (!account && this.leavingAccountIds.has(id)) continue
+      if (account && account.syncIssue == null) continue
+      // The file removal never rejects and need not hold up the sync.
+      void this.clearAccountData(id, account ? this.providers.get(account.provider) : undefined)
+    }
   }
 
   async fetchAllRecentEvents(daysBack = 7): Promise<CalendarEvent[]> {
@@ -487,6 +693,12 @@ export class CalendarManager {
     this.accounts = this.accounts.map((a) => (a.id === accountId ? updated : a))
     this.saveAccounts()
     this.accountRevision++
+    if ('selectedCalendarIds' in patch) {
+      // Events and notices read under the old choice must not outlive it.
+      this.lastGood.delete(accountId)
+      this.statuses.delete(accountId)
+      this.emitStatusesIfChanged()
+    }
     return updated
   }
 
@@ -581,6 +793,7 @@ export class CalendarManager {
     for (const duplicate of duplicateAccounts) {
       const provider = this.providers.get(duplicate.provider)
       await provider?.disconnect(duplicate.id)
+      await this.clearAccountData(duplicate.id, provider, true)
     }
 
     return uniqueAccounts.sort((a, b) => a.connectedAt - b.connectedAt)

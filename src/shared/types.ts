@@ -73,6 +73,30 @@ export interface CalendarAccount {
   selectedCalendarIds?: string[]
 }
 
+/**
+ * Why Upcoming may not be showing a fresh read for an account:
+ * - `outlook-closed`: Local Outlook could not be read because Outlook (classic) is not open.
+ * - `sync-failed`: a temporary failure (any provider, including a Local Outlook read that failed
+ *   for another reason than Outlook being closed).
+ * - `primary-missing`: Google's primary calendar was deleted or is disabled for the user.
+ */
+export type CalendarStatusReason = 'outlook-closed' | 'sync-failed' | 'primary-missing'
+
+/**
+ * A non-blocking, per-account notice for Upcoming. Held in memory only and recomputed on every
+ * sync; the account keeps syncing (unlike `CalendarAccount.syncIssue`). Absent when the last
+ * read succeeded.
+ */
+export interface CalendarAccountStatus {
+  accountId: string
+  provider: CalendarProviderType
+  reason: CalendarStatusReason
+  /** True when the account's events shown are an earlier read (saved or last good copy). */
+  usingSavedCopy: boolean
+  /** When that copy was read (epoch ms), or null when no copy is shown. */
+  syncedAt: number | null
+}
+
 export type CalendarChoiceKind =
   | 'primary'
   | 'owned'

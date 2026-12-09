@@ -18,6 +18,7 @@ import type {
   AnalyticsUpdateDownload,
   AutoRecordMode,
   CalendarAccount,
+  CalendarAccountStatus,
   CalendarChoiceList,
   CalendarEvent,
   CalendarProviderType,
@@ -184,6 +185,7 @@ export interface IpcInvokeEvents {
   'calendar:disconnect': [accountId: string]
   'calendar:get-accounts': []
   'calendar:get-events': []
+  'calendar:get-status': []
   'calendar:sync': []
   'calendar:set-auto-record': [
     eventId: string,
@@ -402,6 +404,7 @@ export interface IpcInvokeReturns {
   'calendar:disconnect': void
   'calendar:get-accounts': CalendarAccount[]
   'calendar:get-events': CalendarEvent[]
+  'calendar:get-status': CalendarAccountStatus[]
   'calendar:sync': CalendarEvent[]
   'calendar:set-auto-record': void
   'calendar:get-local-outlook-availability': LocalOutlookAvailability
@@ -540,6 +543,9 @@ export interface IpcOnEvents {
   'recording:status-changed': [state: RecordingState]
   'recording:entry-updated': [payload: { meetingId: string }]
   'calendar:events-updated': [events: CalendarEvent[]]
+  // Full list of per-account notices, sent whenever it changes. May arrive before or after the
+  // events it relates to; use `calendar:get-status` for the current list on mount.
+  'calendar:status-updated': [statuses: CalendarAccountStatus[]]
   'calendar:connection-changed': [connected: boolean]
   'transcription:status-changed': [payload: TranscriptionStatusPayload]
   'segmentation:status-changed': [payload: SegmentationStatusPayload]

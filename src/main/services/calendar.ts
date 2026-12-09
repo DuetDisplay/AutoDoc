@@ -23,6 +23,8 @@ import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   NO_AUTH_WORKER_MESSAGE,
   CalendarTransientError,
+  GooglePrimaryCalendarMissingError,
+  isGooglePrimaryCalendarMissingError,
   ReconnectRequiredCalendarAuthError,
   isInsufficientGoogleScopeError,
   isMissingGoogleCalendarError,
@@ -344,15 +346,22 @@ export class GoogleCalendarProvider implements CalendarProvider {
   ): Promise<CalendarEvent[]> {
     const since = new Date()
     since.setDate(since.getDate() - daysBack)
-    return this.fetchEvents(
-      accountId,
-      {
-        timeMin: since.toISOString(),
-        timeMax: new Date().toISOString(),
-        maxResults: 50
-      },
-      options?.calendarIds
-    )
+    try {
+      return await this.fetchEvents(
+        accountId,
+        {
+          timeMin: since.toISOString(),
+          timeMax: new Date().toISOString(),
+          maxResults: 50
+        },
+        options?.calendarIds
+      )
+    } catch (err) {
+      // Past meetings for Ask AI: the other chosen calendars still count. The missing primary
+      // calendar is reported as an Upcoming status, which only the upcoming fetch sets.
+      if (isGooglePrimaryCalendarMissingError(err)) return err.events
+      throw err
+    }
   }
 
   async listCalendars(accountId: string): Promise<CalendarChoiceList> {
@@ -438,19 +447,42 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const events = [...byId.values()].sort((a, b) => a.startTime - b.startTime)
     if (failures.length === 0) return events
 
-    // An account problem (rejected token, missing scope) or a missing primary calendar fails the
-    // sync, as it did before calendar choice: the manager marks or logs the account. So does a
-    // sync where nothing could be read. Otherwise skip the calendars that failed, including a
-    // primary that failed briefly: the manager drops a failed account's events for the cycle, so
-    // failing here would also hide the calendars that were read. One calendar someone stopped
-    // sharing must not lock the whole account into "reconnect".
+    // An account problem (rejected token, missing scope) fails the sync, as it did before calendar
+    // choice: the manager marks or logs the account. So does a sync where nothing could be read.
+    // Otherwise skip the calendars that failed, including a primary that failed briefly: the manager
+    // drops a failed account's events for the cycle, so failing here would also hide the calendars
+    // that were read. One calendar someone stopped sharing must not lock the whole account into
+    // "reconnect".
+    const logSkipped = (skipped: typeof failures): void => {
+      for (const failure of skipped) {
+        // Index only: calendar IDs and titles are often people's email addresses.
+        logAutodocEvent({
+          area: 'calendar',
+          level: 'warn',
+          message: isMissingGoogleCalendarError(failure.reason)
+            ? 'A chosen Google calendar is no longer readable'
+            : 'Could not read one chosen Google calendar',
+          context: { provider: 'google', calendarIndex: failure.index, calendarCount: ids.length }
+        })
+      }
+    }
     const primaryFailure = failures.find(
       (failure) =>
         this.isPrimaryCalendarId(client, failure.calendarId) &&
         (failure.reason instanceof ReconnectRequiredCalendarAuthError ||
           isMissingGoogleCalendarError(failure.reason))
     )
-    if (primaryFailure) throw withoutRequestDetails(primaryFailure.reason)
+    if (primaryFailure) {
+      if (primaryFailure.reason instanceof ReconnectRequiredCalendarAuthError) {
+        throw withoutRequestDetails(primaryFailure.reason)
+      }
+      // The primary calendar is gone but the others were read: hand the manager what they
+      // returned along with the reason, so it can keep them and report the missing calendar.
+      logSkipped(failures.filter((failure) => failure !== primaryFailure))
+      throw new GooglePrimaryCalendarMissingError('Google primary calendar is missing', events, {
+        cause: withoutRequestDetails(primaryFailure.reason)
+      })
+    }
     if (failures.length === ids.length) {
       const authFailure = failures.find(
         (failure) => failure.reason instanceof ReconnectRequiredCalendarAuthError
@@ -459,17 +491,7 @@ export class GoogleCalendarProvider implements CalendarProvider {
       throw withoutRequestDetails((authFailure ?? otherFailure ?? failures[0]).reason)
     }
 
-    for (const failure of failures) {
-      // Index only: calendar IDs and titles are often people's email addresses.
-      logAutodocEvent({
-        area: 'calendar',
-        level: 'warn',
-        message: isMissingGoogleCalendarError(failure.reason)
-          ? 'A chosen Google calendar is no longer readable'
-          : 'Could not read one chosen Google calendar',
-        context: { provider: 'google', calendarIndex: failure.index, calendarCount: ids.length }
-      })
-    }
+    logSkipped(failures)
     return events
   }
 

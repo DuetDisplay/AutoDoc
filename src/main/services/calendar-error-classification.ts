@@ -2,6 +2,7 @@ import {
   MACOS_CALENDAR_PERMISSION_MESSAGE,
   OUTLOOK_STARTING_MESSAGE
 } from '../../shared/calendar-errors'
+import type { CalendarEvent } from '../../shared/types'
 import { isTransientNetworkError } from './network-error-classification'
 
 export const CALENDAR_CONNECTION_CANCELLED_MESSAGE = 'Calendar connection cancelled'
@@ -43,6 +44,30 @@ export class MacCalendarPermissionError extends Error {
     this.name = 'MacCalendarPermissionError'
     this.authorization = authorization
   }
+}
+
+/**
+ * Google's primary calendar is gone (deleted, or Calendar is disabled for a Workspace user).
+ * Not a failure of the whole account: `events` holds what the other chosen calendars returned,
+ * which the manager keeps while it reports the missing primary calendar.
+ */
+export class GooglePrimaryCalendarMissingError extends Error {
+  readonly events: CalendarEvent[]
+
+  constructor(message: string, events: CalendarEvent[], options?: { cause?: unknown }) {
+    super(message)
+    this.name = 'GooglePrimaryCalendarMissingError'
+    this.events = events
+    if (options && 'cause' in options) {
+      ;(this as Error & { cause?: unknown }).cause = options.cause
+    }
+  }
+}
+
+export function isGooglePrimaryCalendarMissingError(
+  error: unknown
+): error is GooglePrimaryCalendarMissingError {
+  return error instanceof GooglePrimaryCalendarMissingError
 }
 
 export class UnsupportedCalendarAccountError extends Error {
@@ -221,4 +246,8 @@ export function isReconnectRequiredCalendarAuthError(
 
 export function isCalendarTransientError(error: unknown): error is CalendarTransientError {
   return error instanceof CalendarTransientError
+}
+
+export function isOutlookNotRunningError(error: unknown): error is OutlookNotRunningError {
+  return error instanceof OutlookNotRunningError
 }

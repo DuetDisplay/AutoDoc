@@ -1,13 +1,19 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import type { CalendarManager } from '../services/calendar-manager'
 import { setAutoRecord, getAutoRecordMode } from '../services/auto-record-store'
-import type { AutoRecordMode, CalendarEvent, CalendarProviderType } from '../../shared/types'
+import type {
+  AutoRecordMode,
+  CalendarAccountStatus,
+  CalendarEvent,
+  CalendarProviderType
+} from '../../shared/types'
 import {
   connectE2ECalendar,
   disconnectE2ECalendar,
   getE2ECalendarAccounts,
   getE2ECalendarChoices,
   getE2ECalendarEvents,
+  getE2ECalendarStatuses,
   setE2ESelectedCalendars
 } from '../services/e2e-fixtures'
 import { logAutodocFailure } from '../services/autodoc-log'
@@ -29,6 +35,12 @@ export function registerCalendarIpc(
   onConnectionChanged?: (connected: boolean) => void
 ): (events: CalendarEvent[]) => CalendarEvent[] {
   let latestEvents: CalendarEvent[] = []
+
+  // The manager reports a change from the fetch that caused it, under the same account set and
+  // calendar choice guards as the events. That covers fetches that never publish events
+  // (`calendar:get-events`), so the notice is not tied to `publishEvents`. As a result the events
+  // and the notice can reach the renderer in either order.
+  if (!isE2E) calendarManager.onStatusChanged(pushStatusesToRenderer)
 
   const rememberEvents = (events: CalendarEvent[]): CalendarEvent[] => {
     latestEvents = events
@@ -156,6 +168,11 @@ export function registerCalendarIpc(
     return calendarManager.getAccounts()
   })
 
+  ipcMain.handle('calendar:get-status', () => {
+    if (isE2E) return getE2ECalendarStatuses()
+    return calendarManager.getAccountStatuses()
+  })
+
   ipcMain.handle('calendar:get-local-outlook-availability', async () => {
     if (isE2E) {
       return { platform: 'win32' as const, outlookInstalled: true }
@@ -243,6 +260,13 @@ function pushEventsToRenderer(events: CalendarEvent[]): void {
   const windows = BrowserWindow.getAllWindows()
   for (const win of windows) {
     win.webContents.send('calendar:events-updated', events)
+  }
+}
+
+function pushStatusesToRenderer(statuses: CalendarAccountStatus[]): void {
+  const windows = BrowserWindow.getAllWindows()
+  for (const win of windows) {
+    win.webContents.send('calendar:status-updated', statuses)
   }
 }
 

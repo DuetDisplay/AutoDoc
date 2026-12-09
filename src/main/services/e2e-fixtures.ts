@@ -2,6 +2,7 @@ import { MAX_SELECTED_CALENDARS } from './calendar-types'
 import type { E2EDetectionState, E2EPermissionRequestState, E2EScenario } from '../../shared/e2e'
 import type {
   CalendarAccount,
+  CalendarAccountStatus,
   CalendarChoiceList,
   CalendarEvent,
   CalendarProviderType,
@@ -189,6 +190,10 @@ export function setE2ESelectedCalendars(accountId: string, calendarIds: string[]
     account.id === accountId ? updated : account
   )
   return clone(updated)
+}
+
+export function getE2ECalendarStatuses(): CalendarAccountStatus[] {
+  return clone(scenario.calendar?.statuses ?? [])
 }
 
 export function getE2ECalendarEvents(): CalendarEvent[] {

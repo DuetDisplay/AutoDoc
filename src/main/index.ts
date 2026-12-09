@@ -2428,16 +2428,6 @@ app.whenReady().then(async () => {
   app.on('will-quit', shutdownAskAiConversationHolds)
   registerSpeakersIpc(recordingService.getRecordingsBaseDir())
 
-  const restoredAccounts = await calendarManager.initialize()
-  updateCalendarSentryContext({
-    connected: restoredAccounts.length > 0,
-    providerCount: new Set(restoredAccounts.map((account) => account.provider)).size,
-    accountCount: restoredAccounts.length
-  })
-  if (restoredAccounts.length > 0) {
-    calendarManager.startSync(publishCalendarEvents)
-  }
-
   cleanupTempFiles().catch(() => {})
   if (!__AUTODOC_QA_BUILD__ && !isScopedTestRuntime()) {
     try {
@@ -2461,6 +2451,18 @@ app.whenReady().then(async () => {
       error: err
     })
     console.error('Encryption key initialization failed:', err)
+  }
+
+  // After the encryption key is ready: the saved Local Outlook events are encrypted with it,
+  // and reading them earlier could create a new key where the old one was lost.
+  const restoredAccounts = await calendarManager.initialize()
+  updateCalendarSentryContext({
+    connected: restoredAccounts.length > 0,
+    providerCount: new Set(restoredAccounts.map((account) => account.provider)).size,
+    accountCount: restoredAccounts.length
+  })
+  if (restoredAccounts.length > 0) {
+    calendarManager.startSync(publishCalendarEvents)
   }
 
   try {
