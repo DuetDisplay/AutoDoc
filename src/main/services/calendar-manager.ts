@@ -58,11 +58,25 @@ interface LastGood {
 const QUICK_RETRY_INTERVAL_MS = 20_000
 const QUICK_RETRY_MAX_MS = 15 * 60 * 1000
 
+/**
+ * How soon an account marked `reconnect-required` may ask its provider again whether access is
+ * back. Upcoming, Ask AI and every sync call the fetch, so without it each call would start the
+ * helper while access stays off.
+ */
+const RESUME_CHECK_INTERVAL_MS = 30_000
+/** After an account resumes and is marked again at once, look again only after this long. */
+const RESUME_FLIP_FLOP_BACKOFF_MS = 5 * 60 * 1000
+
 /** A coarse age for logs; never the exact value. */
 function ageBucket(seconds: number | undefined): string {
   if (seconds === undefined) return 'unknown'
   if (seconds <= OUTLOOK_NOT_READY_AFTER_SECONDS) return 'up-to-60s'
   return seconds <= 300 ? '61-300s' : 'over-300s'
+}
+
+/** The error's class name only: messages and causes can carry calendar and request details. */
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : 'unknown'
 }
 
 function choiceKeyOf(account: CalendarAccount): string {
@@ -97,6 +111,16 @@ export class CalendarManager {
   private statuses = new Map<string, CalendarAccountStatus>()
   private statusListener: ((statuses: CalendarAccountStatus[]) => void) | null = null
   private accountsListener: ((accounts: CalendarAccount[]) => void) | null = null
+  // Accounts saved by this app on another platform (a copied store). They are neither shown nor
+  // synced here, and stay in the store untouched.
+  private hiddenAccounts: CalendarAccount[] = []
+  // The one check for resumable accounts that is running, shared by every caller; and, per
+  // account, the earliest time its provider may be asked again.
+  private resumeInFlight: Promise<boolean> | null = null
+  private resumeNotBefore = new Map<string, number>()
+  private lastResumedAt = new Map<string, number>()
+  // Accounts whose current sync issue was already reported, until they read events again.
+  private reportedSyncIssues = new Map<string, string>()
   private lastEmittedStatuses = '[]'
   // Accounts being disconnected or replaced: a fetch that finishes meanwhile must not store
   // anything for them.
@@ -170,7 +194,12 @@ export class CalendarManager {
     const hadCopy = this.lastGood.delete(accountId)
     this.statuses.delete(accountId)
     // An account that left (disconnected, replaced, duplicate) keeps no starting streak or retry.
-    if (alwaysDeleteFile) this.clearStarting(accountId)
+    if (alwaysDeleteFile) {
+      this.clearStarting(accountId)
+      this.resumeNotBefore.delete(accountId)
+      this.lastResumedAt.delete(accountId)
+      this.reportedSyncIssues.delete(accountId)
+    }
     if (provider?.persistsLastGood && (hadCopy || alwaysDeleteFile)) {
       // Only an account that left stays removed; one that keeps syncing saves again.
       await this.savedEvents.remove(accountId, { permanent: alwaysDeleteFile })
@@ -187,7 +216,12 @@ export class CalendarManager {
 
   async initialize(): Promise<CalendarAccount[]> {
     // Step 1: Load saved accounts
-    const saved = getAccountStore().get('accounts', []) as CalendarAccount[]
+    const stored = getAccountStore().get('accounts', []) as CalendarAccount[]
+    // macOS Calendar accounts only work on a Mac. Leave them in the store and out of everything else.
+    this.hiddenAccounts = stored.filter(
+      (account) => account.provider === 'macos-calendar' && process.platform !== 'darwin'
+    )
+    const saved = stored.filter((account) => !this.hiddenAccounts.includes(account))
     for (const account of saved) {
       if (account.provider === 'local-outlook') {
         ;(this.providers.get('local-outlook') as LocalOutlookCalendarProvider).restoreAccount(
@@ -218,7 +252,7 @@ export class CalendarManager {
       }
 
       saved.push(migratedAccount)
-      console.log('Migrated legacy Google Calendar account:', migratedAccountId, email)
+      console.log('Migrated a legacy Google Calendar account')
     }
 
     // Step 3: Validate each has tokens, remove orphans, and collapse duplicate accounts.
@@ -412,9 +446,9 @@ export class CalendarManager {
     // An account whose permission was turned back on rejoins before anything is read, so no
     // caller leaves it out. Awaited only when there is such an account: the usual path must start
     // its provider reads in the same turn.
-    if (this.hasResumableAccounts() && (await this.resumeRecoveredAccounts())) {
-      this.publishAfterResume()
-    }
+    const check = this.checkResumableAccounts()
+    // Only the caller that started the check publishes; the others wait for it and read.
+    if (check && (await check.promise) && check.started) this.publishAfterResume()
     return this.fetchAllUpcomingEventsShared()
   }
 
@@ -534,7 +568,7 @@ export class CalendarManager {
       // Anything else: events are dropped for this cycle as before, and an older copy must not
       // come back later.
       if (mayStore(i)) await this.clearAccountData(account.id, provider)
-      console.error(`Failed to fetch events for a ${account.provider} account:`, reason)
+      console.error(`Failed to fetch events for a ${account.provider} account:`, errorName(reason))
       logAutodocFailure({
         area: 'calendar',
         message: 'Failed to fetch upcoming calendar events for account',
@@ -559,6 +593,8 @@ export class CalendarManager {
     const syncedAt = Date.now()
     this.lastGood.set(account.id, { events, syncedAt, choiceKey: choiceKeyOf(account) })
     this.statuses.delete(account.id)
+    this.reportedSyncIssues.delete(account.id)
+    this.lastResumedAt.delete(account.id)
     // Not awaited: a slow disk must not hold up the sync. Never rejects.
     if (provider?.persistsLastGood) void this.savedEvents.save(account.id, events, syncedAt)
   }
@@ -737,7 +773,7 @@ export class CalendarManager {
           if (events) this.syncCallback?.(events)
         })
         .catch((err) => {
-          console.error('Calendar quick retry failed:', err)
+          console.error('Calendar quick retry failed:', errorName(err))
         })
     }
     arm()
@@ -752,20 +788,37 @@ export class CalendarManager {
     )
   }
 
-  private hasResumableAccounts(): boolean {
-    return this.resumableAccounts().length > 0
+  /**
+   * Starts a check of the resumable accounts that are due, or joins the one running, or returns
+   * null when there is nothing to wait for (so the usual path starts its reads in the same turn).
+   * Callers share one check, and an account is asked about at most once per interval, so many
+   * callers never start many helper processes.
+   */
+  private checkResumableAccounts(): { promise: Promise<boolean>; started: boolean } | null {
+    if (this.resumeInFlight) return { promise: this.resumeInFlight, started: false }
+    const now = Date.now()
+    const due = this.resumableAccounts().filter(
+      (account) => now >= (this.resumeNotBefore.get(account.id) ?? 0)
+    )
+    if (due.length === 0) return null
+    for (const account of due) this.resumeNotBefore.set(account.id, now + RESUME_CHECK_INTERVAL_MS)
+    const promise: Promise<boolean> = this.resumeRecoveredAccounts(due).finally(() => {
+      if (this.resumeInFlight === promise) this.resumeInFlight = null
+    })
+    this.resumeInFlight = promise
+    return { promise, started: true }
   }
 
   /**
-   * Lets an account marked `reconnect-required` resume once its provider says access works again
+   * Lets accounts marked `reconnect-required` resume once their provider says access works again
    * (macOS Calendar: the permission is a switch in System Settings, not a token, so asking for a
    * reconnect would be needless). The issue is cleared through `updateAccount`, which bumps the
    * revision so fetches that began before are not shared with or published over later ones.
    * Returns whether any account resumed.
    */
-  private async resumeRecoveredAccounts(): Promise<boolean> {
+  private async resumeRecoveredAccounts(candidates: CalendarAccount[]): Promise<boolean> {
     let resumed = false
-    for (const candidate of this.resumableAccounts()) {
+    for (const candidate of candidates) {
       const provider = this.providers.get(candidate.provider)
       const canResume = (await provider?.canResumeWithoutReconnect?.(candidate.id)) === true
       // The account may have been disconnected, replaced or resumed by another caller meanwhile.
@@ -773,6 +826,7 @@ export class CalendarManager {
       if (!canResume || !current || current.syncIssue !== 'reconnect-required') continue
       if (!this.isLive(candidate.id)) continue
       this.updateAccount(candidate.id, { syncIssue: undefined })
+      this.lastResumedAt.set(candidate.id, Date.now())
       this.accountsListener?.(this.getAccounts())
       logAutodocEvent({
         area: 'calendar',
@@ -795,7 +849,7 @@ export class CalendarManager {
         if (events) this.syncCallback?.(events)
       })
       .catch((err) => {
-        console.error('Calendar refresh after access was restored failed:', err)
+        console.error('Calendar refresh after access was restored failed:', errorName(err))
       })
   }
 
@@ -853,27 +907,27 @@ export class CalendarManager {
         ) {
           await this.markAccountSyncIssue(account?.id, 'unsupported-mailbox', account?.provider)
           console.warn(
-            `Disabled calendar sync for unsupported account ${account?.email ?? account?.provider ?? 'unknown'}`
+            `Disabled calendar sync for an unsupported ${account?.provider ?? 'unknown'} account`
           )
           continue
         }
         if (isReconnectRequiredCalendarAuthError(result.reason)) {
           await this.markAccountSyncIssue(account?.id, 'reconnect-required', account?.provider)
           console.warn(
-            `Calendar reconnect required for ${account?.email ?? account?.provider ?? 'unknown'}`
+            `Calendar reconnect required for a ${account?.provider ?? 'unknown'} account`
           )
           continue
         }
         if (isCalendarTransientError(result.reason) || isTransientCalendarError(result.reason)) {
           console.warn(
-            `Transient recent-calendar fetch failure for ${account?.email ?? account?.provider ?? 'unknown'}:`,
-            result.reason
+            `Transient recent-calendar fetch failure (${account?.provider ?? 'unknown'}):`,
+            errorName(result.reason)
           )
           continue
         }
         console.error(
-          `Failed to fetch recent events for account ${account?.email ?? account?.provider ?? 'unknown'}:`,
-          result.reason
+          `Failed to fetch recent events for a ${account?.provider ?? 'unknown'} account:`,
+          errorName(result.reason)
         )
         logAutodocFailure({
           area: 'calendar',
@@ -898,7 +952,7 @@ export class CalendarManager {
         if (events) callback(events)
       })
       .catch((err) => {
-        console.error('Initial calendar sync failed:', err)
+        console.error('Initial calendar sync failed:', errorName(err))
         logAutodocFailure({
           area: 'calendar',
           message: 'Initial calendar sync failed',
@@ -916,7 +970,7 @@ export class CalendarManager {
           const events = await this.fetchUpcomingForSync()
           if (events) callback(events)
         } catch (err) {
-          console.error('Calendar sync failed:', err)
+          console.error('Calendar sync failed:', errorName(err))
           logAutodocFailure({
             area: 'calendar',
             message: 'Scheduled calendar sync failed',
@@ -939,7 +993,9 @@ export class CalendarManager {
   private async fetchUpcomingForSync(): Promise<CalendarEvent[] | null> {
     // Before the revision is read: an account resuming changes it, and this sync must be the one
     // that includes the account and publishes.
-    if (this.hasResumableAccounts()) await this.resumeRecoveredAccounts()
+    // Awaited only when there is a check: the usual path must take its revision in the same turn.
+    const check = this.checkResumableAccounts()
+    if (check) await check.promise
     const revision = this.accountRevision
     const events = await this.fetchAllUpcomingEventsShared()
     return this.accountRevision === revision ? events : null
@@ -955,7 +1011,7 @@ export class CalendarManager {
   }
 
   private saveAccounts(): void {
-    getAccountStore().set('accounts', this.accounts)
+    getAccountStore().set('accounts', [...this.accounts, ...this.hiddenAccounts])
   }
 
   /**
@@ -1007,6 +1063,16 @@ export class CalendarManager {
     if (changed) {
       this.saveAccounts()
       this.accountsListener?.(this.getAccounts())
+      // An account that resumed and is marked again at once is not a new problem: look again
+      // only after a while, and do not report it a second time.
+      const resumedAt = this.lastResumedAt.get(accountId)
+      const flipFlop =
+        resumedAt !== undefined && Date.now() - resumedAt < RESUME_FLIP_FLOP_BACKOFF_MS
+      if (syncIssue === 'reconnect-required' && flipFlop) {
+        this.resumeNotBefore.set(accountId, Date.now() + RESUME_FLIP_FLOP_BACKOFF_MS)
+      }
+      if (this.reportedSyncIssues.get(accountId) === syncIssue) return
+      if (syncIssue) this.reportedSyncIssues.set(accountId, syncIssue)
       const message =
         syncIssue === 'reconnect-required'
           ? 'Calendar account requires reconnect'
@@ -1019,7 +1085,7 @@ export class CalendarManager {
           calendar_sync_issue: syncIssue ?? 'none'
         },
         extra: {
-          accountId,
+          provider: provider ?? 'unknown',
           syncIssue
         }
       })

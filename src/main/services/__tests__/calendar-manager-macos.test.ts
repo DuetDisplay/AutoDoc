@@ -2,23 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CalendarManager } from '../calendar-manager'
 import type { SavedCalendarEventsStore } from '../calendar-saved-events'
 import type { MacCalendarRaw, MacEventRaw } from '../mac-calendar-helper'
+import { ReconnectRequiredCalendarAuthError } from '../calendar-error-classification'
 import type { CalendarAccount, CalendarEvent } from '../../../shared/types'
 
 // Host-independent: the helper wrapper is mocked and the platform is set by each test, so these
 // run the same on macOS and Windows. The helper binary is never started.
-const { store, helper, logAutodocEvent, hasTokens } = vi.hoisted(() => ({
-  store: new Map<string, unknown>(),
-  logAutodocEvent: vi.fn(),
-  hasTokens: vi.fn(() => false),
-  helper: {
-    isAvailable: vi.fn(() => true),
-    status: vi.fn(),
-    requestAccess: vi.fn(),
-    cancelAccessRequest: vi.fn(),
-    listCalendars: vi.fn(),
-    events: vi.fn()
-  }
-}))
+const { store, helper, logAutodocEvent, hasTokens, captureMessage, migrateLegacyTokens } =
+  vi.hoisted(() => ({
+    store: new Map<string, unknown>(),
+    captureMessage: vi.fn(),
+    migrateLegacyTokens: vi.fn((): string | null => null),
+    logAutodocEvent: vi.fn(),
+    hasTokens: vi.fn(() => false),
+    helper: {
+      isAvailable: vi.fn(() => true),
+      status: vi.fn(),
+      requestAccess: vi.fn(),
+      cancelAccessRequest: vi.fn(),
+      listCalendars: vi.fn(),
+      events: vi.fn()
+    }
+  }))
 
 vi.mock('electron-store', () => ({
   default: class {
@@ -31,11 +35,11 @@ vi.mock('electron-store', () => ({
   }
 }))
 vi.mock('../token-store', () => ({
-  migrateLegacyTokens: () => null,
+  migrateLegacyTokens,
   hasTokensForAccount: hasTokens,
   loadTokensForAccount: () => null
 }))
-vi.mock('../sentry-reporter', () => ({ captureMessage: vi.fn() }))
+vi.mock('../sentry-reporter', () => ({ captureMessage }))
 vi.mock('../autodoc-log', () => ({ logAutodocFailure: vi.fn(), logAutodocEvent }))
 vi.mock('../mac-calendar-helper', async () => {
   const actual =
@@ -124,9 +128,11 @@ describe('CalendarManager with macOS Calendar (local)', () => {
     store.clear()
     vi.clearAllMocks()
     hasTokens.mockReturnValue(false)
+    migrateLegacyTokens.mockReturnValue(null)
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     setPlatform('darwin')
     helper.status.mockResolvedValue({ authorization: 'full' })
@@ -221,6 +227,55 @@ describe('CalendarManager with macOS Calendar (local)', () => {
       const accounts = await fresh.initialize()
 
       expect(accounts.map((a) => a.provider)).toEqual(['macos-calendar'])
+    })
+
+    it.each(['win32', 'linux'] as const)(
+      'neither shows nor syncs a saved macOS account on %s, and keeps it in the store',
+      async (platform) => {
+        setPlatform(platform)
+        // The Google account has no tokens and is dropped, which makes the manager save.
+        store.set('accounts', [
+          { id: 'g1', provider: 'google', email: 'g@example.test', connectedAt: 1 },
+          macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'] })
+        ])
+        const fresh = newManager()
+
+        const accounts = await fresh.initialize()
+        const events = await fresh.fetchAllUpcomingEvents()
+
+        expect(accounts).toEqual([])
+        expect(fresh.getAccounts()).toEqual([])
+        expect(events).toEqual([])
+        expect(helper.events).not.toHaveBeenCalled()
+        expect(helper.status).not.toHaveBeenCalled()
+        expect(store.get('accounts')).toEqual([
+          macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'] })
+        ])
+      }
+    )
+
+    it('keeps the hidden account in the store when another account is added', async () => {
+      setPlatform('win32')
+      store.set('accounts', [macAccount(MAC_ID)])
+      const fresh = newManager()
+      await fresh.initialize()
+      const provider = {
+        providerType: 'google',
+        connect: async () => ({
+          id: 'g2',
+          provider: 'google',
+          email: 'g@example.test',
+          connectedAt: 2
+        }),
+        disconnect: vi.fn(),
+        fetchUpcomingEvents: vi.fn(async () => []),
+        fetchRecentEvents: vi.fn(async () => [])
+      }
+      internals(fresh).providers.set('google', provider)
+
+      await fresh.connect('google')
+
+      expect((store.get('accounts') as CalendarAccount[]).map((a) => a.id)).toEqual(['g2', MAC_ID])
     })
 
     it('collapses two saved macOS accounts into one', async () => {
@@ -420,6 +475,7 @@ describe('CalendarManager with macOS Calendar (local)', () => {
         await vi.waitFor(() => expect(published).toHaveLength(1))
         expect(published[0]).toEqual([])
 
+        vi.setSystemTime(NOW + 31_000)
         await cm.fetchAllUpcomingEvents()
         await vi.waitFor(() => expect(published).toHaveLength(2))
 
@@ -447,6 +503,7 @@ describe('CalendarManager with macOS Calendar (local)', () => {
         await cm.fetchAllUpcomingEvents()
         expect(cm.getAccounts()[0].syncIssue).toBe('reconnect-required')
 
+        vi.setSystemTime(NOW + 31_000)
         const events = await cm.fetchAllUpcomingEvents()
         expect(cm.getAccounts()[0].syncIssue).toBeUndefined()
         expect(events).toHaveLength(1)
@@ -472,6 +529,245 @@ describe('CalendarManager with macOS Calendar (local)', () => {
         )
         expect(JSON.stringify(logged)).not.toContain('cal-a')
         expect(JSON.stringify(logged)).not.toContain('Meeting')
+      })
+    })
+
+    describe('one check at a time', () => {
+      beforeEach(() => {
+        internals(cm).accounts = [
+          macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'], syncIssue: 'reconnect-required' })
+        ]
+        helper.events.mockResolvedValue({ authorization: 'full', events: [macEvent('one')] })
+      })
+
+      it('starts one status check, one resume, one push and one read for overlapping callers', async () => {
+        let answer: (value: { authorization: string }) => void = () => {}
+        helper.status.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+        const pushed: CalendarAccount[][] = []
+        cm.onAccountsChanged((accounts) => pushed.push(accounts))
+        const updateAccount = vi.spyOn(
+          cm as unknown as { updateAccount: (...args: unknown[]) => unknown },
+          'updateAccount'
+        )
+
+        const first = cm.fetchAllUpcomingEvents()
+        const second = cm.fetchAllUpcomingEvents()
+        const published: CalendarEvent[][] = []
+        cm.startSync((events) => published.push(events))
+        answer({ authorization: 'full' })
+        const [a, b] = await Promise.all([first, second])
+        await vi.waitFor(() => expect(published.length).toBeGreaterThan(0))
+
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        expect(updateAccount).toHaveBeenCalledTimes(1)
+        expect(pushed).toHaveLength(1)
+        expect(helper.events).toHaveBeenCalledTimes(1)
+        expect(a.map((e) => e.externalId)).toEqual(['one'])
+        expect(b.map((e) => e.externalId)).toEqual(['one'])
+        expect(published.every((events) => events.length === 1)).toBe(true)
+      })
+
+      it('publishes once when several callers wait for the same check', async () => {
+        let answer: (value: { authorization: string }) => void = () => {}
+        helper.status.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+        const publish = vi.fn()
+        ;(cm as unknown as { syncCallback: unknown }).syncCallback = publish
+
+        const calls = [
+          cm.fetchAllUpcomingEvents(),
+          cm.fetchAllUpcomingEvents(),
+          cm.fetchAllUpcomingEvents()
+        ]
+        answer({ authorization: 'full' })
+        await Promise.all(calls)
+        await vi.waitFor(() => expect(publish).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 20))
+
+        expect(publish).toHaveBeenCalledTimes(1)
+      })
+
+      it('asks about an account that stays denied once per interval, not once per call', async () => {
+        helper.status.mockResolvedValue({ authorization: 'denied' })
+
+        await Promise.all([cm.fetchAllUpcomingEvents(), cm.fetchAllUpcomingEvents()])
+        await cm.fetchAllUpcomingEvents()
+        await cm.fetchAllRecentEvents(7)
+        expect(helper.status).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(NOW + 29_000)
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(NOW + 31_000)
+        await Promise.all([cm.fetchAllUpcomingEvents(), cm.fetchAllUpcomingEvents()])
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(2)
+        expect(cm.getAccounts()[0].syncIssue).toBe('reconnect-required')
+      })
+
+      it('resumes at the next due check once access is back', async () => {
+        helper.status.mockResolvedValueOnce({ authorization: 'denied' })
+        await cm.fetchAllUpcomingEvents()
+        expect(cm.getAccounts()[0].syncIssue).toBe('reconnect-required')
+
+        vi.setSystemTime(NOW + 31_000)
+        const events = await cm.fetchAllUpcomingEvents()
+
+        expect(events).toHaveLength(1)
+        expect(cm.getAccounts()[0].syncIssue).toBeUndefined()
+      })
+    })
+
+    describe('access that says full but then fails', () => {
+      beforeEach(() => {
+        internals(cm).accounts = [
+          macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'], syncIssue: 'reconnect-required' })
+        ]
+        helper.status.mockResolvedValue({ authorization: 'full' })
+        helper.events.mockResolvedValue({ authorization: 'denied' })
+      })
+
+      it('does not flip between resumed and marked on every call, and backs off', async () => {
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        expect(helper.events).toHaveBeenCalledTimes(1)
+        expect(cm.getAccounts()[0].syncIssue).toBe('reconnect-required')
+
+        // Inside the normal interval and well past it: not asked again before the back-off ends.
+        vi.setSystemTime(NOW + 31_000)
+        await cm.fetchAllUpcomingEvents()
+        vi.setSystemTime(NOW + 4 * 60_000)
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        expect(helper.events).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(NOW + 5 * 60_000 + 1_000)
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(2)
+        expect(helper.events).toHaveBeenCalledTimes(2)
+      })
+
+      it('reports the sync issue to Sentry once while it flips, with no account id', async () => {
+        await cm.fetchAllUpcomingEvents()
+        vi.setSystemTime(NOW + 5 * 60_000 + 1_000)
+        await cm.fetchAllUpcomingEvents()
+        vi.setSystemTime(NOW + 10 * 60_000 + 2_000)
+        await cm.fetchAllUpcomingEvents()
+
+        expect(helper.status).toHaveBeenCalledTimes(3)
+        expect(captureMessage).toHaveBeenCalledTimes(1)
+        const [, details] = captureMessage.mock.calls[0]
+        expect(details.extra).toEqual({
+          provider: 'macos-calendar',
+          syncIssue: 'reconnect-required'
+        })
+        expect(JSON.stringify(details)).not.toContain(MAC_ID)
+      })
+
+      it('reports again after the account read events successfully in between', async () => {
+        await cm.fetchAllUpcomingEvents()
+        expect(captureMessage).toHaveBeenCalledTimes(1)
+
+        helper.events.mockResolvedValueOnce({ authorization: 'full', events: [macEvent('one')] })
+        vi.setSystemTime(NOW + 5 * 60_000 + 1_000)
+        await cm.fetchAllUpcomingEvents()
+        expect(cm.getAccounts()[0].syncIssue).toBeUndefined()
+
+        helper.events.mockResolvedValue({ authorization: 'denied' })
+        vi.setSystemTime(NOW + 10 * 60_000)
+        await cm.fetchAllUpcomingEvents()
+
+        expect(captureMessage).toHaveBeenCalledTimes(2)
+      })
+    })
+  })
+
+  describe('what reaches the console and Sentry', () => {
+    const EMAIL = 'person@example.test'
+
+    function useGoogle(overrides: Record<string, unknown>): void {
+      internals(cm).providers.set('google', {
+        providerType: 'google',
+        disconnect: vi.fn(),
+        fetchUpcomingEvents: vi.fn(async () => []),
+        fetchRecentEvents: vi.fn(async () => []),
+        ...overrides
+      })
+      internals(cm).accounts = [
+        { id: 'google-account-id', provider: 'google', email: EMAIL, connectedAt: 1 }
+      ]
+    }
+
+    // Errors serialize to {} as JSON: write out their messages and stacks, as a log would.
+    const consoleText = (): string =>
+      [
+        ...vi.mocked(console.warn).mock.calls,
+        ...vi.mocked(console.error).mock.calls,
+        ...vi.mocked(console.log).mock.calls
+      ]
+        .flat()
+        .map((arg) =>
+          arg instanceof Error ? `${arg.name} ${arg.message} ${arg.stack}` : String(arg)
+        )
+        .join('\n')
+
+    it.each([
+      ['a reconnect', () => new ReconnectRequiredCalendarAuthError(`bad token for ${EMAIL}`)],
+      ['a temporary failure', () => new Error(`fetch failed for ${EMAIL}: ENOTFOUND`)],
+      ['another failure', () => new Error(`${EMAIL} calendar abc123 not found`)]
+    ])('logs no email or account id for recent events after %s', async (_label, failure) => {
+      useGoogle({ fetchRecentEvents: vi.fn().mockRejectedValue(failure()) })
+
+      await cm.fetchAllRecentEvents(7)
+
+      expect(
+        vi.mocked(console.warn).mock.calls.length + vi.mocked(console.error).mock.calls.length
+      ).toBeGreaterThan(0)
+      expect(consoleText()).not.toContain(EMAIL)
+      expect(consoleText()).not.toContain('google-account-id')
+      expect(consoleText()).not.toContain('abc123')
+    })
+
+    it('logs no email or calendar detail for upcoming events after another failure', async () => {
+      useGoogle({
+        fetchUpcomingEvents: vi.fn().mockRejectedValue(new Error(`${EMAIL} calendar abc123 gone`))
+      })
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(vi.mocked(console.error).mock.calls.length).toBeGreaterThan(0)
+      expect(consoleText()).not.toContain(EMAIL)
+      expect(consoleText()).not.toContain('abc123')
+    })
+
+    it('logs no email or account id when a legacy Google account is migrated', async () => {
+      migrateLegacyTokens.mockReturnValue('legacy-account-id')
+      internals(cm).providers.set('google', {
+        providerType: 'google',
+        disconnect: vi.fn(),
+        fetchAccountEmail: vi.fn(async () => EMAIL)
+      })
+      hasTokens.mockReturnValue(true)
+
+      await cm.initialize()
+
+      expect(vi.mocked(console.log)).toHaveBeenCalled()
+      expect(consoleText()).not.toContain(EMAIL)
+      expect(consoleText()).not.toContain('legacy-account-id')
+    })
+
+    it('sends no account id to Sentry when an account needs a reconnect', async () => {
+      useGoogle({
+        fetchUpcomingEvents: vi.fn().mockRejectedValue(new ReconnectRequiredCalendarAuthError('x'))
+      })
+
+      await cm.fetchAllUpcomingEvents()
+
+      expect(captureMessage).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(captureMessage.mock.calls)).not.toContain('google-account-id')
+      expect(captureMessage.mock.calls[0][1].extra).toEqual({
+        provider: 'google',
+        syncIssue: 'reconnect-required'
       })
     })
   })
