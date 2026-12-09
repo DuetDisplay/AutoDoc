@@ -215,7 +215,7 @@ for (const [windowState, action] of [
         .toBe('picked')
       expect(
         findLogged(dir, 'Notification banner shown', (c) => c.bannerKind === 'select_window')
-      ).toMatchObject({ eventId: 'timed-meeting', providerId: 'slack' })
+      ).toMatchObject({ hasCalendarEvent: true, providerId: 'slack' })
       expect(
         findLogged(
           dir,
@@ -226,7 +226,7 @@ for (const [windowState, action] of [
       expect(findLogged(dir, 'renderer_diagnostic:recording_picker_opened')?.details).toMatchObject(
         {
           trigger: 'select_window',
-          eventId: 'timed-meeting',
+          hasEventId: true,
           sourceCount: 2,
           suggestionHighlighted: false
         }
@@ -244,7 +244,7 @@ for (const [windowState, action] of [
           'Meeting detection decision',
           (c) => c.reason === 'auto_record_enabled_for_event'
         )
-      ).toMatchObject({ eventId: 'timed-meeting', decision: 'auto_record' })
+      ).toMatchObject({ hasEvent: true, decision: 'auto_record' })
     } finally {
       await session.cleanup()
     }
@@ -343,7 +343,8 @@ test('a Slack huddle auto-records on the huddle window and attaches to the timed
     const candidates = findLogged(
       dir,
       'Calendar candidates changed',
-      (context) => context.selectionKind === 'chosen'
+      // A poll before auto-record is set logs `only_candidate`; wait for the auto-record decision.
+      (context) => context.selectionKind === 'chosen' && context.rule === 'auto_record'
     )
     expect(candidates).toMatchObject({
       selectionKind: 'chosen',
