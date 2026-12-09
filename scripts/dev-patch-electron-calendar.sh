@@ -49,13 +49,16 @@ fi
 
 changed=0
 for key in "${KEYS[@]}"; do
-  current="$("${PLISTBUDDY}" -c "Print :${key}" "${PLIST}" 2>/dev/null || true)"
-  if [[ "${current}" == "${DESCRIPTION}" ]]; then
-    echo "already set:  ${key}"
-  elif [[ -n "${current}" ]]; then
-    "${PLISTBUDDY}" -c "Set :${key} ${DESCRIPTION}" "${PLIST}"
-    echo "updated:      ${key}"
-    changed=1
+  # Whether the key exists is decided by Print's exit status, not by its text: an existing key
+  # with an empty value prints nothing, and Add on it would fail.
+  if current="$("${PLISTBUDDY}" -c "Print :${key}" "${PLIST}" 2>/dev/null)"; then
+    if [[ "${current}" == "${DESCRIPTION}" ]]; then
+      echo "already set:  ${key}"
+    else
+      "${PLISTBUDDY}" -c "Set :${key} ${DESCRIPTION}" "${PLIST}"
+      echo "updated:      ${key}"
+      changed=1
+    fi
   else
     "${PLISTBUDDY}" -c "Add :${key} string ${DESCRIPTION}" "${PLIST}"
     echo "added:        ${key}"

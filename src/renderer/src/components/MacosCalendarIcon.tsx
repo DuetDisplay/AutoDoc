@@ -13,6 +13,7 @@ export function MacosCalendarIcon({ size = 14 }: { size?: number }): ReactElemen
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      focusable="false"
       data-testid="macos-calendar-icon"
       className="shrink-0"
     >

@@ -14,7 +14,15 @@ export function CalendarProviderIcon({
   switch (provider) {
     case 'google':
       return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="shrink-0">
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+          className="shrink-0"
+        >
           <path
             d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
             fill="#4285F4"
@@ -35,7 +43,15 @@ export function CalendarProviderIcon({
       )
     case 'microsoft':
       return (
-        <svg width={size} height={size} viewBox="0 0 23 23" fill="none" className="shrink-0">
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 23 23"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+          className="shrink-0"
+        >
           <rect x="1" y="1" width="10" height="10" fill="#F25022" />
           <rect x="12" y="1" width="10" height="10" fill="#7FBA00" />
           <rect x="1" y="12" width="10" height="10" fill="#00A4EF" />

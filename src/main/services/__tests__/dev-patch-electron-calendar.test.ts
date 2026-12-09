@@ -30,6 +30,25 @@ describe.skipIf(process.platform === 'win32')('scripts/dev-patch-electron-calend
   const run = (env: Record<string, string>) =>
     spawnSync('bash', [script], { encoding: 'utf8', env: { ...process.env, ...env } })
 
+  // A throwaway bundle (a copy of a system binary), never the repository's Electron.app.
+  const makeFakeApp = (extraPlistEntries: string): string => {
+    const app = join(work, 'Fake.app')
+    mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true })
+    copyFileSync('/usr/bin/true', join(app, 'Contents', 'MacOS', 'Fake'))
+    writeFileSync(
+      join(app, 'Contents', 'Info.plist'),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Fake</string>
+<key>CFBundleIdentifier</key><string>test.dev-patch-calendar</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+${extraPlistEntries}
+</dict></plist>`
+    )
+    return app
+  }
+
   it('refuses to run off macOS, whatever the host is', () => {
     // A stand-in uname on the front of PATH makes the check independent of the host.
     const bin = join(work, 'bin')
@@ -72,20 +91,7 @@ describe.skipIf(process.platform === 'win32')('scripts/dev-patch-electron-calend
   it.skipIf(!onDarwin)(
     'adds the calendar usage strings, re-signs, and says so; a second run changes nothing',
     () => {
-      // A throwaway bundle (a copy of a system binary), never the repository's Electron.app.
-      const app = join(work, 'Fake.app')
-      mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true })
-      copyFileSync('/usr/bin/true', join(app, 'Contents', 'MacOS', 'Fake'))
-      writeFileSync(
-        join(app, 'Contents', 'Info.plist'),
-        `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Fake</string>
-<key>CFBundleIdentifier</key><string>test.dev-patch-calendar</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-</dict></plist>`
-      )
+      const app = makeFakeApp('')
 
       const first = run({ AUTODOC_ELECTRON_APP: app })
       expect(first.status, first.stderr).toBe(0)
@@ -100,6 +106,27 @@ describe.skipIf(process.platform === 'win32')('scripts/dev-patch-electron-calend
       expect(second.status, second.stderr).toBe(0)
       expect(second.stdout).toContain('already set:  NSCalendarsFullAccessUsageDescription')
       expect(second.stdout).not.toContain('re-signed:')
+    }
+  )
+
+  it.skipIf(!onDarwin)(
+    'sets a key that exists with an empty value instead of failing to add it',
+    () => {
+      const app = makeFakeApp('<key>NSCalendarsUsageDescription</key><string></string>')
+
+      const result = run({ AUTODOC_ELECTRON_APP: app })
+
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stdout).toContain('updated:      NSCalendarsUsageDescription')
+      expect(result.stdout).toContain('added:        NSCalendarsFullAccessUsageDescription')
+      const read = (key: string) =>
+        spawnSync('/usr/libexec/PlistBuddy', [
+          '-c',
+          `Print :${key}`,
+          join(app, 'Contents', 'Info.plist')
+        ]).stdout.toString()
+      expect(read('NSCalendarsUsageDescription')).toContain('AutoDoc reads your calendars')
+      expect(spawnSync('codesign', ['--verify', '--deep', '--strict', app]).status).toBe(0)
     }
   )
 
