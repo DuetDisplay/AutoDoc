@@ -2705,33 +2705,73 @@ describe('recording calendar event choice', () => {
   })
 
   describe('lookups', () => {
+    // recording-ipc reads the platform once at import, so load it fresh for the platform under test.
+    async function getDetailOn(platform: NodeJS.Platform, metadata: Record<string, unknown>) {
+      const originalPlatform = process.platform
+      Object.defineProperty(process, 'platform', { configurable: true, value: platform })
+      try {
+        vi.resetModules()
+        const { registerRecordingIpc: registerFresh } = await import('../recording-ipc')
+        const { readMetadata: freshRead, matchCalendarEvent: freshMatcher } =
+          await import('../../services/calendar-matcher')
+        vi.mocked(freshRead).mockResolvedValue({
+          sourceName: 'Zoom',
+          startedAt,
+          stoppedAt: startedAt + 1000,
+          durationSeconds: 1,
+          ...metadata
+        })
+        vi.mocked(freshMatcher).mockReturnValue(null)
+        const calendarManager = {
+          isConnected: vi.fn(() => true),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([syntheticEvent('evt-11', 'Eleven')])
+        }
+        const { RecordingService } = await import('../../services/recording')
+        registerFresh(
+          new RecordingService(),
+          { getStatus: vi.fn(), enqueue: vi.fn() } as any,
+          {} as any,
+          calendarManager as any
+        )
+        const detail = (await handler('recording:get-detail')(null, 'meeting-1')) as {
+          sourceName: string | null
+        }
+        return { detail, freshMatcher }
+      } finally {
+        Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform })
+      }
+    }
+
     it.each([
       ['a saved id', 'evt-11'],
       ['an explicit none', null],
       ['a recording from before the choice was saved', undefined]
-    ])('passes %s to the matcher from the detail', async (_name, calendarEventId) => {
-      vi.mocked(readMetadata).mockResolvedValue({
-        sourceName: 'Zoom',
-        startedAt,
-        stoppedAt: startedAt + 1000,
-        durationSeconds: 1,
-        ...(calendarEventId === undefined ? {} : { calendarEventId })
-      })
-      const calendarManager = {
-        isConnected: vi.fn(() => true),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([syntheticEvent('evt-11', 'Eleven')])
-      }
-      const { RecordingService } = await import('../../services/recording')
-      registerRecordingIpc(
-        new RecordingService(),
-        { getStatus: vi.fn(), enqueue: vi.fn() } as any,
-        {} as any,
-        calendarManager as any
+    ])('passes %s to the matcher from the detail on macOS', async (_name, calendarEventId) => {
+      const { freshMatcher } = await getDetailOn(
+        'darwin',
+        calendarEventId === undefined ? {} : { calendarEventId }
       )
-      await handler('recording:get-detail')(null, 'meeting-1')
-      const call = vi.mocked(matchCalendarEvent).mock.calls.at(-1)
+      const call = vi.mocked(freshMatcher).mock.calls.at(-1)
       expect(call?.[1]).toBe(startedAt)
       expect(call?.[2]).toBe(calendarEventId)
+    })
+
+    // Windows never matches in the detail view; it shows the title saved with the recording.
+    it.each([
+      [
+        'a saved choice shows its saved title',
+        { calendarEventId: 'evt-11', calendarTitle: 'Eleven' },
+        'Eleven'
+      ],
+      [
+        'an explicit none shows no meeting',
+        { calendarEventId: null, calendarTitle: 'Eleven' },
+        'Zoom'
+      ]
+    ])('on Windows, %s without matching', async (_name, metadata, expected) => {
+      const { detail, freshMatcher } = await getDetailOn('win32', metadata)
+      expect(freshMatcher).not.toHaveBeenCalled()
+      expect(detail.sourceName).toBe(expected)
     })
   })
 
