@@ -43,7 +43,6 @@ export type NoSelectionRule =
 
 /** What was weighed for one candidate; enums and counts only, never titles or addresses. */
 export interface SelectionCandidateDiagnostics {
-  id: string
   selfResponse: NonNullable<CalendarEvent['selfResponse']>
   isOrganizer: boolean | null
   isBlock: boolean
@@ -93,7 +92,13 @@ export interface SelectCurrentMeetingInput {
 
 interface Candidate {
   event: CalendarEvent
+  /** The copies that count: a copy the user declined is left out when another copy is attended. */
   members: CalendarEvent[]
+  /** How many copies of the meeting were merged, declined ones included. */
+  copies: number
+  /** Earliest start and latest end over the members. */
+  start: number
+  end: number
   startsSoon: boolean
   autoRecord: boolean
   agreement: LinkAgreement
@@ -117,16 +122,26 @@ function normalizedLink(url: string | null): string | null {
 
 /**
  * Copies of one meeting: the same iCalendar UID and start (a recurring series shares its UID, so
- * the start tells the occurrences apart), or the same start, end and link (else title).
+ * the start tells the occurrences apart), or the same start, end and link, or, with no link, the
+ * same start, end and title. A declined or cancelled event never merges by title alone: two
+ * different "Busy" events in one slot are not copies, and one's decline must not hide the other.
  */
 function collapseKeys(event: CalendarEvent): string[] {
   const keys: string[] = []
   if (event.iCalUid) keys.push(`uid:${event.iCalUid}:${event.startTime}`)
   const link = normalizedLink(event.meetingUrl)
-  const what = link ? `link:${link}` : `title:${event.title.trim().toLowerCase()}`
-  keys.push(`same:${event.startTime}:${event.endTime}:${what}`)
+  if (link) keys.push(`same:${event.startTime}:${event.endTime}:link:${link}`)
+  else if (isEligibleMeeting(event)) {
+    keys.push(`same:${event.startTime}:${event.endTime}:title:${event.title.trim().toLowerCase()}`)
+  }
   return keys
 }
+
+/** The user attends: accepted, tentative or organizing. A declined copy cannot override that. */
+const isAttending = (event: CalendarEvent): boolean =>
+  event.isOrganizer === true ||
+  event.selfResponse === 'accepted' ||
+  event.selfResponse === 'tentative'
 
 function collapseCopies(events: CalendarEvent[]): CalendarEvent[][] {
   const parent = events.map((_, index) => index)
@@ -167,14 +182,13 @@ function keepBest(pool: Candidate[], score: (candidate: Candidate) => number): C
 
 function describeCandidate(candidate: Candidate): SelectionCandidateDiagnostics {
   return {
-    id: candidate.event.id,
     selfResponse: candidate.event.selfResponse ?? 'unknown',
     isOrganizer: candidate.event.isOrganizer ?? null,
     isBlock: candidate.event.isBlock === true,
     linkAgreement: candidate.agreement,
     startsSoon: candidate.startsSoon,
     autoRecord: candidate.autoRecord,
-    collapsedCopies: candidate.members.length
+    collapsedCopies: candidate.copies
   }
 }
 
@@ -183,10 +197,12 @@ function describeCandidate(candidate: Candidate): SelectionCandidateDiagnostics 
  * latest start alone. Steps, in order:
  * 1. Candidates: eligible meetings in progress (naming mode also: meetings the call began
  *    within 10 minutes of).
- * 2. Copies of one meeting collapse; the auto-record flag is on if any copy has it.
+ * 2. Copies of one meeting collapse; the auto-record flag is on if any copy has it. A cancelled
+ *    copy removes the meeting; a declined one does too unless another copy is attended.
  * 3. Auto-record comes first, among meetings in progress. The only exception is naming
  *    mode: the auto-record meeting ends within 10 minutes and the call began within 10 minutes
- *    of exactly one later meeting's start. Then that meeting names the call.
+ *    of the start of exactly one later meeting the user attends (not a block, not a colleague's
+ *    meeting). Then that meeting names the call.
  * 4. The link agrees with the app (match, then none, then conflict).
  * 5. The user's attendance (invited or organizer, then blocks and own entries, then not invited).
  * 6. Boundary: exactly one candidate is fresh (started in the last 10 minutes, or starts soon)
@@ -209,29 +225,39 @@ export function selectCurrentMeeting(input: SelectCurrentMeetingInput): Calendar
     (event) => !event.isAllDay && (inProgress(event) || startsSoon(event))
   )
 
-  // A copy the user declined (or the organizer cancelled) takes its other copies with it: a
-  // colleague's calendar shows the same meeting as "not invited", and must not bring it back.
+  // A cancelled copy removes its meeting. A declined copy does too, unless another copy of the
+  // same meeting is attended (accepted on one account, declined on another): then only the
+  // declined copy is left out. Either way a colleague's "not invited" copy cannot bring back a
+  // meeting the user declined.
   const candidates: Candidate[] = []
   let sawDeclinedOrCancelled = false
-  for (const members of collapseCopies(inWindow)) {
-    const eligible = members.every(isEligibleMeeting)
-    if (!eligible) {
-      if (members.some(inProgress)) sawDeclinedOrCancelled = true
+  for (const copies of collapseCopies(inWindow)) {
+    const members = copies.filter((copy) => copy.selfResponse !== 'declined')
+    const dropped =
+      copies.some((copy) => copy.isCancelled) ||
+      (members.length < copies.length && !members.some(isAttending))
+    if (dropped || members.length === 0) {
+      if (copies.some(inProgress)) sawDeclinedOrCancelled = true
       continue
     }
-    const autoRecord = members.some((member) => isAutoRecordEnabled(member))
     const ranked = members.map((member, order) => ({ member, order, rank: attendanceRank(member) }))
     const representative = [...ranked].sort((a, b) => {
       const byAuto = Number(isAutoRecordEnabled(b.member)) - Number(isAutoRecordEnabled(a.member))
       return byAuto || b.rank - a.rank || a.order - b.order
     })[0].member
-    const first = members[0]
+    const start = Math.min(...members.map((member) => member.startTime))
+    const end = Math.max(...members.map((member) => member.endTime))
+    // The meeting is in progress when any copy is; a meeting that has not started yet never
+    // counts as an auto-record meeting.
+    const running = members.some(inProgress)
     candidates.push({
       event: representative,
       members,
-      startsSoon: !inProgress(first),
-      // A meeting that has not started yet never counts as an auto-record meeting.
-      autoRecord: autoRecord && inProgress(first),
+      copies: copies.length,
+      start,
+      end,
+      startsSoon: !running,
+      autoRecord: running && members.some((member) => isAutoRecordEnabled(member)),
       agreement: members
         .map((member) => linkAgreement(member, appId))
         .reduce((best, current) =>
@@ -268,10 +294,13 @@ export function selectCurrentMeeting(input: SelectCurrentMeetingInput): Calendar
   if (autoRecordPool.length > 0) {
     let pool = keepBest(autoRecordPool, (c) => AGREEMENT_SCORE[c.agreement])
     pool = keepBest(pool, (c) => c.rank)
-    pool = keepBest(pool, (c) => c.event.startTime)
+    pool = keepBest(pool, (c) => c.start)
     const autoRecordMeeting = pool[0]
-    const soon = candidates.filter((candidate) => candidate.startsSoon)
-    if (soon.length === 1 && autoRecordMeeting.event.endTime - now <= TEN_MINUTES_MS) {
+    // Only a meeting the user attends can take the name from the auto-record meeting: a focus
+    // block or a colleague's meeting that starts at 11:00 never does, and neither makes the
+    // count of next meetings ambiguous.
+    const soon = candidates.filter((candidate) => candidate.startsSoon && candidate.rank === 3)
+    if (soon.length === 1 && autoRecordMeeting.end - now <= TEN_MINUTES_MS) {
       return chosen(soon[0], 'auto_record_boundary')
     }
     return chosen(autoRecordMeeting, 'auto_record')
@@ -287,17 +316,14 @@ export function selectCurrentMeeting(input: SelectCurrentMeetingInput): Calendar
   if (pool.length === 1) return chosen(pool[0], 'attendance')
 
   const fresh = pool.filter(
-    (c) => c.startsSoon || (c.event.startTime <= now && now - c.event.startTime <= TEN_MINUTES_MS)
+    (c) => c.startsSoon || (c.start <= now && now - c.start <= TEN_MINUTES_MS)
   )
-  if (
-    fresh.length === 1 &&
-    pool.every((c) => c === fresh[0] || c.event.endTime - now <= TEN_MINUTES_MS)
-  ) {
+  if (fresh.length === 1 && pool.every((c) => c === fresh[0] || c.end - now <= TEN_MINUTES_MS)) {
     return chosen(fresh[0], 'boundary')
   }
 
   const ordered = [...pool].sort(
-    (a, b) => b.event.startTime - a.event.startTime || a.event.id.localeCompare(b.event.id)
+    (a, b) => b.start - a.start || a.event.id.localeCompare(b.event.id)
   )
   const ids = ordered.map((c) => c.event.id).sort()
   return {

@@ -75,13 +75,49 @@ function getEventScore(event: CalendarEvent): number {
   return score
 }
 
-function pickPreferredEvent(current: CalendarEvent, incoming: CalendarEvent): CalendarEvent {
+/** How strongly the user attends: organizer > accepted > tentative > needs-action > unknown > not-invited > declined. */
+function getAttendanceStrength(event: CalendarEvent): number {
+  if (event.isOrganizer === true) return 6
+  switch (event.selfResponse) {
+    case 'accepted':
+      return 5
+    case 'tentative':
+      return 4
+    case 'needs-action':
+      return 3
+    case 'not-invited':
+      return 1
+    case 'declined':
+      return 0
+    default:
+      return 2
+  }
+}
+
+function chooseCopy(current: CalendarEvent, incoming: CalendarEvent): CalendarEvent {
+  // The same event read through two accounts can say different things about the user (accepted
+  // on one, declined on another): keep the copy that says the user attends, whatever the order.
+  const currentStrength = getAttendanceStrength(current)
+  const incomingStrength = getAttendanceStrength(incoming)
+  if (incomingStrength !== currentStrength) {
+    return incomingStrength > currentStrength ? incoming : current
+  }
+
   const currentScore = getEventScore(current)
   const incomingScore = getEventScore(incoming)
 
   if (incomingScore > currentScore) return incoming
   if (incomingScore < currentScore) return current
   return incoming.syncedAt >= current.syncedAt ? incoming : current
+}
+
+/** The preferred copy, with the auto-record choice of either copy. */
+function pickPreferredEvent(current: CalendarEvent, incoming: CalendarEvent): CalendarEvent {
+  const preferred = chooseCopy(current, incoming)
+  const other = preferred === current ? incoming : current
+  return preferred.autoRecord === 'off' && other.autoRecord !== 'off'
+    ? { ...preferred, autoRecord: other.autoRecord }
+    : preferred
 }
 
 export function dedupeCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {

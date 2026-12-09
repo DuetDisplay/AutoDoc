@@ -48,6 +48,63 @@ describe('dedupeCalendarEvents', () => {
     })
   })
 
+  it('keeps the copy that says the user attends, whatever the account order', () => {
+    const accepted = makeEvent({ accountId: 'work', selfResponse: 'accepted', syncedAt: 100 })
+    const declined = makeEvent({ accountId: 'home', selfResponse: 'declined', syncedAt: 200 })
+    for (const order of [
+      [accepted, declined],
+      [declined, accepted]
+    ]) {
+      const events = dedupeCalendarEvents(order)
+      expect(events).toHaveLength(1)
+      expect(events[0]).toMatchObject({ accountId: 'work', selfResponse: 'accepted' })
+    }
+  })
+
+  it('ranks attendance organizer, accepted, tentative, needs-action, unknown, not-invited, declined', () => {
+    const ranked: Partial<CalendarEvent>[] = [
+      { selfResponse: 'needs-action', isOrganizer: true },
+      { selfResponse: 'accepted' },
+      { selfResponse: 'tentative' },
+      { selfResponse: 'needs-action' },
+      { selfResponse: 'unknown' },
+      { selfResponse: 'not-invited' },
+      { selfResponse: 'declined' }
+    ]
+    ranked.forEach((better, index) => {
+      for (const worse of ranked.slice(index + 1)) {
+        for (const flip of [false, true]) {
+          const a = makeEvent({ accountId: 'better', ...better, syncedAt: flip ? 100 : 200 })
+          const b = makeEvent({ accountId: 'worse', ...worse, syncedAt: flip ? 200 : 100 })
+          const events = dedupeCalendarEvents(flip ? [b, a] : [a, b])
+          expect(events[0].accountId).toBe('better')
+        }
+      }
+    })
+    // A copy that says nothing counts as unknown.
+    const [event] = dedupeCalendarEvents([
+      makeEvent({ accountId: 'silent', syncedAt: 200 }),
+      makeEvent({ accountId: 'declined', selfResponse: 'declined', syncedAt: 300 })
+    ])
+    expect(event.accountId).toBe('silent')
+  })
+
+  it('keeps the auto-record choice of either copy', () => {
+    const attended = makeEvent({ accountId: 'attended', selfResponse: 'accepted' })
+    const chosen = makeEvent({ accountId: 'chosen', selfResponse: 'declined', autoRecord: 'once' })
+    for (const order of [
+      [attended, chosen],
+      [chosen, attended]
+    ]) {
+      const [event] = dedupeCalendarEvents(order)
+      expect(event).toMatchObject({
+        accountId: 'attended',
+        selfResponse: 'accepted',
+        autoRecord: 'once'
+      })
+    }
+  })
+
   it('keeps the richer duplicate event payload when one has more meeting data', () => {
     const events = dedupeCalendarEvents([
       makeEvent({ accountId: 'acct-1', meetingUrl: null, attendees: [], syncedAt: 100 }),

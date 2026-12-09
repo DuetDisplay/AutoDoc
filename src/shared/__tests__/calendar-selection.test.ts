@@ -269,6 +269,96 @@ describe('selectCurrentMeeting: copies of one meeting', () => {
     expect(linked.kind === 'chosen' && linked.diagnostics.candidates[0].linkAgreement).toBe('match')
   })
 
+  describe('declined and cancelled copies', () => {
+    const copy = (id: string, extra: Partial<CalendarEvent>): CalendarEvent =>
+      meeting(id, '10:00', '11:00', { iCalUid: 'uid-1', ...extra })
+
+    it('keeps a meeting accepted on one account and declined on another', () => {
+      for (const order of [
+        ['work', 'home'],
+        ['home', 'work']
+      ]) {
+        const copies = {
+          work: copy('work', { selfResponse: 'accepted' }),
+          home: copy('home', { selfResponse: 'declined' })
+        }
+        const selection = prompt(
+          order.map((id) => copies[id as 'work' | 'home']),
+          '10:30'
+        )
+        expect(chosenId(selection)).toBe('work')
+        expect(selection.diagnostics.candidates[0].collapsedCopies).toBe(2)
+      }
+    })
+
+    it.each([
+      ['tentative', { selfResponse: 'tentative' as const }],
+      ['organizer', { selfResponse: 'needs-action' as const, isOrganizer: true }]
+    ])('keeps a meeting declined on one copy and %s on another', (_label, attended) => {
+      const selection = prompt(
+        [copy('declined', { selfResponse: 'declined' }), copy('kept', attended)],
+        '10:30'
+      )
+      expect(chosenId(selection)).toBe('kept')
+    })
+
+    it('drops a meeting declined on one copy when the others are only needs-action, unknown or not invited', () => {
+      for (const other of ['needs-action', 'unknown', 'not-invited'] as const) {
+        const selection = prompt(
+          [copy('declined', { selfResponse: 'declined' }), copy('other', { selfResponse: other })],
+          '10:30'
+        )
+        expect(selection).toMatchObject({ kind: 'none', rule: 'declined_or_cancelled_only' })
+      }
+    })
+
+    it('drops a meeting cancelled on any copy, even when another copy is accepted', () => {
+      const selection = prompt(
+        [
+          copy('accepted', { selfResponse: 'accepted', isOrganizer: true }),
+          copy('cancelled', { isCancelled: true })
+        ],
+        '10:30'
+      )
+      expect(selection).toMatchObject({ kind: 'none', rule: 'declined_or_cancelled_only' })
+    })
+
+    it('does not let a declined event hide a different event with the same title and time', () => {
+      const selection = prompt(
+        [
+          meeting('declined', '10:00', '11:00', { title: 'Busy', selfResponse: 'declined' }),
+          meeting('real', '10:00', '11:00', { title: 'Busy', selfResponse: 'accepted' })
+        ],
+        '10:30'
+      )
+      expect(chosenId(selection)).toBe('real')
+      expect(selection.diagnostics.candidates[0].collapsedCopies).toBe(1)
+      // The same holds for a cancelled one.
+      expect(
+        chosenId(
+          prompt(
+            [
+              meeting('cancelled', '10:00', '11:00', { title: 'Busy', isCancelled: true }),
+              meeting('real', '10:00', '11:00', { title: 'Busy' })
+            ],
+            '10:30'
+          )
+        )
+      ).toBe('real')
+    })
+
+    it('still merges copies that share a link, whatever their answers', () => {
+      const selection = prompt(
+        [
+          meeting('declined', '10:00', '11:00', { meetingUrl: ZOOM, selfResponse: 'declined' }),
+          meeting('theirs', '10:00', '11:00', { meetingUrl: ZOOM, selfResponse: 'not-invited' })
+        ],
+        '10:30'
+      )
+      expect(selection).toMatchObject({ kind: 'none', rule: 'declined_or_cancelled_only' })
+    })
+  })
+
   it('lets a declined copy take the other copies of that meeting with it', () => {
     const selection = prompt(
       [
@@ -406,6 +496,65 @@ describe('selectCurrentMeeting: the next meeting names a call joined near its st
 
   it('does not apply in prompt mode', () => {
     expect(chosenId(prompt(events, '10:53', { autoRecord: ['auto'] }))).toBe('auto')
+  })
+
+  describe('only a meeting the user attends can take the name', () => {
+    const ending = meeting('auto', '10:00', '11:00')
+
+    it('keeps the auto-record meeting when the only meeting starting soon is a block', () => {
+      const selection = naming(
+        [ending, meeting('block', '11:00', '12:00', { isBlock: true, title: 'Focus time' })],
+        '10:55',
+        '10:55',
+        { autoRecord: ['auto'] }
+      )
+      expect(selection).toMatchObject({ kind: 'chosen', rule: 'auto_record' })
+      expect(chosenId(selection)).toBe('auto')
+    })
+
+    it('keeps the auto-record meeting when the only meeting starting soon is a colleague\u2019s', () => {
+      const selection = naming(
+        [ending, meeting('theirs', '11:00', '12:00', { selfResponse: 'not-invited' })],
+        '10:55',
+        '10:55',
+        { autoRecord: ['auto'] }
+      )
+      expect(selection).toMatchObject({ kind: 'chosen', rule: 'auto_record' })
+      expect(chosenId(selection)).toBe('auto')
+    })
+
+    it('keeps the auto-record meeting when the only meeting starting soon is the user\u2019s own entry', () => {
+      const selection = naming(
+        [
+          ending,
+          meeting('lunch', '11:00', '12:00', {
+            attendees: [],
+            isOrganizer: true,
+            selfResponse: 'accepted'
+          })
+        ],
+        '10:55',
+        '10:55',
+        { autoRecord: ['auto'] }
+      )
+      expect(chosenId(selection)).toBe('auto')
+    })
+
+    it('still names the real next meeting when a block or a colleague\u2019s meeting starts then too', () => {
+      const selection = naming(
+        [
+          ending,
+          meeting('next', '11:00', '12:00', { selfResponse: 'accepted' }),
+          meeting('block', '11:00', '12:00', { isBlock: true, title: 'Focus time' }),
+          meeting('theirs', '11:00', '12:00', { selfResponse: 'not-invited', title: 'Theirs' })
+        ],
+        '10:55',
+        '10:55',
+        { autoRecord: ['auto'] }
+      )
+      expect(selection).toMatchObject({ kind: 'chosen', rule: 'auto_record_boundary' })
+      expect(chosenId(selection)).toBe('next')
+    })
   })
 })
 
@@ -737,7 +886,6 @@ describe('selectCurrentMeeting: diagnostics', () => {
       mode: 'naming',
       candidates: [
         {
-          id: 'running',
           selfResponse: 'accepted',
           isOrganizer: true,
           isBlock: false,
@@ -747,7 +895,6 @@ describe('selectCurrentMeeting: diagnostics', () => {
           collapsedCopies: 1
         },
         {
-          id: 'soon',
           selfResponse: 'unknown',
           isOrganizer: null,
           isBlock: true,
