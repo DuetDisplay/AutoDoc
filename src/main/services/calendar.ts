@@ -15,7 +15,8 @@ import type {
   CalendarAccount,
   CalendarChoice,
   CalendarChoiceKind,
-  CalendarChoiceList
+  CalendarChoiceList,
+  CalendarSelfResponse
 } from '../../shared/types'
 import type { CalendarFetchOptions, CalendarProvider } from './calendar-types'
 import { logAutodocEvent } from './autodoc-log'
@@ -36,6 +37,7 @@ import { mapSettledWithConcurrency } from './calendar-concurrency'
 import { extractMeetingUrlFromBody, extractMeetingUrlFromLocation } from './calendar-meeting-url'
 import { getConfiguredAuthWorkerUrl, requireConfiguredAuthWorkerUrl } from './distribution-config'
 import { parseGoogleEventTime } from './calendar-time'
+import { isPlaceholderCalendarEmail } from './calendar-dedupe'
 
 const OAUTH_PORT = 42813
 const OAUTH_CALLBACK_TIMEOUT_MS = 10 * 60 * 1000
@@ -108,6 +110,66 @@ function toGoogleCalendarChoice(entry: calendar_v3.Schema$CalendarListEntry): Ca
     kind,
     defaultSelected: kind === 'primary'
   }
+}
+
+// Google event types that are time blocks, not meetings.
+const GOOGLE_BLOCK_EVENT_TYPES = new Set(['focusTime', 'outOfOffice', 'workingLocation'])
+
+function toGoogleSelfResponse(status: string | null | undefined): CalendarSelfResponse {
+  switch (status) {
+    case 'accepted':
+      return 'accepted'
+    case 'tentative':
+      return 'tentative'
+    case 'needsAction':
+      return 'needs-action'
+    case 'declined':
+      return 'declined'
+    default:
+      return 'unknown'
+  }
+}
+
+/**
+ * What the event says about the user. Google's `self` flags describe the calendar being read,
+ * which is a colleague on a ticked colleague calendar, so they are trusted only on the user's own
+ * calendars (the primary, or one with owner access). Elsewhere the account email decides, and a
+ * missing or placeholder email decides nothing.
+ */
+function googleSelfFields(
+  event: calendar_v3.Schema$Event,
+  calendar: { owned: boolean; accountEmail: string | null }
+): Pick<CalendarEvent, 'selfResponse' | 'isOrganizer'> {
+  const attendees = event.attendees ?? []
+  const { owned, accountEmail } = calendar
+  const isAccount = (email: string | null | undefined): boolean =>
+    accountEmail !== null && !!email && email.trim().toLowerCase() === accountEmail
+
+  const selfAttendee =
+    (owned ? attendees.find((attendee) => attendee.self === true) : undefined) ??
+    attendees.find((attendee) => isAccount(attendee.email))
+  const organizerIsUser =
+    (owned && event.organizer?.self === true) ||
+    isAccount(event.organizer?.email) ||
+    (selfAttendee !== undefined && selfAttendee.organizer === true)
+
+  if (selfAttendee) {
+    const response = toGoogleSelfResponse(selfAttendee.responseStatus)
+    return {
+      selfResponse: response === 'unknown' && organizerIsUser ? 'accepted' : response,
+      isOrganizer: organizerIsUser
+    }
+  }
+  if (organizerIsUser) return { selfResponse: 'accepted', isOrganizer: true }
+  if (owned) {
+    // Nobody else invited: the user's own entry. Invitees but not the user: say nothing.
+    return attendees.length === 0
+      ? { selfResponse: 'accepted', isOrganizer: true }
+      : { selfResponse: 'unknown' }
+  }
+  return accountEmail === null
+    ? { selfResponse: 'unknown' }
+    : { selfResponse: 'not-invited', isOrganizer: false }
 }
 
 /**
@@ -422,8 +484,19 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const ids =
       calendarIds && calendarIds.length > 0 ? [...new Set(calendarIds)] : [PRIMARY_CALENDAR_ID]
 
+    // The account's own address tells its events from a colleague's calendar's. The manager does
+    // not pass it, so read it from the sign-in token, as isPrimaryCalendarId does.
+    const tokenEmail = extractEmailFromIdToken(
+      (client.credentials as { id_token?: string | null }).id_token ?? undefined
+    )
+    const accountEmail =
+      tokenEmail && !isPlaceholderCalendarEmail(tokenEmail) ? tokenEmail.trim().toLowerCase() : null
+
     const results = await mapSettledWithConcurrency(ids, CALENDAR_FETCH_CONCURRENCY, (calendarId) =>
-      this.fetchCalendarEvents(calendar, accountId, calendarId, opts)
+      this.fetchCalendarEvents(calendar, accountId, calendarId, opts, {
+        isPrimary: this.isPrimaryCalendarId(client, calendarId),
+        accountEmail
+      })
     )
 
     // The same event can sit in two chosen calendars (a colleague's and yours) with different
@@ -507,7 +580,8 @@ export class GoogleCalendarProvider implements CalendarProvider {
     calendar: calendar_v3.Calendar,
     accountId: string,
     calendarId: string,
-    opts: { timeMin: string; timeMax?: string; maxResults: number }
+    opts: { timeMin: string; timeMax?: string; maxResults: number },
+    self: { isPrimary: boolean; accountEmail: string | null }
   ): Promise<CalendarEvent[]> {
     const response = await calendar.events
       .list({
@@ -530,6 +604,7 @@ export class GoogleCalendarProvider implements CalendarProvider {
       })
 
     const items = response.data.items ?? []
+    const owned = self.isPrimary || response.data.accessRole === 'owner'
 
     return items.map((event) => ({
       // Keep IDs free of the calendar ID: auto-record choices are keyed by this ID, and the
@@ -548,7 +623,10 @@ export class GoogleCalendarProvider implements CalendarProvider {
       autoRecord: 'off' as const,
       syncedAt: Date.now(),
       calendarId: calendarId === PRIMARY_CALENDAR_ID ? null : calendarId,
-      iCalUid: event.iCalUID ?? null
+      iCalUid: event.iCalUID ?? null,
+      ...googleSelfFields(event, { owned, accountEmail: self.accountEmail }),
+      ...(event.status === 'cancelled' ? { isCancelled: true } : {}),
+      ...(event.eventType && GOOGLE_BLOCK_EVENT_TYPES.has(event.eventType) ? { isBlock: true } : {})
     }))
   }
 
