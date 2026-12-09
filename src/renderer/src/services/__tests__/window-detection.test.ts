@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  buildAutoRecordSelectionContext,
+  buildRecordingSelectionContext,
   buildRecordingTrackingContext,
   chooseAutoRecordSource,
   detectMeetingWindow
@@ -212,6 +214,54 @@ describe('detectMeetingWindow', () => {
     expect(context.recordingIntent).toBe('meeting')
     expect(context.meetingSourceId).toBe('w:5')
     expect(context.providerId).toBe('teams')
+  })
+
+  describe('calendar link', () => {
+    const source: RecordingSource = { id: 'w:5', name: 'Zoom Meeting', thumbnailDataUrl: '' }
+
+    it('carries the main process choice from the auto-record payload into the tracking context', () => {
+      const selection = buildAutoRecordSelectionContext({
+        providerId: 'zoom',
+        hasCalendarEvent: true,
+        requestId: 1,
+        eventId: 'evt-11',
+        recurringEventId: null,
+        calendarLink: 'event',
+        eventChoice: 'user_picked'
+      })
+      expect(buildRecordingTrackingContext(source, null, selection, 'auto_record')).toMatchObject({
+        selectionEventId: 'evt-11',
+        calendarLink: 'event',
+        eventChoice: 'user_picked'
+      })
+    })
+
+    it('carries "none" so the recording is saved with no event', () => {
+      const selection = buildAutoRecordSelectionContext({
+        providerId: 'zoom',
+        hasCalendarEvent: false,
+        requestId: 2,
+        eventId: null,
+        recurringEventId: null,
+        calendarLink: 'none',
+        eventChoice: 'user_picked'
+      })
+      expect(buildRecordingTrackingContext(source, null, selection, 'auto_record')).toMatchObject({
+        selectionEventId: null,
+        calendarLink: 'none'
+      })
+    })
+
+    it('links a manual recording to the wrapper event, and leaves the link unset when there is none', () => {
+      const event = createCalendarEvent({ id: 'evt-12' })
+      expect(
+        buildRecordingTrackingContext(source, null, buildRecordingSelectionContext(event))
+      ).toMatchObject({ selectionEventId: 'evt-12', calendarLink: 'event' })
+      expect(
+        buildRecordingTrackingContext(source, null, buildRecordingSelectionContext(null))
+      ).not.toHaveProperty('calendarLink')
+      expect(buildRecordingTrackingContext(source, null)).not.toHaveProperty('calendarLink')
+    })
   })
 
   describe('Slack huddle versus main window', () => {

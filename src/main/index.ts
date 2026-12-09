@@ -2038,7 +2038,8 @@ app.whenReady().then(async () => {
     transcriptionService,
     whisperManager,
     calendarManager,
-    () => resolveRecordingMeetingLanguage(prefsStore.getMeetingLanguage())
+    () => resolveRecordingMeetingLanguage(prefsStore.getMeetingLanguage()),
+    () => cachedEvents
   )
   recoverInterruptedRecordings = recoverInterruptedRecordingsImpl
   getUpdateInstallBlockReason = () => {

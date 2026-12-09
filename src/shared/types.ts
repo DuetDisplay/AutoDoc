@@ -406,6 +406,12 @@ export interface MeetingMetadata {
   /** Drives transcription routing and notes language. Missing legacy values resolve to English. */
   meetingLanguage?: MeetingLanguageCode
   isFinalizing?: boolean
+  /**
+   * The calendar event the recording was named after. A string is that event, null is "no
+   * event" (the user chose none, or none was in progress), and a missing value is a recording
+   * from before the choice was saved: it is matched by start time as before.
+   */
+  calendarEventId?: string | null
   calendarTitle?: string
   customTitle?: string
   notesReadyNotificationSentAt?: number
@@ -423,13 +429,28 @@ export interface RecordingSource {
 
 export type RecordingIntent = 'meeting' | 'general'
 
+/**
+ * How a recording relates to the calendar: `event` is the selected event, `none` means the user
+ * chose no meeting or no meeting was in progress, and `unknown` is no information (the
+ * recording is matched by start time).
+ */
+export type CalendarLink = 'event' | 'none' | 'unknown'
+
+/** Why the event was chosen: the evidence, the auto-record flag, or the user's pick. */
+export type CalendarEventChoice = 'evidence' | 'auto_record' | 'user_picked'
+
 export interface RecordingTrackingContext {
   meetingSourceId: string | null
   meetingSourceName: string | null
   providerId: string | null
   recordingIntent: RecordingIntent
-  /** Calendar event the renderer's selection context pointed at; used for diagnostics only. */
+  /** Calendar event the renderer's selection context pointed at. */
   selectionEventId?: string | null
+  /** With `event` the selection event names the recording; `none` saves "no event". */
+  calendarLink?: CalendarLink
+  eventChoice?: CalendarEventChoice | null
+  /** Set by the main process from its own calendar cache; a value from the renderer is ignored. */
+  calendarTitle?: string | null
 }
 
 export type RecordingChunkResult =
@@ -449,6 +470,12 @@ export interface RecordingState {
   trackedMeetingSourceId?: string | null
   trackedMeetingSourceName?: string | null
   trackedMeetingProviderId?: string | null
+  /** The event the recording is named after: a string, null for none, undefined for unknown. */
+  calendarEventId?: string | null
+  /** Title of that event, resolved when the recording started. */
+  calendarTitle?: string | null
+  calendarLink?: CalendarLink
+  eventChoice?: CalendarEventChoice | null
 }
 
 export interface RecordingPaths {
@@ -659,6 +686,9 @@ export interface DetectionAutoRecordPayload {
   requestId: number
   eventId: string | null
   recurringEventId: string | null
+  /** `event` when `eventId` names the recording, `none` when the user chose no meeting. */
+  calendarLink: CalendarLink
+  eventChoice: CalendarEventChoice | null
 }
 
 export interface DetectionAutoStopPayload {

@@ -2,6 +2,8 @@ import { BROWSER_PATTERNS, MEETING_APP_PATTERNS } from '../../../shared/constant
 import { selectActiveCalendarEvent } from '../../../shared/calendar-selection'
 import type {
   CalendarEvent,
+  CalendarEventChoice,
+  CalendarLink,
   DetectionAutoRecordPayload,
   RecordingIntent,
   RecordingSource,
@@ -13,6 +15,9 @@ export interface RecordingSelectionContext {
   eventId: string | null
   recurringEventId: string | null
   providerHint: string | null
+  /** Whether `eventId` names the recording; `none` is the user's "None of these". */
+  calendarLink?: CalendarLink
+  eventChoice?: CalendarEventChoice | null
 }
 
 /** Per-window scoring detail for diagnostics. Never carries the window name. */
@@ -267,7 +272,9 @@ export function buildRecordingSelectionContext(
   return {
     eventId: event?.id ?? null,
     recurringEventId: event?.recurringEventId ?? null,
-    providerHint: inferProviderHint(event?.meetingUrl) ?? fallbackProviderId
+    providerHint: inferProviderHint(event?.meetingUrl) ?? fallbackProviderId,
+    // Without an event the link stays unset: the recording is matched by start time as before.
+    ...(event ? { calendarLink: 'event' as const } : {})
   }
 }
 
@@ -277,7 +284,11 @@ export function buildAutoRecordSelectionContext(
   return {
     eventId: payload.eventId,
     recurringEventId: payload.recurringEventId,
-    providerHint: payload.providerId
+    providerHint: payload.providerId,
+    ...(payload.calendarLink && payload.calendarLink !== 'unknown'
+      ? { calendarLink: payload.calendarLink }
+      : {}),
+    ...(payload.eventChoice ? { eventChoice: payload.eventChoice } : {})
   }
 }
 
@@ -302,7 +313,9 @@ export function buildRecordingTrackingContext(
       ? (selectionContext?.providerHint ?? inferProviderHintFromSourceName(trackedSource.name))
       : null,
     recordingIntent,
-    selectionEventId: selectionContext?.eventId ?? null
+    selectionEventId: selectionContext?.eventId ?? null,
+    ...(selectionContext?.calendarLink ? { calendarLink: selectionContext.calendarLink } : {}),
+    ...(selectionContext?.eventChoice ? { eventChoice: selectionContext.eventChoice } : {})
   }
 }
 

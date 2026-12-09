@@ -2,7 +2,13 @@ import { app } from 'electron'
 import { mkdir } from 'fs/promises'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
-import type { RecordingState, RecordingPaths, RecordingTrackingContext } from '../../shared/types'
+import type {
+  CalendarEventChoice,
+  CalendarLink,
+  RecordingState,
+  RecordingPaths,
+  RecordingTrackingContext
+} from '../../shared/types'
 import { RECORDING_SUBDIR } from '../../shared/constants'
 import { normalizeMeetingLanguage, type MeetingLanguageCode } from '../../shared/meeting-language'
 
@@ -11,6 +17,16 @@ export class RecordingShutdownError extends Error {
   constructor() {
     super('AutoDoc is finishing your recording before quitting.')
   }
+}
+
+/**
+ * The event a recording is named after, from the tracking context. An event link needs an id;
+ * `none` is an explicit "no event"; anything else leaves the recording to be matched by start time.
+ */
+function calendarEventIdFor(context: RecordingTrackingContext | null): string | null | undefined {
+  if (context?.calendarLink === 'event' && context.selectionEventId) return context.selectionEventId
+  if (context?.calendarLink === 'none') return null
+  return undefined
 }
 
 export class RecordingService {
@@ -37,7 +53,11 @@ export class RecordingService {
     recordingIntent: null,
     trackedMeetingSourceId: null,
     trackedMeetingSourceName: null,
-    trackedMeetingProviderId: null
+    trackedMeetingProviderId: null,
+    calendarEventId: undefined,
+    calendarTitle: null,
+    calendarLink: 'unknown',
+    eventChoice: null
   }
 
   getState(): RecordingState {
@@ -75,7 +95,13 @@ export class RecordingService {
       recordingIntent: trackingContext?.recordingIntent ?? 'general',
       trackedMeetingSourceId: trackingContext?.meetingSourceId ?? null,
       trackedMeetingSourceName: trackingContext?.meetingSourceName ?? null,
-      trackedMeetingProviderId: trackingContext?.providerId ?? null
+      trackedMeetingProviderId: trackingContext?.providerId ?? null,
+      calendarEventId: calendarEventIdFor(trackingContext),
+      calendarTitle: calendarEventIdFor(trackingContext)
+        ? (trackingContext?.calendarTitle ?? null)
+        : null,
+      calendarLink: trackingContext?.calendarLink ?? 'unknown',
+      eventChoice: trackingContext?.eventChoice ?? null
     }
 
     return {
@@ -93,12 +119,20 @@ export class RecordingService {
     sourceName: string | null
     meetingLanguage: MeetingLanguageCode
     recordingIntent: RecordingState['recordingIntent']
+    calendarEventId: string | null | undefined
+    calendarTitle: string | null
+    calendarLink: CalendarLink
+    eventChoice: CalendarEventChoice | null
   } {
     if (!this.state.isRecording || !this.state.meetingId || !this.state.startedAt) {
       throw new Error('Not recording')
     }
 
-    const { meetingId, startedAt, sourceId, sourceName, recordingIntent } = this.state
+    const { meetingId, startedAt, sourceId, sourceName, recordingIntent, calendarEventId } =
+      this.state
+    const calendarTitle = this.state.calendarTitle ?? null
+    const calendarLink = this.state.calendarLink ?? 'unknown'
+    const eventChoice = this.state.eventChoice ?? null
     const meetingLanguage = normalizeMeetingLanguage(this.state.meetingLanguage)
 
     if (handoffToProcessing) this.processingHandoffs.add(meetingId)
@@ -112,10 +146,25 @@ export class RecordingService {
       recordingIntent: null,
       trackedMeetingSourceId: null,
       trackedMeetingSourceName: null,
-      trackedMeetingProviderId: null
+      trackedMeetingProviderId: null,
+      calendarEventId: undefined,
+      calendarTitle: null,
+      calendarLink: 'unknown',
+      eventChoice: null
     }
 
-    return { meetingId, startedAt, sourceId, sourceName, meetingLanguage, recordingIntent }
+    return {
+      meetingId,
+      startedAt,
+      sourceId,
+      sourceName,
+      meetingLanguage,
+      recordingIntent,
+      calendarEventId,
+      calendarTitle,
+      calendarLink,
+      eventChoice
+    }
   }
 
   getRecordingsBaseDir(): string {

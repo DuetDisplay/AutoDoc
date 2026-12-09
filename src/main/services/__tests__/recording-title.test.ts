@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
   buildRecordingTitle,
   formatRecordingDateSuffix,
-  buildRecordingTitleAliases
+  buildRecordingTitleAliases,
+  getRecordingDisplayCalendarTitle
 } from '../recording-title'
+import type { CalendarEvent, MeetingMetadata } from '../../../shared/types'
 import { UI_LANGUAGE_CODES, dateLocaleForUiLanguage } from '../../../shared/ui-language'
 import { translate } from '../../../shared/i18n'
 
@@ -46,5 +48,50 @@ describe('localized recording titles', () => {
         startedAt: date
       })
     ).toContain(oldSuffix)
+  })
+})
+
+describe('getRecordingDisplayCalendarTitle with a saved choice', () => {
+  const metadata = (extra: Partial<MeetingMetadata>): MeetingMetadata => ({
+    sourceName: null,
+    startedAt: 1,
+    stoppedAt: 2,
+    durationSeconds: 1,
+    ...extra
+  })
+  const matched = { title: 'Current title', isAllDay: false } as CalendarEvent
+
+  it('uses the saved title when the saved event is no longer in the calendar', () => {
+    expect(
+      getRecordingDisplayCalendarTitle(
+        metadata({ calendarEventId: 'gone', calendarTitle: 'Saved title' }),
+        null
+      )
+    ).toBe('Saved title')
+  })
+
+  it('prefers the matched event over the saved title, as before', () => {
+    expect(
+      getRecordingDisplayCalendarTitle(
+        metadata({ calendarEventId: 'evt', calendarTitle: 'Saved title' }),
+        matched
+      )
+    ).toBe('Current title')
+  })
+
+  it('never names a recording saved with no event', () => {
+    expect(getRecordingDisplayCalendarTitle(metadata({ calendarEventId: null }), null)).toBeNull()
+    expect(
+      getRecordingDisplayCalendarTitle(
+        metadata({ calendarEventId: null, calendarTitle: 'Stale title' }),
+        null
+      )
+    ).toBeNull()
+  })
+
+  it('keeps the legacy saved title when no choice was saved', () => {
+    expect(getRecordingDisplayCalendarTitle(metadata({ calendarTitle: 'Legacy' }), null)).toBe(
+      'Legacy'
+    )
   })
 })

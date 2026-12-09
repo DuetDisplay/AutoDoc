@@ -73,3 +73,45 @@ describe('matchCalendarEvent', () => {
     expect(matchCalendarEvent([allDay], recordingStart)).toBeNull()
   })
 })
+
+describe('matchCalendarEvent with a saved choice', () => {
+  const recordingStart = Date.parse('2026-06-15T14:00:00.000Z')
+  const near = (id: string, extra: Partial<CalendarEvent> = {}): CalendarEvent =>
+    event({
+      id,
+      startTime: recordingStart - 60_000,
+      endTime: recordingStart + 30 * 60_000,
+      ...extra
+    })
+
+  it('returns the saved event by id, not the closest start', () => {
+    const closest = near('closest')
+    const saved = near('saved', {
+      startTime: recordingStart + 9 * 60_000,
+      endTime: recordingStart + 60 * 60_000
+    })
+    expect(matchCalendarEvent([closest, saved], recordingStart)?.id).toBe('closest')
+    expect(matchCalendarEvent([closest, saved], recordingStart, 'saved')?.id).toBe('saved')
+  })
+
+  it('never names a recording saved with no event', () => {
+    expect(matchCalendarEvent([near('a')], recordingStart, null)).toBeNull()
+  })
+
+  it('returns null, not a guess, when the saved id is missing', () => {
+    expect(matchCalendarEvent([near('other')], recordingStart, 'gone')).toBeNull()
+  })
+
+  it('skips declined and cancelled meetings when it falls back to the closest start', () => {
+    const declined = near('declined', { selfResponse: 'declined' })
+    const cancelled = near('cancelled', { isCancelled: true })
+    const attended = near('attended', { startTime: recordingStart - 5 * 60_000 })
+    expect(matchCalendarEvent([declined, cancelled, attended], recordingStart)?.id).toBe('attended')
+    expect(matchCalendarEvent([declined, cancelled], recordingStart)).toBeNull()
+  })
+
+  it('still returns a saved event that was declined: the user chose it', () => {
+    const declined = near('declined', { selfResponse: 'declined' })
+    expect(matchCalendarEvent([declined], recordingStart, 'declined')?.id).toBe('declined')
+  })
+})

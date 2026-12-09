@@ -1395,7 +1395,9 @@ export class DetectionService {
       providerId,
       hasCalendarEvent: event !== null,
       eventId: event?.id ?? null,
-      recurringEventId: event?.recurringEventId ?? null
+      recurringEventId: event?.recurringEventId ?? null,
+      calendarLink: event ? 'event' : 'unknown',
+      eventChoice: null
     }
     this.pendingAutoRecord = { title, payload, confirmed }
     this.unconfirmedAutoRecord = confirmed

@@ -27,11 +27,16 @@ export function formatRecordingDateSuffix(
  * calendar title. This is the single source of truth shared by the recording list,
  * recording detail, and AI/search inventory so every surface names recordings the
  * same way.
+ *
+ * A recording saved with "no event" (`calendarEventId === null`) is never named after one. One
+ * saved with an event whose copy is no longer in the calendar keeps the title saved with it.
  */
 export function getRecordingDisplayCalendarTitle(
   metadata: MeetingMetadata | null,
   matchedEvent: CalendarEvent | null
 ): string | null {
+  if (metadata?.calendarEventId === null) return null
+
   if (matchedEvent && !matchedEvent.isAllDay) {
     return matchedEvent.title?.trim() || metadata?.calendarTitle?.trim() || null
   }
