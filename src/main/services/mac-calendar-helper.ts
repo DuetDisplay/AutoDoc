@@ -28,6 +28,17 @@ export interface MacCalendarRaw {
   isSubscribed: boolean
 }
 
+/** EKParticipantStatus, by name. */
+export type MacParticipantStatus =
+  | 'unknown'
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'tentative'
+  | 'delegated'
+  | 'completed'
+  | 'inProcess'
+
 /** One event occurrence as the helper reports it (EKEvent). */
 export interface MacEventRaw {
   /** Shared by every occurrence of a recurring series. */
@@ -49,7 +60,20 @@ export interface MacEventRaw {
   url: string | null
   location: string | null
   notes: string | null
-  attendees: { email: string; name: string | null; isCurrentUser: boolean }[]
+  attendees: {
+    email: string
+    name: string | null
+    isCurrentUser: boolean
+    /** Missing from a helper built before the event choice work. */
+    status?: MacParticipantStatus
+  }[]
+  /** Missing from a helper built before the event choice work. */
+  organizerIsCurrentUser?: boolean
+  /** The event's calendar, as in MacCalendarRaw; missing from an older helper. */
+  calendarType?: number
+  calendarSourceType?: number | null
+  calendarIsSubscribed?: boolean
+  calendarAllowsContentModifications?: boolean
 }
 
 export class MacCalendarHelperError extends Error {

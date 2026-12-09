@@ -4,7 +4,8 @@ import type {
   CalendarChoice,
   CalendarChoiceKind,
   CalendarChoiceList,
-  CalendarEvent
+  CalendarEvent,
+  CalendarSelfResponse
 } from '../../shared/types'
 import {
   MAX_SELECTED_CALENDARS,
@@ -39,7 +40,12 @@ const EK_CALENDAR_TYPE_BIRTHDAY = 4
 const EK_SOURCE_TYPE_SUBSCRIBED = 4
 const EK_SOURCE_TYPE_BIRTHDAYS = 5
 
-function getMacChoiceKind(calendar: MacCalendarRaw): CalendarChoiceKind {
+type MacCalendarKindInput = Pick<
+  MacCalendarRaw,
+  'type' | 'sourceType' | 'isSubscribed' | 'allowsContentModifications' | 'title'
+>
+
+function getMacChoiceKind(calendar: MacCalendarKindInput): CalendarChoiceKind {
   if (
     calendar.type === EK_CALENDAR_TYPE_BIRTHDAY ||
     calendar.sourceType === EK_SOURCE_TYPE_BIRTHDAYS
@@ -91,6 +97,61 @@ function localDateKey(ms: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
+function toMacSelfResponse(
+  status: MacEventRaw['attendees'][number]['status']
+): CalendarSelfResponse {
+  switch (status) {
+    case 'accepted':
+    case 'completed':
+      return 'accepted'
+    case 'tentative':
+      return 'tentative'
+    case 'declined':
+      return 'declined'
+    case 'pending':
+    case 'inProcess':
+      return 'needs-action'
+    default:
+      // delegated and unknown: the answer is somebody else's, or not given.
+      return 'unknown'
+  }
+}
+
+/** What the event says about the user, from the attendee marked as them and the organizer. */
+function macSelfFields(event: MacEventRaw): Pick<CalendarEvent, 'selfResponse' | 'isOrganizer'> {
+  // A helper built before the event choice work reports neither: say nothing.
+  if (typeof event.organizerIsCurrentUser !== 'boolean') return { selfResponse: 'unknown' }
+
+  const owned =
+    event.calendarType !== undefined &&
+    getMacChoiceKind({
+      type: event.calendarType,
+      sourceType: event.calendarSourceType ?? null,
+      isSubscribed: event.calendarIsSubscribed === true,
+      allowsContentModifications: event.calendarAllowsContentModifications === true,
+      title: ''
+    }) === 'owned'
+
+  const self = event.attendees.find((attendee) => attendee.isCurrentUser)
+  if (self) {
+    const response = toMacSelfResponse(self.status)
+    return {
+      selfResponse: response === 'unknown' && event.organizerIsCurrentUser ? 'accepted' : response,
+      isOrganizer: event.organizerIsCurrentUser
+    }
+  }
+  if (event.organizerIsCurrentUser) return { selfResponse: 'accepted', isOrganizer: true }
+  if (event.attendees.length > 0) {
+    // Invitees, none of them the user: a colleague's calendar says "not invited"; on the user's
+    // own calendar the invitation may simply have no entry for them, so say nothing.
+    return owned ? { selfResponse: 'unknown' } : { selfResponse: 'not-invited', isOrganizer: false }
+  }
+  // Nobody invited: the user's own entry on their own calendar, someone else's elsewhere.
+  return owned
+    ? { selfResponse: 'accepted', isOrganizer: true }
+    : { selfResponse: 'not-invited', isOrganizer: false }
+}
+
 export function toMacCalendarEvent(accountId: string, event: MacEventRaw): CalendarEvent {
   // eventIdentifier is shared by every occurrence of a series; occurrenceDate is this
   // occurrence's original start, so the ID survives the user moving one occurrence. Some
@@ -124,7 +185,8 @@ export function toMacCalendarEvent(accountId: string, event: MacEventRaw): Calen
     autoRecord: 'off',
     syncedAt: Date.now(),
     calendarId: event.calendarId,
-    iCalUid: event.externalIdentifier
+    iCalUid: event.externalIdentifier,
+    ...macSelfFields(event)
   }
 }
 

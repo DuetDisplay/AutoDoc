@@ -70,6 +70,30 @@ static NSString *EventStatusString(EKEventStatus s) {
   }
 }
 
+// The attendee's answer. All eight EKParticipantStatus values are reported; the app decides
+// what each means.
+static NSString *ParticipantStatusString(EKParticipantStatus s) {
+  switch (s) {
+    case EKParticipantStatusPending:
+      return @"pending";
+    case EKParticipantStatusAccepted:
+      return @"accepted";
+    case EKParticipantStatusDeclined:
+      return @"declined";
+    case EKParticipantStatusTentative:
+      return @"tentative";
+    case EKParticipantStatusDelegated:
+      return @"delegated";
+    case EKParticipantStatusCompleted:
+      return @"completed";
+    case EKParticipantStatusInProcess:
+      return @"inProcess";
+    case EKParticipantStatusUnknown:
+    default:
+      return @"unknown";
+  }
+}
+
 // True when `obj` can be written as JSON. isValidJSONObject only checks types, so also
 // try the real serialization: a string holding a lone surrogate passes the type check
 // but cannot be encoded as UTF-8.
@@ -193,7 +217,8 @@ static NSArray<NSDictionary *> *AttendeeDictionaries(EKEvent *event) {
     [attendees addObject:@{
       @"email" : email,
       @"name" : OrNull(name),
-      @"isCurrentUser" : @(participant.isCurrentUser)
+      @"isCurrentUser" : @(participant.isCurrentUser),
+      @"status" : ParticipantStatusString(participant.participantStatus)
     }];
   }
   return attendees;
@@ -226,6 +251,7 @@ static NSDictionary *EventDictionary(EKEvent *event) {
   NSDate *outputStart = isAllDay ? [[NSCalendar currentCalendar] startOfDayForDate:start] : start;
   NSDate *outputEnd = isAllDay ? AllDayEndDate(start, end) : end;
   NSDate *occurrence = event.occurrenceDate;
+  EKCalendar *calendar = event.calendar;
 
   NSMutableDictionary *dict = [@{
     @"eventIdentifier" : eventIdentifier,
@@ -242,7 +268,14 @@ static NSDictionary *EventDictionary(EKEvent *event) {
     @"url" : OrNull(Truncate(event.URL.absoluteString, kMaxUrlLength)),
     @"location" : OrNull(Truncate(event.location, kMaxLocationLength)),
     @"notes" : OrNull(Truncate(event.notes, kMaxNotesLength)),
-    @"attendees" : AttendeeDictionaries(event)
+    @"attendees" : AttendeeDictionaries(event),
+    @"organizerIsCurrentUser" : @(event.organizer.isCurrentUser),
+    // What the app needs to tell the user's own calendars from a colleague's (see
+    // CalendarDictionary for the meanings).
+    @"calendarType" : @(calendar.type),
+    @"calendarSourceType" : calendar.source ? @(calendar.source.sourceType) : [NSNull null],
+    @"calendarIsSubscribed" : @(calendar.isSubscribed),
+    @"calendarAllowsContentModifications" : @(calendar.allowsContentModifications)
   } mutableCopy];
 
   if (IsSerializable(dict)) return dict;
@@ -253,6 +286,8 @@ static NSDictionary *EventDictionary(EKEvent *event) {
   dict[@"location"] = [NSNull null];
   dict[@"notes"] = [NSNull null];
   dict[@"attendees"] = @[];
+  // Without the attendees the user's own answer is unknown, not "nobody invited".
+  [dict removeObjectForKey:@"organizerIsCurrentUser"];
   if (IsSerializable(dict)) return dict;
 
   return nil;

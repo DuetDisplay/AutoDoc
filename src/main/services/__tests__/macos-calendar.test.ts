@@ -350,6 +350,28 @@ describe('MacosCalendarProvider', () => {
       })
     })
 
+    it('carries what the helper says about the user through the sync', async () => {
+      helper.events.mockResolvedValue({
+        authorization: 'full',
+        events: [
+          event({
+            organizerIsCurrentUser: false,
+            calendarType: 1,
+            calendarSourceType: 3,
+            calendarIsSubscribed: false,
+            calendarAllowsContentModifications: true,
+            attendees: [
+              { email: 'me@company.com', name: 'Me', isCurrentUser: true, status: 'pending' }
+            ]
+          })
+        ]
+      })
+
+      const [mapped] = await provider.fetchUpcomingEvents('acct', { calendarIds: ['cal-work'] })
+
+      expect(mapped).toMatchObject({ selfResponse: 'needs-action', isOrganizer: false })
+    })
+
     it('drops cancelled events and events outside the window', async () => {
       helper.events.mockResolvedValue({
         authorization: 'full',
@@ -508,6 +530,124 @@ describe('toMacCalendarEvent', () => {
     )
     expect(mapped.title).toBe('Untitled')
     expect(mapped.attendees).toEqual(['me@company.com', 'pat@company.com'])
+  })
+})
+
+describe('toMacCalendarEvent: what the event says about the user', () => {
+  const attendees = (status: MacEventRaw['attendees'][number]['status']) => [
+    { email: 'pat@company.com', name: null, isCurrentUser: false, status: 'accepted' as const },
+    { email: 'me@company.com', name: 'Me', isCurrentUser: true, status }
+  ]
+  // A helper that reports the calendar and the organizer: an owned (writable CalDAV) calendar.
+  const owned = {
+    organizerIsCurrentUser: false,
+    calendarType: 1,
+    calendarSourceType: 3,
+    calendarIsSubscribed: false,
+    calendarAllowsContentModifications: true
+  }
+  // A colleague's calendar shared read-only.
+  const shared = { ...owned, calendarAllowsContentModifications: false }
+
+  it.each([
+    ['pending', 'needs-action'],
+    ['inProcess', 'needs-action'],
+    ['completed', 'accepted'],
+    ['accepted', 'accepted'],
+    ['tentative', 'tentative'],
+    ['declined', 'declined'],
+    ['delegated', 'unknown'],
+    ['unknown', 'unknown']
+  ] as const)('maps the user\u2019s participant status %s to %s', (status, expected) => {
+    const mapped = toMacCalendarEvent('acct', event({ ...owned, attendees: attendees(status) }))
+    expect(mapped.selfResponse).toBe(expected)
+    expect(mapped.isOrganizer).toBe(false)
+  })
+
+  it('reads the organizer as accepted when the status gives no answer', () => {
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({ ...owned, organizerIsCurrentUser: true, attendees: attendees('unknown') })
+    )
+    expect(mapped).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+    // A real answer is kept.
+    expect(
+      toMacCalendarEvent(
+        'acct',
+        event({ ...owned, organizerIsCurrentUser: true, attendees: attendees('tentative') })
+      ).selfResponse
+    ).toBe('tentative')
+  })
+
+  it('reads an organizer who has no attendee row as accepted', () => {
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        ...shared,
+        organizerIsCurrentUser: true,
+        attendees: [
+          { email: 'pat@company.com', name: null, isCurrentUser: false, status: 'pending' }
+        ]
+      })
+    )
+    expect(mapped).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+  })
+
+  it('says nothing when guests are listed but none is the user, on an owned calendar', () => {
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        ...owned,
+        attendees: [
+          { email: 'pat@company.com', name: null, isCurrentUser: false, status: 'accepted' }
+        ]
+      })
+    )
+    expect(mapped.selfResponse).toBe('unknown')
+    expect(mapped.isOrganizer).toBeUndefined()
+  })
+
+  it('says not invited when guests are listed but none is the user, on a colleague calendar', () => {
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        ...shared,
+        attendees: [
+          { email: 'pat@company.com', name: null, isCurrentUser: false, status: 'accepted' }
+        ]
+      })
+    )
+    expect(mapped).toMatchObject({ selfResponse: 'not-invited', isOrganizer: false })
+  })
+
+  it('reads an event with no attendees as the user\u2019s own on an owned calendar, not on a shared one', () => {
+    expect(toMacCalendarEvent('acct', event(owned))).toMatchObject({
+      selfResponse: 'accepted',
+      isOrganizer: true
+    })
+    expect(toMacCalendarEvent('acct', event(shared))).toMatchObject({
+      selfResponse: 'not-invited',
+      isOrganizer: false
+    })
+    // Subscribed and birthday calendars are never the user's own.
+    expect(
+      toMacCalendarEvent('acct', event({ ...owned, calendarIsSubscribed: true })).selfResponse
+    ).toBe('not-invited')
+    expect(toMacCalendarEvent('acct', event({ ...owned, calendarType: 4 })).selfResponse).toBe(
+      'not-invited'
+    )
+  })
+
+  it('says nothing for a helper built before the event choice work', () => {
+    const mapped = toMacCalendarEvent(
+      'acct',
+      event({
+        attendees: [{ email: 'me@company.com', name: 'Me', isCurrentUser: true }]
+      })
+    )
+    expect(mapped.selfResponse).toBe('unknown')
+    expect(mapped.isOrganizer).toBeUndefined()
+    expect(toMacCalendarEvent('acct', event()).selfResponse).toBe('unknown')
   })
 })
 
