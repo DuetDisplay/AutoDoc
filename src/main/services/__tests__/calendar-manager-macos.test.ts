@@ -618,6 +618,189 @@ describe('CalendarManager with macOS Calendar (local)', () => {
       })
     })
 
+    describe('when the user asks for a sync', () => {
+      const MARKED = (): CalendarAccount =>
+        macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'], syncIssue: 'reconnect-required' })
+
+      beforeEach(() => {
+        internals(cm).accounts = [MARKED()]
+        helper.events.mockResolvedValue({ authorization: 'full', events: [macEvent('one')] })
+      })
+
+      it('checks once inside the throttle window, so access that was just granted counts', async () => {
+        helper.status.mockResolvedValueOnce({ authorization: 'denied' })
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(NOW + 5_000)
+        // An automatic call is still throttled; the Sync button is not.
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        const events = await cm.fetchAllUpcomingEvents({ userInitiated: true })
+
+        expect(helper.status).toHaveBeenCalledTimes(2)
+        expect(cm.getAccounts()[0].syncIssue).toBeUndefined()
+        expect(events.map((e) => e.externalId)).toEqual(['one'])
+      })
+
+      it('joins a check that is already running instead of starting another', async () => {
+        let answer: (value: { authorization: string }) => void = () => {}
+        helper.status.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+
+        const automatic = cm.fetchAllUpcomingEvents()
+        const forced = cm.fetchAllUpcomingEvents({ userInitiated: true })
+        answer({ authorization: 'full' })
+        await Promise.all([automatic, forced])
+
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        expect(helper.events).toHaveBeenCalledTimes(1)
+      })
+
+      it('checks once even during the back-off, without making it longer or shorter', async () => {
+        helper.status.mockResolvedValue({ authorization: 'full' })
+        helper.events.mockResolvedValue({ authorization: 'denied' })
+        await cm.fetchAllUpcomingEvents() // resumes, fails, marked again: back-off until +5 min
+        expect(helper.status).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(NOW + 60_000)
+        helper.status.mockResolvedValue({ authorization: 'denied' })
+        await cm.fetchAllUpcomingEvents() // automatic: no check
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        await cm.fetchAllUpcomingEvents({ userInitiated: true })
+        expect(helper.status).toHaveBeenCalledTimes(2)
+
+        // The user's check did not restart the back-off from its own time.
+        vi.setSystemTime(NOW + 4 * 60_000)
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(2)
+        vi.setSystemTime(NOW + 5 * 60_000 + 1_000)
+        await cm.fetchAllUpcomingEvents()
+        expect(helper.status).toHaveBeenCalledTimes(3)
+      })
+
+      it('does not check for the user when no account is waiting', async () => {
+        internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'] })]
+
+        await cm.fetchAllUpcomingEvents({ userInitiated: true })
+
+        expect(helper.status).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('the deferred check', () => {
+      const timers = (): Map<string, unknown> =>
+        (cm as unknown as { resumeTimers: Map<string, unknown> }).resumeTimers
+
+      beforeEach(() => {
+        // Every timer this time, not only Date.
+        vi.useRealTimers()
+        vi.useFakeTimers()
+        vi.setSystemTime(NOW)
+        internals(cm).accounts = [
+          macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'], syncIssue: 'reconnect-required' })
+        ]
+        helper.events.mockResolvedValue({ authorization: 'full', events: [macEvent('one')] })
+        helper.status.mockResolvedValueOnce({ authorization: 'denied' })
+      })
+
+      async function throttle(): Promise<void> {
+        await cm.fetchAllUpcomingEvents() // checks: denied
+        await vi.advanceTimersByTimeAsync(1_000)
+        await cm.fetchAllUpcomingEvents() // throttled: schedules the deferred check
+        await cm.fetchAllUpcomingEvents() // throttled again: no second timer
+        await cm.fetchAllUpcomingEvents()
+      }
+
+      it('checks once when the wait ends, resumes the account and publishes', async () => {
+        const published: CalendarEvent[][] = []
+        ;(cm as unknown as { syncCallback: unknown }).syncCallback = (events: CalendarEvent[]) =>
+          published.push(events)
+        await throttle()
+        expect(helper.status).toHaveBeenCalledTimes(1)
+        expect(timers().size).toBe(1)
+        helper.status.mockResolvedValue({ authorization: 'full' })
+
+        await vi.advanceTimersByTimeAsync(30_000)
+
+        expect(helper.status).toHaveBeenCalledTimes(2)
+        expect(cm.getAccounts()[0].syncIssue).toBeUndefined()
+        expect(published).toHaveLength(1)
+        expect(published[0].map((e) => e.externalId)).toEqual(['one'])
+        expect(timers().size).toBe(0)
+
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        expect(helper.status).toHaveBeenCalledTimes(2)
+      })
+
+      it('does not start a loop when access is still off', async () => {
+        helper.status.mockResolvedValue({ authorization: 'denied' })
+        await throttle()
+
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+        expect(helper.status).toHaveBeenCalledTimes(2)
+        expect(timers().size).toBe(0)
+      })
+
+      it('is cleared when the account is disconnected', async () => {
+        await throttle()
+        expect(timers().size).toBe(1)
+
+        await cm.disconnect(MAC_ID)
+        expect(timers().size).toBe(0)
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+        expect(helper.status).toHaveBeenCalledTimes(1)
+      })
+
+      it('is cleared when sync stops', async () => {
+        await throttle()
+
+        cm.stopSync()
+        expect(timers().size).toBe(0)
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+        expect(helper.status).toHaveBeenCalledTimes(1)
+      })
+
+      it('is cleared when the user resumes the account first', async () => {
+        await throttle()
+        helper.status.mockResolvedValue({ authorization: 'full' })
+
+        await cm.fetchAllUpcomingEvents({ userInitiated: true })
+        expect(timers().size).toBe(0)
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+        expect(helper.status).toHaveBeenCalledTimes(2)
+      })
+
+      it('never keeps the app from quitting', async () => {
+        const created: ReturnType<typeof setTimeout>[] = []
+        const real = globalThis.setTimeout
+        vi.useRealTimers()
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(NOW)
+        const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+          ...args: Parameters<typeof setTimeout>
+        ) => {
+          const timer = real(...args)
+          created.push(timer)
+          return timer
+        }) as typeof setTimeout)
+        helper.status.mockReset()
+        helper.status.mockResolvedValue({ authorization: 'denied' })
+
+        await cm.fetchAllUpcomingEvents()
+        vi.setSystemTime(NOW + 1_000)
+        await cm.fetchAllUpcomingEvents()
+
+        expect(created).toHaveLength(1)
+        expect((created[0] as unknown as { hasRef: () => boolean }).hasRef()).toBe(false)
+        cm.stopSync()
+        spy.mockRestore()
+      })
+    })
+
     describe('access that says full but then fails', () => {
       beforeEach(() => {
         internals(cm).accounts = [
@@ -739,6 +922,26 @@ describe('CalendarManager with macOS Calendar (local)', () => {
       expect(consoleText()).not.toContain(EMAIL)
       expect(consoleText()).not.toContain('abc123')
     })
+
+    it.each([
+      ['timeout', 'upcoming'],
+      ['failed', 'recent'],
+      ['not-found', 'upcoming']
+    ] as const)(
+      'names the helper failure code %s, and nothing else, in the %s warning',
+      async (code, kind) => {
+        internals(cm).accounts = [macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'] })]
+        helper.events.mockRejectedValue(new MacCalendarHelperError('events', code))
+
+        if (kind === 'upcoming') await cm.fetchAllUpcomingEvents()
+        else await cm.fetchAllRecentEvents(7)
+
+        const text = consoleText()
+        expect(text).toContain(`CalendarTransientError (helper ${code})`)
+        expect(text).not.toContain('cal-a')
+        expect(text).not.toContain('macOS calendar helper events')
+      }
+    )
 
     it('logs no email or account id when a legacy Google account is migrated', async () => {
       migrateLegacyTokens.mockReturnValue('legacy-account-id')

@@ -86,9 +86,11 @@ export function registerCalendarIpc(
   // Fetches upcoming events for a caller that needs the result. If the accounts or a
   // calendar choice changed while it ran, fetches once more, so the caller never gets
   // (or remembers) events read under the old choice.
-  async function fetchCurrentUpcoming(): Promise<CalendarEvent[]> {
+  async function fetchCurrentUpcoming(userInitiated = false): Promise<CalendarEvent[]> {
     const revision = calendarManager.getAccountRevision()
-    const events = await calendarManager.fetchAllUpcomingEvents()
+    const events = await calendarManager.fetchAllUpcomingEvents(
+      userInitiated ? { userInitiated } : undefined
+    )
     if (calendarManager.getAccountRevision() === revision) return events
     return calendarManager.fetchAllUpcomingEvents()
   }
@@ -260,7 +262,8 @@ export function registerCalendarIpc(
       return enriched
     }
 
-    const events = await fetchCurrentUpcoming()
+    // The Sync button: the user asked for fresh events, so access that was just granted counts.
+    const events = await fetchCurrentUpcoming(true)
     const enriched = publishEvents(events)
     return enriched
   })

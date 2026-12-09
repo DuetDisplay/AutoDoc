@@ -668,6 +668,34 @@ describe('calendar IPC', () => {
     })
   })
 
+  describe('which reads count as the user asking', () => {
+    const run = async (channel: string): Promise<ReturnType<typeof vi.fn>> => {
+      const fetchAllUpcomingEvents = vi.fn(async () => [])
+      registerCalendarIpc({
+        ...managerStatusStubs(),
+        fetchAllUpcomingEvents,
+        getAccountRevision: () => 0
+      } as unknown as CalendarManager)
+      const handler = handle.mock.calls.find(
+        ([name]) => name === channel
+      )![1] as () => Promise<void>
+      await handler()
+      return fetchAllUpcomingEvents
+    }
+
+    it('treats calendar:sync, the Sync button, as the user asking', async () => {
+      const fetch = await run('calendar:sync')
+
+      expect(fetch).toHaveBeenCalledWith({ userInitiated: true })
+    })
+
+    it('does not treat opening Upcoming (calendar:get-events) as the user asking', async () => {
+      const fetch = await run('calendar:get-events')
+
+      expect(fetch).toHaveBeenCalledWith(undefined)
+    })
+  })
+
   describe('accounts that change on their own', () => {
     it('pushes the full account list to every window', () => {
       const manager = managerStatusStubs()

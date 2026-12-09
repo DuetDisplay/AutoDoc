@@ -4,6 +4,7 @@ import { GoogleCalendarProvider } from './calendar'
 import { MicrosoftCalendarProvider } from './microsoft-calendar'
 import { LocalOutlookCalendarProvider } from './local-outlook-calendar'
 import { MacosCalendarProvider } from './macos-calendar'
+import { MacCalendarHelperError } from './mac-calendar-helper'
 import { MAX_SELECTED_CALENDARS, type CalendarProvider } from './calendar-types'
 import {
   dedupeCalendarEvents,
@@ -74,9 +75,16 @@ function ageBucket(seconds: number | undefined): string {
   return seconds <= 300 ? '61-300s' : 'over-300s'
 }
 
-/** The error's class name only: messages and causes can carry calendar and request details. */
+/**
+ * The error's class name, and the macOS helper's failure code (timeout, failed, not-found, ...)
+ * when that is the cause. Enums only: messages and causes can carry calendar and request details.
+ */
 function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : 'unknown'
+  if (!(error instanceof Error)) return 'unknown'
+  const cause = (error as Error & { cause?: unknown }).cause
+  return cause instanceof MacCalendarHelperError
+    ? `${error.name} (helper ${cause.code})`
+    : error.name
 }
 
 function choiceKeyOf(account: CalendarAccount): string {
@@ -118,6 +126,8 @@ export class CalendarManager {
   // account, the earliest time its provider may be asked again.
   private resumeInFlight: Promise<boolean> | null = null
   private resumeNotBefore = new Map<string, number>()
+  // One deferred check per account that an automatic call found throttled.
+  private resumeTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private lastResumedAt = new Map<string, number>()
   // Accounts whose current sync issue was already reported, until they read events again.
   private reportedSyncIssues = new Map<string, string>()
@@ -197,6 +207,7 @@ export class CalendarManager {
     if (alwaysDeleteFile) {
       this.clearStarting(accountId)
       this.resumeNotBefore.delete(accountId)
+      this.clearDeferredCheck(accountId)
       this.lastResumedAt.delete(accountId)
       this.reportedSyncIssues.delete(accountId)
     }
@@ -442,11 +453,18 @@ export class CalendarManager {
     this.emitStatusesIfChanged()
   }
 
-  async fetchAllUpcomingEvents(): Promise<CalendarEvent[]> {
+  /**
+   * `userInitiated` is for a read the user asked for (the Sync button): it checks once whether
+   * access is back even inside the throttle window or the back-off, so a user who just allowed
+   * access is not made to wait.
+   */
+  async fetchAllUpcomingEvents(
+    options: { userInitiated?: boolean } = {}
+  ): Promise<CalendarEvent[]> {
     // An account whose permission was turned back on rejoins before anything is read, so no
     // caller leaves it out. Awaited only when there is such an account: the usual path must start
     // its provider reads in the same turn.
-    const check = this.checkResumableAccounts()
+    const check = this.checkResumableAccounts(options.userInitiated === true)
     // Only the caller that started the check publishes; the others wait for it and read.
     if (check && (await check.promise) && check.started) this.publishAfterResume()
     return this.fetchAllUpcomingEventsShared()
@@ -556,7 +574,7 @@ export class CalendarManager {
         // Name only: the message can carry request details.
         console.warn(
           `Transient calendar fetch failure (${account.provider}, account ${i}):`,
-          reason instanceof Error ? reason.name : 'unknown'
+          errorName(reason)
         )
         const record = mayStore(i)
         const notReady =
@@ -595,6 +613,9 @@ export class CalendarManager {
     this.statuses.delete(account.id)
     this.reportedSyncIssues.delete(account.id)
     this.lastResumedAt.delete(account.id)
+    // Healthy again: an old back-off must not delay the next real recovery.
+    this.resumeNotBefore.delete(account.id)
+    this.clearDeferredCheck(account.id)
     // Not awaited: a slow disk must not hold up the sync. Never rejects.
     if (provider?.persistsLastGood) void this.savedEvents.save(account.id, events, syncedAt)
   }
@@ -792,21 +813,62 @@ export class CalendarManager {
    * Starts a check of the resumable accounts that are due, or joins the one running, or returns
    * null when there is nothing to wait for (so the usual path starts its reads in the same turn).
    * Callers share one check, and an account is asked about at most once per interval, so many
-   * callers never start many helper processes.
+   * callers never start many helper processes. A forced check (the user pressed Sync) ignores
+   * the interval and the back-off but keeps them for the calls that follow. An automatic call
+   * that finds an account throttled schedules one check for when the wait ends.
    */
-  private checkResumableAccounts(): { promise: Promise<boolean>; started: boolean } | null {
+  private checkResumableAccounts(
+    force = false
+  ): { promise: Promise<boolean>; started: boolean } | null {
     if (this.resumeInFlight) return { promise: this.resumeInFlight, started: false }
     const now = Date.now()
-    const due = this.resumableAccounts().filter(
-      (account) => now >= (this.resumeNotBefore.get(account.id) ?? 0)
-    )
+    const resumable = this.resumableAccounts()
+    const due = force
+      ? resumable
+      : resumable.filter((account) => now >= (this.resumeNotBefore.get(account.id) ?? 0))
+    if (!force) {
+      for (const account of resumable) {
+        if (!due.includes(account)) this.scheduleDeferredCheck(account.id)
+      }
+    }
     if (due.length === 0) return null
-    for (const account of due) this.resumeNotBefore.set(account.id, now + RESUME_CHECK_INTERVAL_MS)
+    for (const account of due) {
+      // Never earlier than a back-off that is already running.
+      const until = Math.max(
+        this.resumeNotBefore.get(account.id) ?? 0,
+        now + RESUME_CHECK_INTERVAL_MS
+      )
+      this.resumeNotBefore.set(account.id, until)
+    }
     const promise: Promise<boolean> = this.resumeRecoveredAccounts(due).finally(() => {
       if (this.resumeInFlight === promise) this.resumeInFlight = null
     })
     this.resumeInFlight = promise
     return { promise, started: true }
+  }
+
+  /** One check, when a throttled account may be asked again. Never keeps the app from quitting. */
+  private scheduleDeferredCheck(accountId: string): void {
+    if (this.resumeTimers.has(accountId)) return
+    const wait = Math.max(0, (this.resumeNotBefore.get(accountId) ?? 0) - Date.now())
+    const timer = setTimeout(() => {
+      this.resumeTimers.delete(accountId)
+      const check = this.checkResumableAccounts()
+      if (!check) return
+      void check.promise
+        .then((resumed) => {
+          if (resumed && check.started) this.publishAfterResume()
+        })
+        .catch(() => undefined)
+    }, wait)
+    timer.unref?.()
+    this.resumeTimers.set(accountId, timer)
+  }
+
+  private clearDeferredCheck(accountId: string): void {
+    const timer = this.resumeTimers.get(accountId)
+    if (timer) clearTimeout(timer)
+    this.resumeTimers.delete(accountId)
   }
 
   /**
@@ -827,6 +889,7 @@ export class CalendarManager {
       if (!this.isLive(candidate.id)) continue
       this.updateAccount(candidate.id, { syncIssue: undefined })
       this.lastResumedAt.set(candidate.id, Date.now())
+      this.clearDeferredCheck(candidate.id)
       this.accountsListener?.(this.getAccounts())
       logAutodocEvent({
         area: 'calendar',
@@ -1004,6 +1067,8 @@ export class CalendarManager {
   stopSync(): void {
     for (const retry of this.quickRetries.values()) if (retry.timer) clearTimeout(retry.timer)
     this.quickRetries.clear()
+    for (const timer of this.resumeTimers.values()) clearTimeout(timer)
+    this.resumeTimers.clear()
     if (this.syncInterval) {
       clearInterval(this.syncInterval)
       this.syncInterval = null
