@@ -146,7 +146,28 @@ export interface CalendarEvent {
   calendarId?: string | null
   /** The iCalendar UID, when the provider exposes one. */
   iCalUid?: string | null
+  /**
+   * The user's own answer to this event. Missing means `unknown`, which counts for nothing
+   * either way. `not-invited` means the event is on a calendar the user ticked (a colleague's)
+   * and the user is neither an attendee nor the organizer. A personal event on the user's own
+   * calendar is `accepted` with `isOrganizer`.
+   */
+  selfResponse?: CalendarSelfResponse
+  /** The user organised this event. */
+  isOrganizer?: boolean
+  /** The organizer cancelled the event but the calendar still lists it. */
+  isCancelled?: boolean
+  /** A focus time, out-of-office or working-location block rather than a meeting. */
+  isBlock?: boolean
 }
+
+export type CalendarSelfResponse =
+  | 'accepted'
+  | 'tentative'
+  | 'needs-action'
+  | 'declined'
+  | 'not-invited'
+  | 'unknown'
 
 export interface MeetingSegments {
   decisions: Segment[]
