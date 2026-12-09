@@ -144,23 +144,17 @@ export class CalendarManager {
 
       const account = await provider.connect()
       const accountTokens = this.getAccountTokens(account.id)
-      const replacedAccounts = this.accounts.filter((existing) =>
+      const isReplaced = (existing: CalendarAccount): boolean =>
         isSameCalendarAccount(existing, account, this.getAccountTokens(existing.id), accountTokens)
-      )
-      for (const existing of replacedAccounts) {
+      for (const existing of this.accounts.filter(isReplaced)) {
         const existingProvider = this.providers.get(existing.provider)
         await existingProvider?.disconnect(existing.id)
       }
 
-      this.accounts = this.accounts.filter(
-        (existing) =>
-          !isSameCalendarAccount(
-            existing,
-            account,
-            this.getAccountTokens(existing.id),
-            accountTokens
-          )
-      )
+      // Read the replaced accounts after the awaits above: a choice saved while the old
+      // account was disconnecting must still be carried over.
+      const replacedAccounts = this.accounts.filter(isReplaced)
+      this.accounts = this.accounts.filter((existing) => !isReplaced(existing))
       // Reconnecting creates a new account ID. Keep the calendars the user chose, or
       // reconnecting (for example to grant a new scope) would quietly reset the choice.
       // Saved IDs that no longer exist are harmless: fetches skip them and listCalendars
@@ -191,7 +185,7 @@ export class CalendarManager {
    */
   async listCalendars(accountId: string): Promise<CalendarChoiceList> {
     const account = this.accounts.find((a) => a.id === accountId)
-    if (!account) throw new Error(`Unknown calendar account: ${accountId}`)
+    if (!account) throw new Error('Unknown calendar account')
     const provider = this.providers.get(account.provider)
     if (!provider?.listCalendars) return { status: 'unsupported' }
 
@@ -202,16 +196,17 @@ export class CalendarManager {
     const defaults = result.calendars.filter((c) => c.defaultSelected).map((c) => c.id)
     // Read the account again: the await above may have let the choice change.
     const current = this.accounts.find((a) => a.id === accountId)
-    if (!current) throw new Error(`Unknown calendar account: ${accountId}`)
+    if (!current) throw new Error('Unknown calendar account')
     const saved = current.selectedCalendarIds
     const live = saved?.filter((id) => known.has(id))
     if (saved && saved.length > 0 && live && live.length === 0) {
+      const fallback = defaults.slice(0, MAX_SELECTED_CALENDARS)
       this.updateAccount(accountId, {
         // Google's default is "unset" (primary only); never save an empty choice.
         selectedCalendarIds:
-          current.provider === 'google' || defaults.length === 0 ? undefined : defaults
+          current.provider === 'google' || fallback.length === 0 ? undefined : fallback
       })
-      return { ...result, selectedIds: defaults }
+      return { ...result, selectedIds: fallback }
     }
     return { ...result, selectedIds: live && live.length > 0 ? live : defaults }
   }
@@ -221,6 +216,12 @@ export class CalendarManager {
     const ids = [...new Set(calendarIds.filter((id) => typeof id === 'string' && id.trim()))]
     if (ids.length === 0) throw new Error('Choose at least one calendar.')
     if (ids.length > MAX_SELECTED_CALENDARS) throw new Error('Too many calendars selected.')
+    // Providers without a calendar list ignore the option, so a saved choice would only mislead.
+    const account = this.accounts.find((a) => a.id === accountId)
+    if (!account) throw new Error('Unknown calendar account')
+    if (!this.providers.get(account.provider)?.listCalendars) {
+      throw new Error('This account does not support choosing calendars.')
+    }
     return this.updateAccount(accountId, { selectedCalendarIds: ids })
   }
 
@@ -478,7 +479,7 @@ export class CalendarManager {
    */
   private updateAccount(accountId: string, patch: Partial<CalendarAccount>): CalendarAccount {
     const existing = this.accounts.find((a) => a.id === accountId)
-    if (!existing) throw new Error(`Unknown calendar account: ${accountId}`)
+    if (!existing) throw new Error('Unknown calendar account')
     const updated: CalendarAccount = { ...existing, ...patch }
     for (const key of Object.keys(patch) as (keyof CalendarAccount)[]) {
       if (patch[key] === undefined) delete (updated as Partial<CalendarAccount>)[key]

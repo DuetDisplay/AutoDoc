@@ -178,7 +178,10 @@ describe('calendar IPC', () => {
       const fetch = vi.fn().mockResolvedValue(events)
       const onUpdate = vi.fn()
       const publish = registerCalendarIpc(
-        { fetchAllUpcomingEvents: fetch } as unknown as CalendarManager,
+        {
+          fetchAllUpcomingEvents: fetch,
+          getAccountRevision: () => 0
+        } as unknown as CalendarManager,
         onUpdate
       )
       const getEvents = handle.mock.calls.find(([channel]) => channel === 'calendar:get-events')![1]
@@ -254,6 +257,112 @@ describe('calendar IPC', () => {
       await expect(handler('calendar:list-calendars')({}, 'a1')).resolves.toBe(list)
 
       expect(manager.listCalendars).toHaveBeenCalledWith('a1')
+    })
+
+    it('refreshes the events when listing repaired a choice whose calendars were all gone', async () => {
+      let revision = 0
+      const { manager, asManager } = managerWith({
+        getAccountRevision: vi.fn(() => revision),
+        listCalendars: vi.fn(async () => {
+          revision++ // the repair saved a new choice
+          return { status: 'ok', calendars: [], selectedIds: [] }
+        })
+      })
+      registerCalendarIpc(asManager)
+
+      await handler('calendar:list-calendars')({}, 'a1')
+      await flush()
+
+      expect(manager.fetchAllUpcomingEvents).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [])
+    })
+
+    it('does not refresh the events when listing changed nothing', async () => {
+      const { manager, asManager } = managerWith({
+        listCalendars: vi.fn(async () => ({ status: 'ok', calendars: [], selectedIds: [] }))
+      })
+      registerCalendarIpc(asManager)
+
+      await handler('calendar:list-calendars')({}, 'a1')
+      await flush()
+
+      expect(manager.fetchAllUpcomingEvents).not.toHaveBeenCalled()
+    })
+
+    it('does not publish a disconnect refresh that a newer change overtook', async () => {
+      const fetch = Promise.withResolvers<CalendarEvent[]>()
+      const { manager, asManager, bumpRevision } = managerWith({
+        fetchAllUpcomingEvents: vi.fn(() => fetch.promise),
+        disconnect: vi.fn(async () => {}),
+        stopSync: vi.fn()
+      })
+      registerCalendarIpc(asManager)
+
+      const disconnecting = handler('calendar:disconnect')({}, 'a1')
+      await flush()
+      expect(manager.fetchAllUpcomingEvents).toHaveBeenCalledTimes(1)
+      bumpRevision() // the user changed a calendar choice meanwhile
+      fetch.resolve([{ id: 'stale' } as CalendarEvent])
+      await disconnecting
+
+      expect(send).not.toHaveBeenCalledWith('calendar:events-updated', expect.anything())
+      expect(send).toHaveBeenCalledWith('calendar:connection-changed', false)
+    })
+
+    it('fetches again for calendar:sync when a choice changed during the fetch', async () => {
+      const first = Promise.withResolvers<CalendarEvent[]>()
+      const { manager, asManager, bumpRevision } = managerWith({
+        fetchAllUpcomingEvents: vi
+          .fn()
+          .mockReturnValueOnce(first.promise)
+          .mockResolvedValueOnce([{ id: 'fresh' } as CalendarEvent])
+      })
+      registerCalendarIpc(asManager)
+
+      const syncing = handler('calendar:sync')({})
+      bumpRevision()
+      first.resolve([{ id: 'stale' } as CalendarEvent])
+      const result = await syncing
+
+      expect(manager.fetchAllUpcomingEvents).toHaveBeenCalledTimes(2)
+      expect(result).toEqual([expect.objectContaining({ id: 'fresh' })])
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'fresh' })
+      ])
+    })
+
+    it('never returns or remembers pre-change events from calendar:get-events', async () => {
+      const first = Promise.withResolvers<CalendarEvent[]>()
+      const { manager, asManager, bumpRevision } = managerWith({
+        fetchAllUpcomingEvents: vi
+          .fn()
+          .mockReturnValueOnce(first.promise)
+          .mockResolvedValueOnce([{ id: 'fresh' } as CalendarEvent])
+      })
+      registerCalendarIpc(asManager)
+
+      const reading = handler('calendar:get-events')({})
+      bumpRevision()
+      first.resolve([{ id: 'stale' } as CalendarEvent])
+      const result = await reading
+
+      expect(manager.fetchAllUpcomingEvents).toHaveBeenCalledTimes(2)
+      expect(result).toEqual([expect.objectContaining({ id: 'fresh' })])
+      // set-auto-record republishes what was remembered.
+      handler('calendar:set-auto-record')({}, 'fresh', null, 'once')
+      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'fresh' })
+      ])
+    })
+
+    it('does not fetch again when nothing changed during calendar:get-events', async () => {
+      const { manager, asManager } = managerWith()
+      registerCalendarIpc(asManager)
+
+      await handler('calendar:get-events')({})
+
+      expect(manager.fetchAllUpcomingEvents).toHaveBeenCalledTimes(1)
     })
 
     it('rejects a calendar list request without an account id', async () => {

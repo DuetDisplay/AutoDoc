@@ -63,6 +63,16 @@ export function registerCalendarIpc(
     }
   }
 
+  // Fetches upcoming events for a caller that needs the result. If the accounts or a
+  // calendar choice changed while it ran, fetches once more, so the caller never gets
+  // (or remembers) events read under the old choice.
+  async function fetchCurrentUpcoming(): Promise<CalendarEvent[]> {
+    const revision = calendarManager.getAccountRevision()
+    const events = await calendarManager.fetchAllUpcomingEvents()
+    if (calendarManager.getAccountRevision() === revision) return events
+    return calendarManager.fetchAllUpcomingEvents()
+  }
+
   ipcMain.handle('calendar:connect', async (_event, providerType: CalendarProviderType) => {
     if (isE2E) {
       const account = connectE2ECalendar(providerType)
@@ -132,8 +142,7 @@ export function registerCalendarIpc(
     }
 
     // Push updated events to renderer
-    const events = await calendarManager.fetchAllUpcomingEvents()
-    publishEvents(events)
+    await publishLatestUpcoming('disconnected')
     const connected = calendarManager.getAccounts().length > 0
     pushConnectionStatus(connected)
     onConnectionChanged?.(connected)
@@ -161,7 +170,14 @@ export function registerCalendarIpc(
   ipcMain.handle('calendar:list-calendars', async (_event, accountId: unknown) => {
     if (typeof accountId !== 'string') throw new Error('Invalid calendar account')
     if (isE2E) return getE2ECalendarChoices(accountId)
-    return calendarManager.listCalendars(accountId)
+    const revision = calendarManager.getAccountRevision()
+    const result = await calendarManager.listCalendars(accountId)
+    // Listing repairs a choice whose calendars have all disappeared. Events read under
+    // the dead choice are on screen, so refresh them.
+    if (calendarManager.getAccountRevision() !== revision) {
+      void publishLatestUpcoming('selection-repaired')
+    }
+    return result
   })
 
   ipcMain.handle(
@@ -189,7 +205,7 @@ export function registerCalendarIpc(
       return rememberEvents(getE2ECalendarEvents())
     }
 
-    const events = await calendarManager.fetchAllUpcomingEvents()
+    const events = await fetchCurrentUpcoming()
     return rememberEvents(events)
   })
 
@@ -199,7 +215,7 @@ export function registerCalendarIpc(
       return enriched
     }
 
-    const events = await calendarManager.fetchAllUpcomingEvents()
+    const events = await fetchCurrentUpcoming()
     const enriched = publishEvents(events)
     return enriched
   })

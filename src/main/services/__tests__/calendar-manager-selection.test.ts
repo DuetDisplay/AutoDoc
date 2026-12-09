@@ -197,8 +197,56 @@ describe('CalendarManager calendar selection', () => {
       await expect(cm.listCalendars('a1')).resolves.toEqual({ status: 'unsupported' })
     })
 
-    it('rejects an unknown account', async () => {
+    it('caps the fallback it saves at the calendar limit', async () => {
+      useProvider('microsoft')
+      const many = Array.from({ length: MAX_SELECTED_CALENDARS + 5 }, (_, i) =>
+        choice(`cal-${i}`, true)
+      )
+      listCalendars.mockResolvedValue({ status: 'ok', calendars: many, selectedIds: [] })
+      internals(cm).accounts = [
+        account('m1', { provider: 'microsoft', selectedCalendarIds: ['gone'] })
+      ]
+
+      const result = await cm.listCalendars('m1')
+
+      expect(savedAccounts()[0].selectedCalendarIds).toHaveLength(MAX_SELECTED_CALENDARS)
+      expect(result).toMatchObject({ status: 'ok' })
+      expect((result as { selectedIds: string[] }).selectedIds).toHaveLength(MAX_SELECTED_CALENDARS)
+    })
+
+    it('judges the choice as it is when the provider answers, not when it was asked', async () => {
+      const pending = Promise.withResolvers<CalendarChoiceList>()
+      listCalendars.mockReturnValueOnce(pending.promise)
+      internals(cm).accounts = [account('a1', { selectedCalendarIds: ['gone'] })]
+
+      const listing = cm.listCalendars('a1')
+      await cm.setSelectedCalendars('a1', ['work'])
+      pending.resolve({
+        status: 'ok',
+        calendars: [choice('primary', true), choice('work')],
+        selectedIds: []
+      })
+
+      // The newer choice is live, so it must be reported and kept, not "repaired" to the defaults.
+      await expect(listing).resolves.toMatchObject({ status: 'ok', selectedIds: ['work'] })
+      expect(internals(cm).accounts[0].selectedCalendarIds).toEqual(['work'])
+    })
+
+    it('rejects when the account is disconnected while the provider lists', async () => {
+      const pending = Promise.withResolvers<CalendarChoiceList>()
+      listCalendars.mockReturnValueOnce(pending.promise)
+
+      const listing = cm.listCalendars('a1')
+      await cm.disconnect('a1')
+      pending.resolve({ status: 'ok', calendars: [choice('primary', true)], selectedIds: [] })
+
+      await expect(listing).rejects.toThrow('Unknown calendar account')
+    })
+
+    it('rejects an unknown account without echoing its id', async () => {
       await expect(cm.listCalendars('missing')).rejects.toThrow('Unknown calendar account')
+      const error = await cm.listCalendars('secret-id').catch((e: Error) => e)
+      expect((error as Error).message).not.toContain('secret-id')
     })
   })
 
@@ -244,10 +292,23 @@ describe('CalendarManager calendar selection', () => {
       expect(updated.selectedCalendarIds).toHaveLength(MAX_SELECTED_CALENDARS)
     })
 
-    it('rejects an unknown account', async () => {
+    it('rejects an unknown account without echoing its id', async () => {
       await expect(cm.setSelectedCalendars('missing', ['primary'])).rejects.toThrow(
         'Unknown calendar account'
       )
+      const error = await cm.setSelectedCalendars('secret-id', ['primary']).catch((e: Error) => e)
+      expect((error as Error).message).not.toContain('secret-id')
+    })
+
+    it('rejects an account whose provider cannot list calendars', async () => {
+      useProvider('microsoft', false)
+      internals(cm).accounts = [account('m1', { provider: 'microsoft' })]
+      const revision = cm.getAccountRevision()
+
+      await expect(cm.setSelectedCalendars('m1', ['primary'])).rejects.toThrow('does not support')
+
+      expect(cm.getAccountRevision()).toBe(revision)
+      expect(internals(cm).accounts[0].selectedCalendarIds).toBeUndefined()
     })
 
     it('does not share an in-flight fetch that started under the old choice', async () => {
@@ -277,6 +338,20 @@ describe('CalendarManager calendar selection', () => {
       expect(cm.getAccounts()).toHaveLength(1)
       expect(cm.getAccounts()[0].selectedCalendarIds).toEqual(['primary', 'work'])
       expect(savedAccounts()[0].selectedCalendarIds).toEqual(['primary', 'work'])
+    })
+
+    it('carries a choice saved while the old account was disconnecting', async () => {
+      internals(cm).accounts = [account('a1', { selectedCalendarIds: ['primary'] })]
+      connectResult = account('a2', { email: 'a1@example.test' })
+      const provider = internals(cm).providers.get('google') as { disconnect: unknown }
+      provider.disconnect = vi.fn(async () => {
+        await cm.setSelectedCalendars('a1', ['work'])
+      })
+
+      const connected = await cm.connect('google')
+
+      expect(connected.selectedCalendarIds).toEqual(['work'])
+      expect(savedAccounts()[0].selectedCalendarIds).toEqual(['work'])
     })
 
     it('leaves the choice unset when the replaced account had none', async () => {

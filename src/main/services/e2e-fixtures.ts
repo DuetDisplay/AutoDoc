@@ -183,7 +183,7 @@ export function setE2ESelectedCalendars(accountId: string, calendarIds: string[]
   if (ids.length > MAX_SELECTED_CALENDARS) throw new Error('Too many calendars selected.')
 
   const existing = calendarAccounts.find((account) => account.id === accountId)
-  if (!existing) throw new Error(`Unknown calendar account: ${accountId}`)
+  if (!existing) throw new Error('Unknown calendar account')
   const updated: CalendarAccount = { ...existing, selectedCalendarIds: ids }
   calendarAccounts = calendarAccounts.map((account) =>
     account.id === accountId ? updated : account
