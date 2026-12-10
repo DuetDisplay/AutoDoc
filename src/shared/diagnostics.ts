@@ -67,7 +67,8 @@ export const PERSISTENT_RECORDING_DIAGNOSTIC_ACTIONS: ReadonlySet<string> = new 
   'auto_record_decision',
   'auto_record_start_outcome',
   'recording_picker_opened',
-  'recording_picker_result'
+  'recording_picker_result',
+  'recording_window_hint_inferred'
 ])
 
 /** True when a renderer diagnostic action is copied into the app log in the main process. */
