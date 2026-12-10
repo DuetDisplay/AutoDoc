@@ -535,11 +535,24 @@ describe('App', () => {
       ])
     })
 
+    it('records the native Zoom call window rather than the idle Zoom home window', async () => {
+      const { api } = await setup()
+      recordingMocks.fetchSources.mockResolvedValue([
+        { id: 'window:1', name: 'Zoom Meeting', thumbnailDataUrl: '' },
+        { id: 'window:2', name: 'Zoom Workplace', thumbnailDataUrl: '' }
+      ])
+      act(() => api.emit('detection:auto-record', { ...payload, providerId: 'zoom' }))
+      await advanceAutoRecordWait(0)
+
+      expect(recordingMocks.handleStart).toHaveBeenCalledTimes(1)
+      expect(recordingMocks.handleStart.mock.calls[0][0]).toBe('window:1')
+    })
+
     it('keeps the immediate behaviour for other providers', async () => {
       const { api, decisions } = await setup()
       recordingMocks.fetchSources.mockResolvedValue([
         { id: 'window:1', name: 'Zoom Call (Sprint)', thumbnailDataUrl: '' },
-        { id: 'window:2', name: 'Zoom Workplace', thumbnailDataUrl: '' }
+        { id: 'window:2', name: 'Zoom Chat (Team)', thumbnailDataUrl: '' }
       ])
       act(() => api.emit('detection:auto-record', { ...payload, providerId: 'zoom' }))
       await advanceAutoRecordWait(0)

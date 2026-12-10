@@ -36,6 +36,7 @@ export interface AutoRecordCandidateDiagnostics {
   meetingPattern: boolean
   browser: boolean
   nativeCallWindow: boolean
+  genericAppWindow: boolean
   slackHuddleName: boolean
   slackMainWindowName: boolean
   slackPreviewWindowName: boolean
@@ -83,6 +84,7 @@ const BROWSER_NAME_PATTERNS = [
 ]
 
 const SLACK_MAIN_WINDOW_PENALTY = 60
+const GENERIC_APP_WINDOW_PENALTY = 15
 
 const GENERIC_PROVIDER_WINDOW_NAMES = new Set([
   'slack',
@@ -139,6 +141,7 @@ export function chooseAutoRecordSource(
         meetingPattern: false,
         browser: false,
         nativeCallWindow: false,
+        genericAppWindow: false,
         slackHuddleName: false,
         slackMainWindowName: false,
         slackPreviewWindowName: false,
@@ -195,6 +198,13 @@ export function chooseAutoRecordSource(
         score += 25
         features.nativeCallWindow = true
         if (method === 'none') method = 'meeting_pattern'
+      }
+
+      // An idle app home window ("Zoom Workplace") is not a call: rank it below real call or
+      // browser windows. It stays selectable when it is the only candidate.
+      if (isGenericAppWindowName(source.name)) {
+        score -= GENERIC_APP_WINDOW_PENALTY
+        features.genericAppWindow = true
       }
 
       // Browser names are only a fallback: a window that already matched the provider hint or a
@@ -567,8 +577,12 @@ export function inferMeetingAppHintFromSources(sources: RecordingSource[]): {
   let windowsConsidered = 0
   for (const source of sources) {
     if (source.id.startsWith('screen:')) continue
-    const name = normalizeWindowName(source.name).replace(/\u200b/g, '')
-    if (GENERIC_PROVIDER_WINDOW_NAMES.has(name)) continue
+    if (isGenericAppWindowName(source.name)) continue
+    // Only real meeting windows count: a title that merely contains an app word (a Notion page
+    // "Teams roadmap", a Slack channel view) must not add an app or invent one.
+    if (!isMeetingPatternMatch(source.name)) continue
+    const slackKind = getSlackWindowKind(source.name)
+    if (slackKind === 'main' || slackKind === 'preview') continue
     windowsConsidered++
     const app = inferProviderHintFromSourceName(source.name)
     if (app) apps.add(app)
@@ -578,6 +592,10 @@ export function inferMeetingAppHintFromSources(sources: RecordingSource[]): {
     distinctApps: apps.size,
     windowsConsidered
   }
+}
+
+function isGenericAppWindowName(name: string): boolean {
+  return GENERIC_PROVIDER_WINDOW_NAMES.has(normalizeWindowName(name).replace(/\u200b/g, ''))
 }
 
 function normalizeWindowName(name: string): string {
