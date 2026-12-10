@@ -2633,18 +2633,21 @@ app.on('before-quit', (event) => {
   if (!safeQuit.beforeQuit(event)) return
   isQuitting = true
   markQuitAllowed()
-  ollamaPostWakeScheduler?.cancel()
-  ollamaManager?.stop()
-  shutdownTranscriptionWorker?.()
-  stopRecordingMediaHttpServer()
-  // Armed last: the synchronous cleanup above can take seconds and is not a stalled quit.
-  safeQuit.startStallTimer()
+  try {
+    ollamaPostWakeScheduler?.cancel()
+    ollamaManager?.stop()
+    shutdownTranscriptionWorker?.()
+    stopRecordingMediaHttpServer()
+  } finally {
+    // Armed last: the synchronous cleanup above can take seconds and is not a stalled quit, but
+    // it must be armed even if a cleanup step throws.
+    safeQuit.startStallTimer()
+  }
 })
 ;(app as unknown as { on(event: 'before-quit-for-update', listener: () => void): void }).on(
   'before-quit-for-update',
   () => {
     isQuitting = true
-    beginAppShutdown()
     ollamaPostWakeScheduler?.cancel()
   }
 )

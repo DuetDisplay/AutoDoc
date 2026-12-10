@@ -122,6 +122,9 @@ function reportUpdaterError(message: string, err: unknown): void {
 }
 
 function safeCheckForUpdates(): void {
+  // A failed check while an install is pending would run failInstall() and cancel a healthy
+  // install, so no check starts until it succeeds or fails.
+  if (installInFlight) return
   try {
     void Promise.resolve(autoUpdater.checkForUpdates()).catch((err) => {
       reportUpdaterError('Auto-updater failed to check for updates', err)
@@ -254,6 +257,8 @@ export function checkForUpdates(): void {
 }
 
 export function installUpdate(): void {
+  // Only a downloaded update can be installed; this also refuses a second install in flight.
+  if (currentStatus.state !== 'downloaded') return
   try {
     const installBlockedReason = getInstallBlockReason?.()
     if (installBlockedReason) {
