@@ -84,7 +84,11 @@ const BROWSER_NAME_PATTERNS = [
 ]
 
 const SLACK_MAIN_WINDOW_PENALTY = 60
-const GENERIC_APP_WINDOW_PENALTY = 15
+/** Score lead the best window needs over the runner-up for high confidence. */
+export const HIGH_CONFIDENCE_SCORE_GAP = 15
+// Must stay below HIGH_CONFIDENCE_SCORE_GAP: a bigger demotion would let any other window that
+// merely mentions the app (a chat view, a search tab) beat the idle window with high confidence.
+export const GENERIC_APP_WINDOW_PENALTY = 10
 
 const GENERIC_PROVIDER_WINDOW_NAMES = new Set([
   'slack',
@@ -276,7 +280,10 @@ export function chooseAutoRecordSource(
   // window outlives the huddle. Neither may ever be recorded without the user choosing it.
   const bestIsSlackNonMeeting =
     best.features.slackMainWindowName || best.features.slackPreviewWindowName
-  const confidence = best.score >= 90 && scoreGap >= 15 && !bestIsSlackNonMeeting ? 'high' : 'low'
+  const confidence =
+    best.score >= 90 && scoreGap >= HIGH_CONFIDENCE_SCORE_GAP && !bestIsSlackNonMeeting
+      ? 'high'
+      : 'low'
 
   return {
     source: best.source,

@@ -7,7 +7,9 @@ import {
   buildRecordingTrackingContext,
   chooseAutoRecordSource,
   detectMeetingWindow,
-  inferMeetingAppHintFromSources
+  inferMeetingAppHintFromSources,
+  GENERIC_APP_WINDOW_PENALTY,
+  HIGH_CONFIDENCE_SCORE_GAP
 } from '../window-detection'
 import { findActiveCalendarEvent } from '../window-detection'
 import { createCalendarEvent } from '../../test/fixtures'
@@ -600,7 +602,7 @@ describe('chooseAutoRecordSource diagnostics', () => {
         (candidate.slackPreviewWindowName ? 60 : 0) +
         (candidate.browser ? 20 : 0) +
         (candidate.nativeCallWindow ? 25 : 0) -
-        (candidate.genericAppWindow ? 15 : 0) +
+        (candidate.genericAppWindow ? GENERIC_APP_WINDOW_PENALTY : 0) +
         (candidate.rememberedSource ? 150 : 0)
       expect(candidate.score).toBe(expected)
       expect(candidate.sourceType).toBe('window')
@@ -725,48 +727,85 @@ describe('generic idle app windows and hint inference', () => {
     providerHint
   })
 
-  it('no hint: Meet browser tab (70) beats Zoom Workplace (55) stays low confidence', () => {
+  it('no hint: Meet browser tab (70) beats Zoom Workplace (60) stays low confidence', () => {
     const selection = chooseAutoRecordSource(
       src('Meet - abc - Google Chrome', 'Zoom Workplace'),
       ctx(null)
     )
     expect(selection.source?.id).toBe('w:0')
     expect(selection.bestScore).toBe(70)
-    expect(selection.secondBestScore).toBe(55)
+    expect(selection.secondBestScore).toBe(60)
     expect(selection.candidates[1]).toMatchObject({ genericAppWindow: true })
     // 70 is below the 90 confidence threshold, so this stays a low-confidence suggestion.
     expect(selection.confidence).toBe('low')
   })
 
-  it('zoom hint: web client tab (160) beats Zoom Workplace (145), high confidence', () => {
+  it('zoom hint: web client tab (160) beats Zoom Workplace (150), not high confidence', () => {
     const selection = chooseAutoRecordSource(
       src('Launch Meeting - Zoom - Google Chrome', 'Zoom Workplace'),
       ctx('zoom')
     )
     expect(selection.source?.id).toBe('w:0')
     expect(selection.bestScore).toBe(160)
-    expect(selection.secondBestScore).toBe(145)
-    expect(selection.confidence).toBe('high')
+    expect(selection.secondBestScore).toBe(150)
+    expect(selection.confidence).toBe('low')
   })
 
-  it('zoom hint: Bug B windows keep the native winner (185, 160, 145)', () => {
+  it('zoom hint: Bug B windows keep the native winner (185, 160, 150)', () => {
     const selection = chooseAutoRecordSource(
       src('Zoom Meeting', 'Post Attendee - Zoom - Microsoft\u200b Edge', 'Zoom Workplace'),
       ctx('zoom')
     )
     expect(selection.source?.id).toBe('w:0')
     expect(selection.confidence).toBe('high')
-    expect(selection.candidates.map((c) => c.score)).toEqual([185, 160, 145])
+    expect(selection.candidates.map((c) => c.score)).toEqual([185, 160, 150])
+  })
+
+  it('keeps the idle-window penalty below the high-confidence gap', () => {
+    expect(GENERIC_APP_WINDOW_PENALTY).toBeLessThan(HIGH_CONFIDENCE_SCORE_GAP)
+  })
+
+  it('zoom hint: native call window (185) beats Zoom Workplace (150) with high confidence', () => {
+    const selection = chooseAutoRecordSource(src('Zoom Meeting', 'Zoom Workplace'), ctx('zoom'))
+    expect(selection.source?.id).toBe('w:0')
+    expect(selection.candidates.map((c) => c.score)).toEqual([185, 150])
+    expect(selection.confidence).toBe('high')
+  })
+
+  it('google_meet hint: Meet tab (160) beats Zoom Workplace (60) with high confidence', () => {
+    const selection = chooseAutoRecordSource(
+      src('Meet - abc - Google Chrome', 'Zoom Workplace'),
+      ctx('google_meet')
+    )
+    expect(selection.source?.id).toBe('w:0')
+    expect(selection.candidates.map((c) => c.score)).toEqual([160, 60])
+    expect(selection.confidence).toBe('high')
+  })
+
+  it('teams hint: a chat window next to the idle Teams window is not high confidence', () => {
+    const selection = chooseAutoRecordSource(
+      src('Microsoft Teams', 'Chat | Microsoft Teams'),
+      ctx('teams')
+    )
+    expect(selection.confidence).not.toBe('high')
+  })
+
+  it('zoom hint: a search tab next to Zoom Workplace is not high confidence', () => {
+    const selection = chooseAutoRecordSource(
+      src('Zoom Workplace', 'How to use Zoom - Google Search'),
+      ctx('zoom')
+    )
+    expect(selection.confidence).not.toBe('high')
   })
 
   it('a lone generic app window stays selectable', () => {
     const noHint = chooseAutoRecordSource(src('Microsoft Teams'), ctx(null))
     expect(noHint.source?.id).toBe('w:0')
-    expect(noHint.bestScore).toBe(55)
+    expect(noHint.bestScore).toBe(60)
     expect(noHint.confidence).toBe('low')
     const hinted = chooseAutoRecordSource(src('Microsoft Teams'), ctx('teams'))
     expect(hinted.source?.id).toBe('w:0')
-    expect(hinted.bestScore).toBe(145)
+    expect(hinted.bestScore).toBe(150)
     expect(hinted.confidence).toBe('high')
   })
 
