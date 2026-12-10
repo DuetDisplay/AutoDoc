@@ -394,6 +394,42 @@ describe('calendar IPC', () => {
       ])
     })
 
+    it('hands the events from calendar:get-events to main-process detection without pushing them back', async () => {
+      const onEventsUpdated = vi.fn()
+      const { asManager } = managerWith({
+        fetchAllUpcomingEvents: vi.fn(async () => [{ id: 'now' } as CalendarEvent])
+      })
+      registerCalendarIpc(asManager, onEventsUpdated)
+
+      const result = await handler('calendar:get-events')({})
+
+      expect(onEventsUpdated).toHaveBeenCalledTimes(1)
+      // The enriched list: the same one the renderer receives as the reply.
+      expect(onEventsUpdated).toHaveBeenCalledWith(result)
+      expect(result).toEqual([expect.objectContaining({ id: 'now', autoRecord: 'off' })])
+      expect(send).not.toHaveBeenCalledWith('calendar:events-updated', expect.anything())
+    })
+
+    it('never hands pre-change events from calendar:get-events to detection', async () => {
+      const onEventsUpdated = vi.fn()
+      const first = Promise.withResolvers<CalendarEvent[]>()
+      const { asManager, bumpRevision } = managerWith({
+        fetchAllUpcomingEvents: vi
+          .fn()
+          .mockReturnValueOnce(first.promise)
+          .mockResolvedValueOnce([{ id: 'fresh' } as CalendarEvent])
+      })
+      registerCalendarIpc(asManager, onEventsUpdated)
+
+      const reading = handler('calendar:get-events')({})
+      bumpRevision()
+      first.resolve([{ id: 'stale' } as CalendarEvent])
+      await reading
+
+      expect(onEventsUpdated).toHaveBeenCalledTimes(1)
+      expect(onEventsUpdated).toHaveBeenCalledWith([expect.objectContaining({ id: 'fresh' })])
+    })
+
     it('does not fetch again when nothing changed during calendar:get-events', async () => {
       const { manager, asManager } = managerWith()
       registerCalendarIpc(asManager)

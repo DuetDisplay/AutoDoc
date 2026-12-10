@@ -197,6 +197,11 @@ export class GoogleCalendarProvider implements CalendarProvider {
   // Per-account OAuth clients — created on demand
   private clients = new Map<string, OAuth2Client>()
   private pendingConnect: { cancel: () => void; closed: Promise<void> } | null = null
+  // Skipped chosen calendars already warned about, per account, so a calendar that stays
+  // unreadable is logged once rather than on every sync. In memory only: it holds calendar IDs,
+  // which must never reach a log. Reset when the account's choice changes, and a calendar leaves
+  // it when it reads successfully again.
+  private warnedSkips = new Map<string, { choiceKey: string; warned: Map<string, string> }>()
 
   private getClient(accountId: string): OAuth2Client {
     let client = this.clients.get(accountId)
@@ -388,6 +393,7 @@ export class GoogleCalendarProvider implements CalendarProvider {
   async disconnect(accountId: string): Promise<void> {
     clearTokensForAccount(accountId)
     this.clients.delete(accountId)
+    this.warnedSkips.delete(accountId)
   }
 
   async fetchUpcomingEvents(
@@ -506,12 +512,20 @@ export class GoogleCalendarProvider implements CalendarProvider {
     // that is rare, and losing one of them beats duplicate IDs.
     const byId = new Map<string, CalendarEvent>()
     const failures: { index: number; calendarId: string; reason: unknown }[] = []
+    const choiceKey = ids.join('\n')
+    let skipState = this.warnedSkips.get(accountId)
+    if (skipState?.choiceKey !== choiceKey) {
+      skipState = { choiceKey, warned: new Map() }
+      this.warnedSkips.set(accountId, skipState)
+    }
+    const warned = skipState.warned
     results.forEach((result, index) => {
       const calendarId = ids[index]
       if (result.status === 'rejected') {
         failures.push({ index, calendarId, reason: result.reason })
         return
       }
+      warned.delete(calendarId)
       const isPrimary = this.isPrimaryCalendarId(client, calendarId)
       for (const event of result.value) {
         if (!byId.has(event.id) || isPrimary) byId.set(event.id, event)
@@ -528,13 +542,17 @@ export class GoogleCalendarProvider implements CalendarProvider {
     // "reconnect".
     const logSkipped = (skipped: typeof failures): void => {
       for (const failure of skipped) {
+        const message = isMissingGoogleCalendarError(failure.reason)
+          ? 'A chosen Google calendar is no longer readable'
+          : 'Could not read one chosen Google calendar'
+        // The same calendar fails the same way on every sync: say so once.
+        if (warned.get(failure.calendarId) === message) continue
+        warned.set(failure.calendarId, message)
         // Index only: calendar IDs and titles are often people's email addresses.
         logAutodocEvent({
           area: 'calendar',
           level: 'warn',
-          message: isMissingGoogleCalendarError(failure.reason)
-            ? 'A chosen Google calendar is no longer readable'
-            : 'Could not read one chosen Google calendar',
+          message,
           context: { provider: 'google', calendarIndex: failure.index, calendarCount: ids.length }
         })
       }

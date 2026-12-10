@@ -21,6 +21,7 @@ import { renameWithRetry, replaceFileWithRetry } from '../services/file-operatio
 import { captureMessage } from '../services/sentry-reporter'
 import { isDiskFullError } from '../services/disk-full'
 import { isMeetingDirMissing } from '../services/meeting-dir'
+import { createRecentEventsCache } from '../services/recent-events-cache'
 import { createFfmpegExitError, withSentryFingerprint } from '../services/sentry-fingerprint'
 import {
   DEFAULT_MEETING_LANGUAGE,
@@ -42,6 +43,8 @@ const isE2E = process.env.AUTODOC_E2E === '1'
 const isWindows = process.platform === 'win32'
 const CALENDAR_MATCH_LOOKBACK_DAYS = 30
 const WINDOWS_CALENDAR_CACHE_TTL_MS = 30_000
+// recording:list polls every couple of seconds; the calendar behind it need not.
+const MAC_CALENDAR_LOOKUP_CACHE_TTL_MS = 5 * 60 * 1000
 const RECORDING_DEBUG_PREFIX = '[recording-debug]'
 const RAPID_ABORT_WITHOUT_MEDIA_MAX_DURATION_SECONDS = 5
 // Recorders have no output for about the first second, so a shorter recording is expected to be empty.
@@ -1116,6 +1119,13 @@ export function registerRecordingIpc(
     events: CalendarEvent[]
   } | null = null
   let recentEventsPromise: Promise<CalendarEvent[]> | null = null
+  // Only recording:list and recording:get-detail use this. Title matching at recording start and
+  // stop reads the calendar directly, so naming stays fresh.
+  const fetchRecentEventsForListing = createRecentEventsCache({
+    fetch: (daysBack) => calendarManager.fetchAllRecentEvents(daysBack),
+    getStamp: () => calendarManager.getRecentEventsStamp(),
+    ttlMs: MAC_CALENDAR_LOOKUP_CACHE_TTL_MS
+  })
   const windowsPendingFinalization = new Map<string, MeetingMetadata>()
   // The renderer saves its last chunks after a Windows stop, so this waits for finalize-stop.
   const windowsRapidAbortChecks = new Map<string, () => void>()
@@ -1786,7 +1796,7 @@ export function registerRecordingIpc(
     let recentEvents: CalendarEvent[] = []
     try {
       if (calendarManager.isConnected() && !isWindows) {
-        recentEvents = await calendarManager.fetchAllRecentEvents(CALENDAR_MATCH_LOOKBACK_DAYS)
+        recentEvents = await fetchRecentEventsForListing(CALENDAR_MATCH_LOOKBACK_DAYS)
       }
     } catch {
       // Calendar fetch failed — fall back to generic names
@@ -2390,7 +2400,7 @@ export function registerRecordingIpc(
     let calendarEvent: CalendarEvent | null = null
     try {
       if (calendarManager.isConnected() && !isWindows) {
-        const events = await calendarManager.fetchAllRecentEvents(CALENDAR_MATCH_LOOKBACK_DAYS)
+        const events = await fetchRecentEventsForListing(CALENDAR_MATCH_LOOKBACK_DAYS)
         calendarEvent = matchCalendarEvent(events, startedAt, metadata?.calendarEventId)
       }
     } catch {

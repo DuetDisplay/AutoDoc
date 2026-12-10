@@ -240,7 +240,12 @@ export function registerCalendarIpc(
     }
 
     const events = await fetchCurrentUpcoming()
-    return rememberEvents(events)
+    const enriched = rememberEvents(events)
+    // The renderer asked, so it already gets these as the reply and needs no push (that would
+    // echo). Main-process detection holds its own copy: without this it keeps the last
+    // scheduled sync's list while the screen shows newer events.
+    onEventsUpdated?.(enriched)
+    return enriched
   })
 
   ipcMain.handle('calendar:sync', async () => {

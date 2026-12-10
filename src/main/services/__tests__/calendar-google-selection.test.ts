@@ -207,6 +207,58 @@ describe('GoogleCalendarProvider calendar choice', () => {
       )
     })
 
+    describe('the warning for a calendar that cannot be read', () => {
+      const MISSING = 'A chosen Google calendar is no longer readable'
+      const GONE = 'gone@group.calendar.google.com'
+      const missingWarnings = (): unknown[] =>
+        logAutodocEvent.mock.calls.filter(([entry]) => entry.message === MISSING)
+      const fetchWith = (
+        map: Record<string, unknown[] | Error>,
+        calendarIds = ['me@example.com', GONE]
+      ) => {
+        eventsByCalendar(map)
+        return provider.fetchUpcomingEvents('acct', { calendarIds })
+      }
+      const gone = { 'me@example.com': [googleEvent('kept', 9)], [GONE]: googleError(404, 'x') }
+
+      it('is logged once while the calendar stays missing', async () => {
+        for (let i = 0; i < 4; i++) await fetchWith(gone)
+
+        expect(missingWarnings()).toHaveLength(1)
+        expect(JSON.stringify(logAutodocEvent.mock.calls)).not.toContain('gone@')
+      })
+
+      it('is logged again after the calendar choice changes', async () => {
+        await fetchWith(gone)
+        await fetchWith(gone)
+        await fetchWith(gone, ['me@example.com', GONE, 'team@group.calendar.google.com'])
+        await fetchWith(gone, ['me@example.com', GONE, 'team@group.calendar.google.com'])
+
+        expect(missingWarnings()).toHaveLength(2)
+      })
+
+      it('is logged again when the calendar read successfully and then went missing again', async () => {
+        await fetchWith(gone)
+        await fetchWith({ 'me@example.com': [], [GONE]: [] })
+        await fetchWith(gone)
+        await fetchWith(gone)
+
+        expect(missingWarnings()).toHaveLength(2)
+      })
+
+      it('is kept apart for each missing calendar', async () => {
+        const two = {
+          ...gone,
+          'other@group.calendar.google.com': googleError(404, 'x')
+        }
+        const ids = ['me@example.com', GONE, 'other@group.calendar.google.com']
+        await fetchWith(two, ids)
+        await fetchWith(two, ids)
+
+        expect(missingWarnings()).toHaveLength(2)
+      })
+    })
+
     it('does not lock the account when a scope error hits one secondary calendar', async () => {
       eventsByCalendar({
         'me@example.com': [googleEvent('kept', 9)],

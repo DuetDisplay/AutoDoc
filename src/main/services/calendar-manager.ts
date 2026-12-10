@@ -103,6 +103,10 @@ export class CalendarManager {
   // disconnect) so in-flight fetches are shared only between callers observing
   // the same account set.
   private accountRevision = 0
+  // Bumped when a sync publishes new events (the scheduled sync, the Sync button). Together with
+  // the account revision it tells holders of a short-lived copy of the recent events that the
+  // copy is out of date.
+  private syncEpoch = 0
   private upcomingInFlight: { revision: number; promise: Promise<CalendarEvent[]> } | null = null
   private recentInFlight: {
     revision: number
@@ -433,6 +437,14 @@ export class CalendarManager {
     return this.accountRevision
   }
 
+  /**
+   * Changes whenever the account set, a saved calendar choice or a sync result changes. A cached
+   * read of the recent events is valid only while this stays the same.
+   */
+  getRecentEventsStamp(): string {
+    return `${this.accountRevision}:${this.syncEpoch}`
+  }
+
   async cancelConnect(): Promise<void> {
     await Promise.all(Array.from(this.providers.values(), (provider) => provider.cancelConnect?.()))
   }
@@ -473,7 +485,10 @@ export class CalendarManager {
     const check = this.checkResumableAccounts(options.userInitiated === true)
     // Only the caller that started the check publishes; the others wait for it and read.
     if (check && (await check.promise) && check.started) this.publishAfterResume()
-    return this.fetchAllUpcomingEventsShared()
+    const events = await this.fetchAllUpcomingEventsShared()
+    // The Sync button asked for fresh data: copies of the recent events must not outlive it.
+    if (options.userInitiated === true) this.syncEpoch++
+    return events
   }
 
   private fetchAllUpcomingEventsShared(): Promise<CalendarEvent[]> {
@@ -1036,7 +1051,10 @@ export class CalendarManager {
     // Fetch immediately
     this.fetchUpcomingForSync()
       .then((events) => {
-        if (events) callback(events)
+        if (events) {
+          this.syncEpoch++
+          callback(events)
+        }
       })
       .catch((err) => {
         console.error('Initial calendar sync failed:', errorName(err))
@@ -1055,7 +1073,10 @@ export class CalendarManager {
         this.syncing = true
         try {
           const events = await this.fetchUpcomingForSync()
-          if (events) callback(events)
+          if (events) {
+            this.syncEpoch++
+            callback(events)
+          }
         } catch (err) {
           console.error('Calendar sync failed:', errorName(err))
           logAutodocFailure({
