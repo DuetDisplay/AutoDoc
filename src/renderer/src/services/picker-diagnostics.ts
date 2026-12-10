@@ -46,5 +46,10 @@ export function logWindowHintInferred(params: {
   distinctApps: number
   windowsConsidered: number
 }): void {
-  safeRecord('recording_window_hint_inferred', { ...params })
+  // Name the fields so nothing else (such as window names) can ever ride along.
+  safeRecord('recording_window_hint_inferred', {
+    appId: params.appId,
+    distinctApps: params.distinctApps,
+    windowsConsidered: params.windowsConsidered
+  })
 }
