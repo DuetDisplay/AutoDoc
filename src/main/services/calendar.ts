@@ -416,6 +416,8 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const since = new Date()
     since.setDate(since.getDate() - daysBack)
     try {
+      // Return fetchEvents' array itself, never a copy: its "incomplete read" mark is held by
+      // reference (calendar-read-completeness.ts) and the manager reads it off this array.
       return await this.fetchEvents(
         accountId,
         {
