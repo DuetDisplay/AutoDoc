@@ -103,6 +103,7 @@ const {
   shouldSuppressNotificationActivation,
   showNotificationWindow
 } = await import('../notification-window')
+const { beginShutdown, cancelShutdown } = await import('../services/shutdown-state')
 const { setMainUiLanguage } = await import('../services/ui-locale')
 const { translate } = await import('../../shared/i18n')
 const suppressionUnsubscribers: Array<() => void> = []
@@ -165,6 +166,18 @@ describe('notification window activation suppression', () => {
     vi.clearAllTimers()
     vi.useRealTimers()
     setPlatform(originalPlatform)
+  })
+
+  it('creates no window while the app is shutting down, and works again after a cancelled quit', () => {
+    beginShutdown()
+    try {
+      showTestNotification({ kind: 'meeting-detection' })
+      expect(mocks.windows).toHaveLength(0)
+    } finally {
+      cancelShutdown()
+    }
+    showTestNotification({ kind: 'meeting-detection' })
+    expect(mocks.windows).toHaveLength(1)
   })
 
   it.each(['meeting-detection', 'notes-ready', 'recording-started', undefined] as const)(

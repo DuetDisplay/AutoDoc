@@ -384,6 +384,10 @@ export class DetectionService {
     this.poll()
   }
 
+  isRunning(): boolean {
+    return this.pollTimer !== null
+  }
+
   stop(): void {
     if (this.pollTimer) {
       clearInterval(this.pollTimer)

@@ -186,10 +186,18 @@ import { notifyNotesReady } from './services/notes-ready-notifier'
 import { readMetadata } from './services/calendar-matcher'
 import { getScopedTestUserDataDir, isScopedTestRuntime } from './services/test-runtime'
 import {
+  hideNotificationWindow,
   onNotificationActivationSuppressionChange,
   shouldSuppressNotificationActivation,
   showNotificationWindow
 } from './notification-window'
+import {
+  beginShutdown,
+  cancelShutdown,
+  isShuttingDown,
+  markQuitAllowed,
+  windowAllClosedAction
+} from './services/shutdown-state'
 import { DEFAULT_OLLAMA_MODEL, LOW_SPEC_MAC_OLLAMA_MODEL } from '../shared/constants'
 import { isOfficialAutoDocBuild } from './services/distribution-config'
 
@@ -341,6 +349,7 @@ const safeQuit = new SafeQuitCoordinator({
   quit: () => app.quit(),
   onError: (error) => {
     isQuitting = false
+    // Also ends the shutdown state, so detection, banners and the main window work again.
     cancelIdleUpdateInstall()
     logAutodocFailure({
       area: 'recording',
@@ -351,12 +360,17 @@ const safeQuit = new SafeQuitCoordinator({
   },
   onQuitStalled: () => {
     logAutodocFailure({ area: 'app', message: 'AutoDoc did not exit after quitting; forcing exit' })
-    void flushAutodocLogWrites()
-      .then(() => closeSentry(2_000))
-      .catch(() => {})
-      .finally(() => app.exit(0))
+    forceExit()
   }
 })
+
+/** Flush the log and Sentry, then leave without waiting for Electron's own shutdown. */
+function forceExit(): void {
+  void flushAutodocLogWrites()
+    .then(() => closeSentry(2_000))
+    .catch(() => {})
+    .finally(() => app.exit(0))
+}
 let mainSentry: MainSentryRuntimeModule | null = null
 const sentryEventCap = createSentryEventCap()
 let mainSentryEnabled = false
@@ -547,6 +561,8 @@ try {
 initializeMainSentry()
 
 function createWindow(): void {
+  // A window created while Electron is closing windows is never closed and abandons the quit.
+  if (isShuttingDown()) return
   recordMainDiagnosticAction({ category: 'app', action: 'main_window_created' })
   const windowIcon = is.dev
     ? join(
@@ -2044,8 +2060,33 @@ app.whenReady().then(async () => {
     if (isQuitting) return 'AutoDoc is saving your recording.'
     return undefined
   }
-  prepareIdleUpdateInstall = () => recordingService.setShutdownPending(true)
-  cancelIdleUpdateInstall = () => recordingService.setShutdownPending(false)
+  // Quit and update install both start here. Detection must stop polling (its banners are new
+  // windows) and any banner on screen must go before Electron starts closing windows.
+  let detectionStoppedForShutdown = false
+  const beginAppShutdown = (): void => {
+    beginShutdown()
+    if (detectionService.isRunning()) {
+      detectionStoppedForShutdown = true
+      detectionService.stop()
+    }
+    hideNotificationWindow()
+  }
+  // The quit or install did not happen and the app keeps running: undo beginAppShutdown().
+  const resumeAfterAbandonedShutdown = (): void => {
+    cancelShutdown()
+    if (detectionStoppedForShutdown) {
+      detectionStoppedForShutdown = false
+      detectionService.start()
+    }
+  }
+  prepareIdleUpdateInstall = () => {
+    recordingService.setShutdownPending(true)
+    beginAppShutdown()
+  }
+  cancelIdleUpdateInstall = () => {
+    recordingService.setShutdownPending(false)
+    resumeAfterAbandonedShutdown()
+  }
   whisperManager.on('setup-status', (status) => {
     if (status.phase === 'ready' && !isQuitting) recoverPendingWork()
   })
@@ -2107,6 +2148,7 @@ app.whenReady().then(async () => {
   prepareRecordingQuit = async () => {
     isQuitting = true
     recordingService.setShutdownPending(true)
+    beginAppShutdown()
     try {
       if (recordingService.hasActiveCapture() || hasPostProcessingWork())
         await flushRecordingForQuit()
@@ -2118,6 +2160,7 @@ app.whenReady().then(async () => {
       }
     } catch (error) {
       recordingService.setShutdownPending(false)
+      // The quit's onError handler restores detection and the shutdown state.
       throw error
     }
   }
@@ -2524,6 +2567,7 @@ app.whenReady().then(async () => {
   // System tray — show upcoming meetings, open app, quit
   if (!isE2E) {
     const showWindow = () => {
+      if (isShuttingDown()) return
       if (!focusMainWindow()) {
         createWindow()
       }
@@ -2584,6 +2628,7 @@ app.whenReady().then(async () => {
   }
 
   app.on('activate', () => {
+    if (isShuttingDown()) return
     if (!isE2E) {
       recoverPendingWork()
     }
@@ -2599,6 +2644,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', (event) => {
   if (!safeQuit.beforeQuit(event)) return
   isQuitting = true
+  markQuitAllowed()
   ollamaPostWakeScheduler?.cancel()
   ollamaManager?.stop()
   shutdownTranscriptionWorker?.()
@@ -2613,11 +2659,13 @@ app.on('before-quit', (event) => {
 )
 
 app.on('window-all-closed', () => {
-  if (!isE2E && !isRealSetupTest) {
-    // Don't quit — the tray keeps the app alive
-    return
-  }
-  app.quit()
+  const action = windowAllClosedAction({ trayKeepsAlive: !isE2E && !isRealSetupTest })
+  // Don't quit while the tray keeps the app alive.
+  if (action === 'keep-alive') return
+  // A quit that was already allowed through must not leave the process idling until the stall
+  // timer fires.
+  if (action === 'exit') forceExit()
+  else app.quit()
 })
 
 process.on('uncaughtException', (error) => {

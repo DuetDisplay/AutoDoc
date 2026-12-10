@@ -1,7 +1,7 @@
 import { logAutodocFailure } from './autodoc-log'
 
 const PREPARE_TIMEOUT_MS = 120_000
-const QUIT_STALL_TIMEOUT_MS = 60_000
+const QUIT_STALL_TIMEOUT_MS = 20_000
 
 /** Holds Electron's quit until the renderer and recording finalization have settled. */
 export class SafeQuitCoordinator {

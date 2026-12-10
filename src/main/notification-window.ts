@@ -1,5 +1,6 @@
 import { app, BrowserWindow, nativeTheme, screen, ipcMain } from 'electron'
 import { getMainWindow } from './services/main-window'
+import { isShuttingDown } from './services/shutdown-state'
 import { getMainUiLanguage, tMain } from './services/ui-locale'
 import { htmlLangForUiLanguage } from '../shared/ui-language'
 
@@ -177,6 +178,8 @@ export function refreshNotificationLocale(): void {
 }
 
 export function showNotificationWindow(options: NotificationOptions): void {
+  // A banner created while Electron is closing windows is never closed and abandons the quit.
+  if (isShuttingDown()) return
   if (notificationWindow) {
     clearAutoDismissTimer()
     notifyHidden?.('superseded')

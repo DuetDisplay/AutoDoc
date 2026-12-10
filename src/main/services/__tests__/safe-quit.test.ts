@@ -137,10 +137,12 @@ describe('quits that never finish', () => {
 
     coordinator.beforeQuit({ preventDefault: vi.fn() })
     coordinator.beforeQuit({ preventDefault: vi.fn() })
-    await vi.advanceTimersByTimeAsync(59_999)
+    await vi.advanceTimersByTimeAsync(19_999)
     expect(onQuitStalled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
 
+    expect(onQuitStalled).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(60_000)
     expect(onQuitStalled).toHaveBeenCalledOnce()
   })
 
@@ -156,7 +158,7 @@ describe('quits that never finish', () => {
     coordinator.beforeQuit({ preventDefault: vi.fn() })
 
     coordinator.cancelPreparedQuit()
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(20_000)
 
     expect(onQuitStalled).not.toHaveBeenCalled()
   })

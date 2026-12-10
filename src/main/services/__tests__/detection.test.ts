@@ -139,6 +139,23 @@ describe('DetectionService', () => {
     })
   })
 
+  it('reports whether polling is running so a quit can pause and resume it', () => {
+    vi.useFakeTimers()
+    try {
+      const service = new DetectionService(
+        { getState: () => ({ isRecording: false }) } as never,
+        () => []
+      )
+      expect(service.isRunning()).toBe(false)
+      service.start()
+      expect(service.isRunning()).toBe(true)
+      service.stop()
+      expect(service.isRunning()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not prompt for a scheduled event before meeting activity is detected', async () => {
     setPlatform('win32')
 
