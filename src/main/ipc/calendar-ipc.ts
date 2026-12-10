@@ -87,12 +87,20 @@ export function registerCalendarIpc(
   // calendar choice changed while it ran, fetches once more, so the caller never gets
   // (or remembers) events read under the old choice.
   async function fetchCurrentUpcoming(userInitiated = false): Promise<CalendarEvent[]> {
+    return (await fetchCurrentUpcomingAt(userInitiated)).events
+  }
+
+  // Also returns the revision the result was read under: the one taken before the final fetch.
+  async function fetchCurrentUpcomingAt(
+    userInitiated = false
+  ): Promise<{ events: CalendarEvent[]; revision: number }> {
     const revision = calendarManager.getAccountRevision()
     const events = await calendarManager.fetchAllUpcomingEvents(
       userInitiated ? { userInitiated } : undefined
     )
-    if (calendarManager.getAccountRevision() === revision) return events
-    return calendarManager.fetchAllUpcomingEvents()
+    if (calendarManager.getAccountRevision() === revision) return { events, revision }
+    const retryRevision = calendarManager.getAccountRevision()
+    return { events: await calendarManager.fetchAllUpcomingEvents(), revision: retryRevision }
   }
 
   ipcMain.handle('calendar:connect', async (_event, providerType: CalendarProviderType) => {
@@ -236,10 +244,15 @@ export function registerCalendarIpc(
 
   ipcMain.handle('calendar:get-events', async () => {
     if (isE2E) {
-      return rememberEvents(getE2ECalendarEvents())
+      const enriched = rememberEvents(getE2ECalendarEvents())
+      onEventsUpdated?.(enriched)
+      return enriched
     }
 
-    const events = await fetchCurrentUpcoming()
+    const { events, revision } = await fetchCurrentUpcomingAt()
+    // A change that landed after the final fetch has its own refresh, which publishes the
+    // current list: this late result must not be remembered or handed to detection over it.
+    if (calendarManager.getAccountRevision() !== revision) return applyAutoRecordState(events)
     const enriched = rememberEvents(events)
     // The renderer asked, so it already gets these as the reply and needs no push (that would
     // echo). Main-process detection holds its own copy: without this it keeps the last

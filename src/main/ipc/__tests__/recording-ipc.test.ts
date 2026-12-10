@@ -333,7 +333,8 @@ describe('recording IPC source handling', () => {
       {
         isConnected: vi.fn(() => false),
         getRecentEventsStamp: vi.fn(() => '0'),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any
     )
 
@@ -390,7 +391,8 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -469,7 +471,10 @@ describe('recording IPC source handling', () => {
           {
             isConnected: vi.fn(() => false),
             getRecentEventsStamp: vi.fn(() => '0'),
-            fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+            fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+            fetchAllRecentEventsWithStatus: vi
+              .fn()
+              .mockResolvedValue({ events: [], complete: true })
           } as any
         )
 
@@ -616,7 +621,10 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => true),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([homeEvent])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([homeEvent]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [homeEvent], complete: true })
         } as any
       )
 
@@ -691,7 +699,10 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => true),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([designReviewEvent])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([designReviewEvent]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [designReviewEvent], complete: true })
         } as any
       )
 
@@ -767,7 +778,10 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => true),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([currentTimedEvent])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([currentTimedEvent]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [currentTimedEvent], complete: true })
         } as any
       )
 
@@ -816,7 +830,8 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -875,7 +890,8 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -978,7 +994,8 @@ describe('recording IPC source handling', () => {
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1067,7 +1084,8 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1128,7 +1146,8 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1174,7 +1193,8 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1230,7 +1250,8 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1298,7 +1319,8 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         {
           isConnected: vi.fn(() => false),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1344,7 +1366,8 @@ describe.runIf(process.platform === 'win32')('windows finalize-stop robustness',
       {
         isConnected: vi.fn(() => false),
         getRecentEventsStamp: vi.fn(() => '0'),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any
     )
   }
@@ -1782,7 +1805,8 @@ describe('recording IPC meeting language', () => {
       {
         isConnected: vi.fn(() => false),
         getRecentEventsStamp: vi.fn(() => '0'),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any,
       options.meetingLanguage
     )
@@ -2049,7 +2073,10 @@ describe('recording calendar attachment diagnostics', () => {
       {
         isConnected: vi.fn(() => true),
         getRecentEventsStamp: vi.fn(() => '0'),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([timedEvent])
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([timedEvent]),
+        fetchAllRecentEventsWithStatus: vi
+          .fn()
+          .mockResolvedValue({ events: [timedEvent], complete: true })
       } as any
     )
     const start = handle.mock.calls.findLast(([channel]) => channel === 'recording:start')?.[1]
@@ -2510,7 +2537,8 @@ describe('recording start failure diagnostics', () => {
       {
         isConnected: vi.fn(() => true),
         getRecentEventsStamp: vi.fn(() => '0'),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any
     )
     const start = handle.mock.calls.findLast(([channel]) => channel === 'recording:start')?.[1]
@@ -2788,7 +2816,10 @@ describe('recording calendar event choice', () => {
         const calendarManager = {
           isConnected: vi.fn(() => true),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([syntheticEvent('evt-11', 'Eleven')])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([syntheticEvent('evt-11', 'Eleven')]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [syntheticEvent('evt-11', 'Eleven')], complete: true })
         }
         const { RecordingService } = await import('../../services/recording')
         registerFresh(
@@ -2858,7 +2889,10 @@ describe('recording calendar event choice', () => {
         const calendarManager = {
           isConnected: vi.fn(() => true),
           getRecentEventsStamp: vi.fn(() => '0'),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue(matched ? [matched] : [])
+          fetchAllRecentEvents: vi.fn().mockResolvedValue(matched ? [matched] : []),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: matched ? [matched] : [], complete: true })
         }
         const recordingsDir = path.join(userDataDir, 'recordings')
         await fsp.mkdir(path.join(recordingsDir, 'meeting-1'), { recursive: true })
@@ -2951,7 +2985,9 @@ describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', 
     await fsp.rm(recordingsDir, { recursive: true, force: true })
   })
 
-  function register(fetchAllRecentEvents: ReturnType<typeof vi.fn>) {
+  const complete = (events: CalendarEvent[]) => ({ events, complete: true })
+
+  function register(fetchAllRecentEventsWithStatus: ReturnType<typeof vi.fn>) {
     registerRecordingIpc(
       {
         completeProcessingHandoff: vi.fn(),
@@ -2965,13 +3001,13 @@ describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', 
       {
         isConnected: vi.fn(() => true),
         getRecentEventsStamp: vi.fn(() => stamp),
-        fetchAllRecentEvents
+        fetchAllRecentEventsWithStatus
       } as any
     )
   }
 
   it('reads the calendar once for repeated recording:list calls', async () => {
-    const fetch = vi.fn().mockResolvedValue([])
+    const fetch = vi.fn().mockResolvedValue(complete([]))
     register(fetch)
 
     for (let i = 0; i < 5; i++) await handler('recording:list')()
@@ -2982,7 +3018,7 @@ describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', 
   })
 
   it('reads again after five minutes', async () => {
-    const fetch = vi.fn().mockResolvedValue([])
+    const fetch = vi.fn().mockResolvedValue(complete([]))
     register(fetch)
 
     await handler('recording:list')()
@@ -2997,7 +3033,7 @@ describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', 
     ['the calendar choice changed', '1:0'],
     ['an account was connected or disconnected', '2:0']
   ])('reads again after %s', async (_name, nextStamp) => {
-    const fetch = vi.fn().mockResolvedValue([])
+    const fetch = vi.fn().mockResolvedValue(complete([]))
     register(fetch)
 
     await handler('recording:list')()
@@ -3022,20 +3058,20 @@ describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', 
   })
 
   it('shares one read between callers that overlap', async () => {
-    const pending = Promise.withResolvers<CalendarEvent[]>()
+    const pending = Promise.withResolvers<{ events: CalendarEvent[]; complete: boolean }>()
     const fetch = vi.fn(() => pending.promise)
     register(fetch)
 
     const calls = [handler('recording:list')(), handler('recording:list')()]
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
-    pending.resolve([])
+    pending.resolve(complete([]))
     await Promise.all(calls)
 
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('serves recording:get-detail from the same copy', async () => {
-    const fetch = vi.fn().mockResolvedValue([])
+    const fetch = vi.fn().mockResolvedValue(complete([]))
     vi.mocked(readMetadata).mockResolvedValue({
       sourceName: 'Zoom',
       startedAt,
@@ -3049,5 +3085,27 @@ describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', 
     await handler('recording:get-detail')(null, 'meeting-1')
 
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses a read that skipped something for only 30 seconds', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ events: [], complete: false })
+      .mockResolvedValue(complete([]))
+    register(fetch)
+
+    await handler('recording:list')()
+    vi.setSystemTime(Date.now() + 29_000)
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(Date.now() + 2_000)
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    // The complete read that replaced it is then kept for the full five minutes.
+    vi.setSystemTime(Date.now() + 4 * 60_000)
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

@@ -20,6 +20,7 @@ import type {
 } from '../../shared/types'
 import type { CalendarFetchOptions, CalendarProvider } from './calendar-types'
 import { logAutodocEvent } from './autodoc-log'
+import { markIncompleteRead } from './calendar-read-completeness'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   NO_AUTH_WORKER_MESSAGE,
@@ -569,7 +570,11 @@ export class GoogleCalendarProvider implements CalendarProvider {
       }
       // The primary calendar is gone but the others were read: hand the manager what they
       // returned along with the reason, so it can keep them and report the missing calendar.
-      logSkipped(failures.filter((failure) => failure !== primaryFailure))
+      const otherFailures = failures.filter((failure) => failure !== primaryFailure)
+      logSkipped(otherFailures)
+      if (otherFailures.some((failure) => !isMissingGoogleCalendarError(failure.reason))) {
+        markIncompleteRead(events)
+      }
       throw new GooglePrimaryCalendarMissingError('Google primary calendar is missing', events, {
         cause: withoutRequestDetails(primaryFailure.reason)
       })
@@ -583,6 +588,10 @@ export class GoogleCalendarProvider implements CalendarProvider {
     }
 
     logSkipped(failures)
+    // A calendar that is gone stays gone; any other failure may pass, so the read is incomplete.
+    if (failures.some((failure) => !isMissingGoogleCalendarError(failure.reason))) {
+      markIncompleteRead(events)
+    }
     return events
   }
 

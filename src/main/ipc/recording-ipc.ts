@@ -45,6 +45,8 @@ const CALENDAR_MATCH_LOOKBACK_DAYS = 30
 const WINDOWS_CALENDAR_CACHE_TTL_MS = 30_000
 // recording:list polls every couple of seconds; the calendar behind it need not.
 const MAC_CALENDAR_LOOKUP_CACHE_TTL_MS = 5 * 60 * 1000
+// A read that skipped an account or calendar (offline, a failed token refresh) is reused only briefly.
+const MAC_CALENDAR_LOOKUP_INCOMPLETE_TTL_MS = 30 * 1000
 const RECORDING_DEBUG_PREFIX = '[recording-debug]'
 const RAPID_ABORT_WITHOUT_MEDIA_MAX_DURATION_SECONDS = 5
 // Recorders have no output for about the first second, so a shorter recording is expected to be empty.
@@ -1122,9 +1124,10 @@ export function registerRecordingIpc(
   // Only recording:list and recording:get-detail use this. Title matching at recording start and
   // stop reads the calendar directly, so naming stays fresh.
   const fetchRecentEventsForListing = createRecentEventsCache({
-    fetch: (daysBack) => calendarManager.fetchAllRecentEvents(daysBack),
+    fetch: (daysBack) => calendarManager.fetchAllRecentEventsWithStatus(daysBack),
     getStamp: () => calendarManager.getRecentEventsStamp(),
-    ttlMs: MAC_CALENDAR_LOOKUP_CACHE_TTL_MS
+    ttlMs: MAC_CALENDAR_LOOKUP_CACHE_TTL_MS,
+    incompleteTtlMs: MAC_CALENDAR_LOOKUP_INCOMPLETE_TTL_MS
   })
   const windowsPendingFinalization = new Map<string, MeetingMetadata>()
   // The renderer saves its last chunks after a Windows stop, so this waits for finalize-stop.

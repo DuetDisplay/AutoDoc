@@ -10,6 +10,7 @@ import {
 } from '../calendar-error-classification'
 import { GoogleCalendarProvider, grantsGoogleCalendarList } from '../calendar'
 import { dedupeCalendarEvents } from '../calendar-dedupe'
+import { isIncompleteRead } from '../calendar-read-completeness'
 
 const { eventsList, calendarListList, logAutodocEvent, credentials } = vi.hoisted(() => ({
   eventsList: vi.fn(),
@@ -256,6 +257,56 @@ describe('GoogleCalendarProvider calendar choice', () => {
         await fetchWith(two, ids)
 
         expect(missingWarnings()).toHaveLength(2)
+      })
+    })
+
+    describe('whether a read that skipped a calendar counts as complete', () => {
+      it('is incomplete when a calendar failed for a reason that may pass', async () => {
+        eventsByCalendar({
+          'me@example.com': [googleEvent('kept', 9)],
+          'team@group.calendar.google.com': googleError(503, 'backendError')
+        })
+
+        const events = await provider.fetchRecentEvents('acct', 7, {
+          calendarIds: ['me@example.com', 'team@group.calendar.google.com']
+        })
+
+        expect(events).toHaveLength(1)
+        expect(isIncompleteRead(events)).toBe(true)
+      })
+
+      it('stays complete when the skipped calendar no longer exists', async () => {
+        eventsByCalendar({
+          'me@example.com': [googleEvent('kept', 9)],
+          'gone@group.calendar.google.com': googleError(404, 'notFound', 'Not Found')
+        })
+
+        const events = await provider.fetchRecentEvents('acct', 7, {
+          calendarIds: ['me@example.com', 'gone@group.calendar.google.com']
+        })
+
+        expect(isIncompleteRead(events)).toBe(false)
+      })
+
+      it('is incomplete when the primary is missing and another calendar failed', async () => {
+        eventsByCalendar({
+          primary: googleError(404, 'notFound', 'Not Found'),
+          'a@group.calendar.google.com': [googleEvent('kept', 9)],
+          'b@group.calendar.google.com': googleError(503, 'backendError')
+        })
+
+        const events = await provider.fetchRecentEvents('acct', 7, {
+          calendarIds: ['primary', 'a@group.calendar.google.com', 'b@group.calendar.google.com']
+        })
+
+        expect(events).toHaveLength(1)
+        expect(isIncompleteRead(events)).toBe(true)
+      })
+
+      it('is complete when every calendar was read', async () => {
+        eventsByCalendar({ primary: [googleEvent('a', 9)] })
+        const events = await provider.fetchRecentEvents('acct', 7)
+        expect(isIncompleteRead(events)).toBe(false)
       })
     })
 

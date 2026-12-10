@@ -430,6 +430,26 @@ describe('calendar IPC', () => {
       expect(onEventsUpdated).toHaveBeenCalledWith([expect.objectContaining({ id: 'fresh' })])
     })
 
+    it('does not hand calendar:get-events a result that a newer change overtook to detection', async () => {
+      const onEventsUpdated = vi.fn()
+      const { asManager, bumpRevision } = managerWith({
+        // The choice changes while the final fetch is running.
+        fetchAllUpcomingEvents: vi.fn(async () => {
+          bumpRevision()
+          return [{ id: 'late' } as CalendarEvent]
+        })
+      })
+      registerCalendarIpc(asManager, onEventsUpdated)
+
+      const result = await handler('calendar:get-events')({})
+
+      expect(result).toEqual([expect.objectContaining({ id: 'late' })])
+      expect(onEventsUpdated).not.toHaveBeenCalled()
+      // Nor is it remembered: set-auto-record republishes only what main published.
+      handler('calendar:set-auto-record')({}, 'late', null, 'once')
+      expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [])
+    })
+
     it('does not fetch again when nothing changed during calendar:get-events', async () => {
       const { manager, asManager } = managerWith()
       registerCalendarIpc(asManager)
