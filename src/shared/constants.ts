@@ -60,6 +60,10 @@ export const MEETING_APP_PATTERNS = [
   { name: 'Slack', pattern: /slack/i }
 ]
 
+// Native meeting-app call windows (not the idle home window). They outrank browser tabs whose
+// titles merely mention the app, e.g. "Post Attendee - Zoom - Microsoft Edge".
+export const NATIVE_CALL_WINDOW_PATTERNS = [/^zoom (meeting|webinar)\b/i]
+
 // Browser window names used as fallback when no meeting pattern matches
 export const BROWSER_PATTERNS = [
   /^safari/i,

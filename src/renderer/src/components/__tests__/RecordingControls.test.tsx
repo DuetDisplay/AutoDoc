@@ -225,7 +225,7 @@ describe('RecordingControls', () => {
     expect(fetchSources).toHaveBeenCalled()
     expect(await screen.findByText('Zoom Meeting')).toBeInTheDocument()
     expect(await screen.findByText('Visual Studio Code')).toBeInTheDocument()
-    expect(await screen.findByText('Suggested window')).toBeInTheDocument()
+    expect(await screen.findByText('Detected meeting')).toBeInTheDocument()
   })
 
   it('prefers a window app icon and keeps the complete source name accessible', async () => {
@@ -552,6 +552,36 @@ describe('RecordingControls: which meeting is this?', () => {
     await record()
     await chooser()
     expect(calls('detection:current-meeting').map(([, hint]) => hint)).toEqual([null, 'zoom'])
+  })
+
+  it('asks again with the browser app when the other window is only an idle Zoom home window', async () => {
+    main({
+      current: (hint) =>
+        hint === 'google_meet'
+          ? answer({ needsWindowHint: false })
+          : answer({ needsWindowHint: true })
+    })
+    render(
+      <RecordingControls
+        isRecording={false}
+        onStartRecording={async () => {}}
+        onStopRecording={() => {}}
+        onFetchSources={async () => [
+          {
+            id: 'window:1',
+            name: 'Meet - abc-defg-hij',
+            thumbnailDataUrl: 'data:image/png;base64,a'
+          },
+          { id: 'window:2', name: 'Zoom Workplace', thumbnailDataUrl: 'data:image/png;base64,b' }
+        ]}
+      />
+    )
+    await record()
+    await chooser()
+    expect(calls('detection:current-meeting').map(([, hint]) => hint)).toEqual([
+      null,
+      'google_meet'
+    ])
   })
 
   it('moves between the meetings with the arrow keys, wraps, and keeps one tab stop', async () => {

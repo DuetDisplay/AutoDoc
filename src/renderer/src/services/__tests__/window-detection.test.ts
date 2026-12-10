@@ -6,7 +6,8 @@ import {
   buildRecordingSelectionContext,
   buildRecordingTrackingContext,
   chooseAutoRecordSource,
-  detectMeetingWindow
+  detectMeetingWindow,
+  inferMeetingAppHintFromSources
 } from '../window-detection'
 import { findActiveCalendarEvent } from '../window-detection'
 import { createCalendarEvent } from '../../test/fixtures'
@@ -58,9 +59,11 @@ describe('detectMeetingWindow', () => {
   ]
 
   it('prefers the strongest meeting window candidate', () => {
+    // The native call window (70 + 25) outranks the browser window (70: the browser bonus no
+    // longer stacks on a meeting-pattern match).
     const result = detectMeetingWindow(sources)
     expect(result).not.toBeNull()
-    expect(result!.id).toBe('w:3')
+    expect(result!.id).toBe('w:1')
   })
 
   it('detects Google Meet in browser', () => {
@@ -564,7 +567,7 @@ describe('detectMeetingWindow', () => {
         { eventId: null, recurringEventId: null, providerHint: 'zoom' }
       )
       expect(result.source?.id).toBe('w:1')
-      expect(result.bestScore).toBe(160)
+      expect(result.bestScore).toBe(185)
     })
   })
 })
@@ -592,6 +595,7 @@ describe('chooseAutoRecordSource diagnostics', () => {
         (candidate.slackMainWindowName ? 60 : 0) -
         (candidate.slackPreviewWindowName ? 60 : 0) +
         (candidate.browser ? 20 : 0) +
+        (candidate.nativeCallWindow ? 25 : 0) +
         (candidate.rememberedSource ? 150 : 0)
       expect(candidate.score).toBe(expected)
       expect(candidate.sourceType).toBe('window')
@@ -641,5 +645,61 @@ describe('chooseAutoRecordSource diagnostics', () => {
     expect(selection.candidates).toHaveLength(6)
     expect(selection.candidateSourceIds).toHaveLength(6)
     expect(selection.windowCount).toBe(9)
+  })
+})
+
+describe('Zoom native call window vs browser tab', () => {
+  const windows: RecordingSource[] = [
+    { id: 'w:native', name: 'Zoom Meeting', thumbnailDataUrl: '' },
+    { id: 'w:edge', name: 'Post Attendee - Zoom - Microsoft\u200b Edge', thumbnailDataUrl: '' },
+    { id: 'w:home', name: 'Zoom Workplace', thumbnailDataUrl: '' }
+  ]
+  const zoom = { eventId: null, recurringEventId: null, providerHint: 'zoom' }
+
+  it('prefers the native call window with high confidence (185 vs 160)', () => {
+    const selection = chooseAutoRecordSource(windows, zoom)
+    expect(selection.source?.id).toBe('w:native')
+    expect(selection.confidence).toBe('high')
+    expect(selection.bestScore).toBe(185)
+    expect(selection.secondBestScore).toBe(160)
+    expect(selection.candidates[0]).toMatchObject({ nativeCallWindow: true, browser: false })
+  })
+
+  it('does not pick the browser tab without a hint', () => {
+    const selection = chooseAutoRecordSource(windows)
+    expect(selection.source?.id).not.toBe('w:edge')
+  })
+
+  it('still picks a Meet browser window with the google_meet hint', () => {
+    const meet: RecordingSource[] = [
+      { id: 'w:meet', name: 'Meet - abc-defg-hij', thumbnailDataUrl: '' },
+      { id: 'w:home', name: 'Zoom Workplace', thumbnailDataUrl: '' }
+    ]
+    const selection = chooseAutoRecordSource(meet, {
+      eventId: null,
+      recurringEventId: null,
+      providerHint: 'google_meet'
+    })
+    expect(selection.source?.id).toBe('w:meet')
+    expect(selection.confidence).toBe('high')
+  })
+})
+
+describe('inferMeetingAppHintFromSources', () => {
+  const src = (...names: string[]): RecordingSource[] =>
+    names.map((name, i) => ({ id: `w:${i}`, name, thumbnailDataUrl: '' }))
+
+  it('ignores the idle Zoom home window', () => {
+    expect(inferMeetingAppHintFromSources(src('Meet - abc-defg-hij', 'Zoom Workplace')).appId).toBe(
+      'google_meet'
+    )
+  })
+  it('returns null for two real apps', () => {
+    const result = inferMeetingAppHintFromSources(src('Meet - abc', 'Zoom Meeting'))
+    expect(result).toEqual({ appId: null, distinctApps: 2, windowsConsidered: 2 })
+  })
+  it('returns null for only an idle window or nothing', () => {
+    expect(inferMeetingAppHintFromSources(src('Zoom Workplace')).appId).toBeNull()
+    expect(inferMeetingAppHintFromSources([]).appId).toBeNull()
   })
 })

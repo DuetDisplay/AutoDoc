@@ -40,3 +40,11 @@ export function logPickerResult(params: {
 }): void {
   safeRecord('recording_picker_result', { ...params })
 }
+
+export function logWindowHintInferred(params: {
+  appId: string | null
+  distinctApps: number
+  windowsConsidered: number
+}): void {
+  safeRecord('recording_window_hint_inferred', { ...params })
+}

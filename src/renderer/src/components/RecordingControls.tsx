@@ -22,7 +22,11 @@ import {
   type MeetingChoice,
   type RecordingPickerStep
 } from '../stores/recording-picker'
-import { logPickerOpened, logPickerResult } from '../services/picker-diagnostics'
+import {
+  logPickerOpened,
+  logPickerResult,
+  logWindowHintInferred
+} from '../services/picker-diagnostics'
 import { useToastStore } from '../stores/toast'
 import type { RecordingStartOptions } from '../hooks/useRecording'
 import {
@@ -32,7 +36,7 @@ import {
   buildRecordingTrackingContext,
   chooseAutoRecordSource,
   findActiveCalendarEvent,
-  inferProviderHintFromSourceName,
+  inferMeetingAppHintFromSources,
   type RecordingSelectionContext
 } from '../services/window-detection'
 import { requestCurrentMeeting, reportMeetingPick } from '../services/current-meeting'
@@ -430,13 +434,10 @@ export function RecordingControls({
       let answer = firstAnswer
       let windowHint: string | null = null
       if (answer?.kind === 'ambiguous' && answer.needsWindowHint) {
-        // Main saw no native meeting app. Ask again with the app of the window we would record.
-        const guess = chooseAutoRecordSource(
-          fetchedSources,
-          { eventId: null, recurringEventId: null, providerHint: null },
-          null
-        ).source
-        windowHint = guess ? inferProviderHintFromSourceName(guess.name) : null
+        // Main saw no native meeting app. Ask again with the one app evident from the open windows.
+        const inferred = inferMeetingAppHintFromSources(fetchedSources)
+        logWindowHintInferred(inferred)
+        windowHint = inferred.appId
         if (windowHint) answer = (await requestCurrentMeeting(windowHint)) ?? answer
       }
 

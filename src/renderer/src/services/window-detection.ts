@@ -1,4 +1,8 @@
-import { BROWSER_PATTERNS, MEETING_APP_PATTERNS } from '../../../shared/constants'
+import {
+  BROWSER_PATTERNS,
+  MEETING_APP_PATTERNS,
+  NATIVE_CALL_WINDOW_PATTERNS
+} from '../../../shared/constants'
 import { selectActiveCalendarEvent } from '../../../shared/calendar-selection'
 import { meetingAppFromUrl } from '../../../shared/meeting-app'
 import type {
@@ -31,6 +35,7 @@ export interface AutoRecordCandidateDiagnostics {
   providerHintMatch: boolean
   meetingPattern: boolean
   browser: boolean
+  nativeCallWindow: boolean
   slackHuddleName: boolean
   slackMainWindowName: boolean
   slackPreviewWindowName: boolean
@@ -133,6 +138,7 @@ export function chooseAutoRecordSource(
         providerHintMatch: false,
         meetingPattern: false,
         browser: false,
+        nativeCallWindow: false,
         slackHuddleName: false,
         slackMainWindowName: false,
         slackPreviewWindowName: false,
@@ -180,7 +186,19 @@ export function chooseAutoRecordSource(
         features.slackPreviewWindowName = true
       }
 
-      if (isBrowserWindowName(source.name)) {
+      if (NATIVE_CALL_WINDOW_PATTERNS.some((pattern) => pattern.test(source.name.trim()))) {
+        score += 25
+        features.nativeCallWindow = true
+        if (method === 'none') method = 'meeting_pattern'
+      }
+
+      // Browser names are only a fallback: a window that already matched the provider hint or a
+      // meeting pattern must not also get the bonus, or a tab titled "... - Zoom - Edge" beats the app.
+      if (
+        !features.providerHintMatch &&
+        !features.meetingPattern &&
+        isBrowserWindowName(source.name)
+      ) {
         score += 20
         features.browser = true
         if (method === 'none') method = 'browser_window'
@@ -529,6 +547,32 @@ export function inferProviderHintFromSourceName(name: string): string | null {
   if (matchesProviderHint(name, 'discord')) return 'discord'
 
   return null
+}
+
+/**
+ * The one meeting app evident from the open windows, ignoring idle app home windows (e.g. "Zoom
+ * Workplace"). Null when no window, or more than one app, remains.
+ */
+export function inferMeetingAppHintFromSources(sources: RecordingSource[]): {
+  appId: string | null
+  distinctApps: number
+  windowsConsidered: number
+} {
+  const apps = new Set<string>()
+  let windowsConsidered = 0
+  for (const source of sources) {
+    if (source.id.startsWith('screen:')) continue
+    const name = normalizeWindowName(source.name).replace(/\u200b/g, '')
+    if (GENERIC_PROVIDER_WINDOW_NAMES.has(name)) continue
+    windowsConsidered++
+    const app = inferProviderHintFromSourceName(source.name)
+    if (app) apps.add(app)
+  }
+  return {
+    appId: apps.size === 1 ? [...apps][0] : null,
+    distinctApps: apps.size,
+    windowsConsidered
+  }
 }
 
 function normalizeWindowName(name: string): string {

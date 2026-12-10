@@ -538,7 +538,7 @@ describe('App', () => {
     it('keeps the immediate behaviour for other providers', async () => {
       const { api, decisions } = await setup()
       recordingMocks.fetchSources.mockResolvedValue([
-        { id: 'window:1', name: 'Zoom Meeting (Sprint)', thumbnailDataUrl: '' },
+        { id: 'window:1', name: 'Zoom Call (Sprint)', thumbnailDataUrl: '' },
         { id: 'window:2', name: 'Zoom Workplace', thumbnailDataUrl: '' }
       ])
       act(() => api.emit('detection:auto-record', { ...payload, providerId: 'zoom' }))
