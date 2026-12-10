@@ -13,6 +13,40 @@ export function beginShutdown(): void {
   shuttingDown = true
 }
 
+/** The part of the detection service a shutdown pauses. */
+export interface PausableDetection {
+  isRunning(): boolean
+  start(): void
+  stop(): void
+}
+
+let pausedDetection: PausableDetection | null = null
+
+/**
+ * Quit and update install both start here: stop detection polling (its banners are new windows),
+ * hide any banner on screen, and block new windows, before Electron starts closing windows.
+ */
+export function beginAppShutdown(options: {
+  detection: PausableDetection
+  hideBanner: () => void
+}): void {
+  beginShutdown()
+  // Remember only a service this call stopped, so resuming never starts one that was off.
+  if (options.detection.isRunning()) {
+    pausedDetection = options.detection
+    options.detection.stop()
+  }
+  options.hideBanner()
+}
+
+/** The quit or install did not happen and the app keeps running: undo beginAppShutdown(). */
+export function resumeAfterAbandonedShutdown(): void {
+  cancelShutdown()
+  const detection = pausedDetection
+  pausedDetection = null
+  detection?.start()
+}
+
 /** A quit or update install that began cleanly was abandoned (it failed); the app keeps running. */
 export function cancelShutdown(): void {
   shuttingDown = false

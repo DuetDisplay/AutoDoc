@@ -470,6 +470,31 @@ describe('Auto-updater validity characterization', () => {
     )
   })
 
+  it('releases the shutdown even when an update check changed the status during the install', () => {
+    const onInstallFailed = vi.fn()
+    initAutoUpdater({ onInstallFailed })
+    installUpdate()
+    const handlerFor = (name: string) =>
+      on.mock.calls.findLast(([eventName]) => eventName === name)?.[1] as (error?: Error) => void
+    handlerFor('checking-for-update')()
+
+    handlerFor('error')(new Error('native install failed'))
+    vi.advanceTimersByTime(60_000)
+
+    expect(onInstallFailed).toHaveBeenCalledOnce()
+  })
+
+  it('releases the shutdown when the install stalls after the status changed', () => {
+    const onInstallFailed = vi.fn()
+    initAutoUpdater({ onInstallFailed })
+    installUpdate()
+    on.mock.calls.findLast(([eventName]) => eventName === 'checking-for-update')?.[1]()
+
+    vi.advanceTimersByTime(60_000)
+
+    expect(onInstallFailed).toHaveBeenCalledOnce()
+  })
+
   it('does not report a stalled install after the install already failed', () => {
     const onInstallFailed = vi.fn()
     initAutoUpdater({ onInstallFailed })

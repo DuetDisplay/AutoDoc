@@ -192,10 +192,10 @@ import {
   showNotificationWindow
 } from './notification-window'
 import {
-  beginShutdown,
-  cancelShutdown,
+  beginAppShutdown as beginShutdownAndPauseDetection,
   isShuttingDown,
   markQuitAllowed,
+  resumeAfterAbandonedShutdown,
   windowAllClosedAction
 } from './services/shutdown-state'
 import { DEFAULT_OLLAMA_MODEL, LOW_SPEC_MAC_OLLAMA_MODEL } from '../shared/constants'
@@ -343,6 +343,8 @@ let getUpdateInstallBlockReason: () => string | undefined = () =>
   'AutoDoc is starting. Try again shortly.'
 let prepareIdleUpdateInstall: () => void = () => {}
 let cancelIdleUpdateInstall: () => void = () => {}
+// Pauses detection, hides banners and blocks new windows; set once detection exists.
+let beginAppShutdown: () => void = () => {}
 const safeQuit = new SafeQuitCoordinator({
   prepare: () => prepareRecordingQuit(),
   onQuitAllowed: () => shutdownAskAiConversationHolds(),
@@ -2060,25 +2062,11 @@ app.whenReady().then(async () => {
     if (isQuitting) return 'AutoDoc is saving your recording.'
     return undefined
   }
-  // Quit and update install both start here. Detection must stop polling (its banners are new
-  // windows) and any banner on screen must go before Electron starts closing windows.
-  let detectionStoppedForShutdown = false
-  const beginAppShutdown = (): void => {
-    beginShutdown()
-    if (detectionService.isRunning()) {
-      detectionStoppedForShutdown = true
-      detectionService.stop()
-    }
-    hideNotificationWindow()
-  }
-  // The quit or install did not happen and the app keeps running: undo beginAppShutdown().
-  const resumeAfterAbandonedShutdown = (): void => {
-    cancelShutdown()
-    if (detectionStoppedForShutdown) {
-      detectionStoppedForShutdown = false
-      detectionService.start()
-    }
-  }
+  beginAppShutdown = () =>
+    beginShutdownAndPauseDetection({
+      detection: detectionService,
+      hideBanner: hideNotificationWindow
+    })
   prepareIdleUpdateInstall = () => {
     recordingService.setShutdownPending(true)
     beginAppShutdown()
@@ -2567,7 +2555,8 @@ app.whenReady().then(async () => {
   // System tray — show upcoming meetings, open app, quit
   if (!isE2E) {
     const showWindow = () => {
-      if (isShuttingDown()) return
+      // An existing window may still be shown during a long quit; createWindow() refuses to
+      // make a new one while shutting down.
       if (!focusMainWindow()) {
         createWindow()
       }
@@ -2628,7 +2617,6 @@ app.whenReady().then(async () => {
   }
 
   app.on('activate', () => {
-    if (isShuttingDown()) return
     if (!isE2E) {
       recoverPendingWork()
     }
@@ -2649,11 +2637,14 @@ app.on('before-quit', (event) => {
   ollamaManager?.stop()
   shutdownTranscriptionWorker?.()
   stopRecordingMediaHttpServer()
+  // Armed last: the synchronous cleanup above can take seconds and is not a stalled quit.
+  safeQuit.startStallTimer()
 })
 ;(app as unknown as { on(event: 'before-quit-for-update', listener: () => void): void }).on(
   'before-quit-for-update',
   () => {
     isQuitting = true
+    beginAppShutdown()
     ollamaPostWakeScheduler?.cancel()
   }
 )

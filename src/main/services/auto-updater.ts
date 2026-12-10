@@ -24,6 +24,17 @@ let onUpdateDownloaded: ((status: UpdateStatus) => void) | undefined
 let getInstallBlockReason: (() => string | undefined) | undefined
 let onInstallFailed: (() => void) | undefined
 let installStallTimer: ReturnType<typeof setTimeout> | undefined
+// True from the start of an install until it fails. Tracked apart from currentStatus because a
+// periodic update check can change the state while the install is still pending, and
+// onInstallFailed must still run to end the shutdown it began.
+let installInFlight = false
+
+/** Ends an install that did not complete; runs onInstallFailed once per install. */
+function failInstall(): void {
+  if (!installInFlight) return
+  installInFlight = false
+  onInstallFailed?.()
+}
 
 interface AutoUpdaterOptions {
   recordUpdateDownload?: (version: string) => void
@@ -85,12 +96,13 @@ function broadcast(status: UpdateStatus): void {
 
 function reportUpdaterError(message: string, err: unknown): void {
   clearTimeout(installStallTimer)
-  if (currentStatus.state === 'installing') onInstallFailed?.()
+  const failedWhileInstalling = installInFlight || currentStatus.state === 'installing'
+  failInstall()
   const error = normalizeUpdaterError(err)
   console.error(`${message}:`, err)
   const context = { channel: 'stable', currentVersion: app.getVersion() }
   // A failed check retries in 4 hours, but a failed install leaves the user without the update.
-  if (currentStatus.state !== 'installing' && isTransientNetworkError(error)) {
+  if (!failedWhileInstalling && isTransientNetworkError(error)) {
     logAutodocEvent({ area: 'app', level: 'warn', message, context })
   } else {
     logAutodocFailure({ area: 'app', message, error, context })
@@ -161,6 +173,7 @@ export function initAutoUpdater(options: AutoUpdaterOptions = {}): void {
   onUpdateDownloaded = options.onUpdateDownloaded
   getInstallBlockReason = options.getInstallBlockReason
   onInstallFailed = options.onInstallFailed
+  installInFlight = false
 
   try {
     autoUpdater.autoDownload = true
@@ -248,13 +261,14 @@ export function installUpdate(): void {
       return
     }
     broadcast({ state: 'installing', version: currentStatus.version })
+    installInFlight = true
     prepareForInstall?.()
     autoUpdater.quitAndInstall()
     // quitAndInstall can return without quitting or emitting an error, which would otherwise leave
     // the app refusing new recordings until it is force quit.
     clearTimeout(installStallTimer)
     installStallTimer = setTimeout(() => {
-      if (currentStatus.state !== 'installing') onInstallFailed?.()
+      failInstall()
       reportUpdaterError(
         'Auto-updater install did not quit the app',
         new Error('quitAndInstall returned without quitting')

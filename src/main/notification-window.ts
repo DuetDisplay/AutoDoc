@@ -177,9 +177,10 @@ export function refreshNotificationLocale(): void {
   notificationLocaleUpdater?.()
 }
 
-export function showNotificationWindow(options: NotificationOptions): void {
+/** Returns false when no window was created because the app is shutting down. */
+export function showNotificationWindow(options: NotificationOptions): boolean {
   // A banner created while Electron is closing windows is never closed and abandons the quit.
-  if (isShuttingDown()) return
+  if (isShuttingDown()) return false
   if (notificationWindow) {
     clearAutoDismissTimer()
     notifyHidden?.('superseded')
@@ -651,6 +652,7 @@ export function showNotificationWindow(options: NotificationOptions): void {
       }
     }, autoDismissMs)
   }
+  return true
 }
 
 function animateOut(): void {

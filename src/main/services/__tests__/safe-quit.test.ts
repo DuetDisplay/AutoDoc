@@ -136,7 +136,9 @@ describe('quits that never finish', () => {
     coordinator.allowQuit()
 
     coordinator.beforeQuit({ preventDefault: vi.fn() })
+    coordinator.startStallTimer()
     coordinator.beforeQuit({ preventDefault: vi.fn() })
+    coordinator.startStallTimer()
     await vi.advanceTimersByTimeAsync(19_999)
     expect(onQuitStalled).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
@@ -144,6 +146,22 @@ describe('quits that never finish', () => {
     expect(onQuitStalled).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(onQuitStalled).toHaveBeenCalledOnce()
+  })
+
+  it('does not arm the stall timer until startStallTimer is called', async () => {
+    const onQuitStalled = vi.fn()
+    const coordinator = new SafeQuitCoordinator({
+      prepare: vi.fn(),
+      quit: vi.fn(),
+      onError: vi.fn(),
+      onQuitStalled
+    })
+    coordinator.allowQuit()
+
+    coordinator.beforeQuit({ preventDefault: vi.fn() })
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(onQuitStalled).not.toHaveBeenCalled()
   })
 
   it('does not force an exit after the quit was cancelled', async () => {
@@ -156,6 +174,7 @@ describe('quits that never finish', () => {
     })
     coordinator.allowQuit()
     coordinator.beforeQuit({ preventDefault: vi.fn() })
+    coordinator.startStallTimer()
 
     coordinator.cancelPreparedQuit()
     await vi.advanceTimersByTimeAsync(20_000)

@@ -205,6 +205,50 @@ describe('DetectionService', () => {
     expect(mocks.showNotificationWindow.mock.calls[1][0].title).toBe('Event evt-2')
   })
 
+  it('ignores a poll that was already waiting when the service stopped', async () => {
+    setPlatform('win32')
+    const service = new DetectionService(
+      { getState: () => ({ isRecording: false }) } as never,
+      () => [makeEvent('evt-1', -1 * 60_000)]
+    )
+    let release!: (ids: string[]) => void
+    mocks.getActiveCaptureProcessIdsWindows.mockImplementationOnce(
+      () => new Promise<string[]>((resolve) => (release = resolve))
+    )
+
+    const inFlight = (service as any).poll() as Promise<void>
+    service.stop()
+    release(['teams.exe'])
+    await inFlight
+
+    expect(mocks.showNotificationWindow).not.toHaveBeenCalled()
+    // The quit was abandoned: the next poll still offers the meeting.
+    mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
+    await (service as any).poll()
+    expect(mocks.showNotificationWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not log a banner or remember the prompt when no window was shown', async () => {
+    setPlatform('win32')
+    const service = new DetectionService(
+      { getState: () => ({ isRecording: false }) } as never,
+      () => [makeEvent('evt-1', -1 * 60_000)]
+    )
+    mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
+    mocks.showNotificationWindow.mockReturnValueOnce(false)
+
+    await (service as any).poll()
+    expect(mocks.logAutodocEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Notification banner shown' })
+    )
+
+    await (service as any).poll()
+    expect(mocks.showNotificationWindow).toHaveBeenCalledTimes(2)
+    expect(mocks.logAutodocEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Notification banner shown' })
+    )
+  })
+
   it('prompts once per ad-hoc provider activation and resets when provider disappears', async () => {
     setPlatform('win32')
 

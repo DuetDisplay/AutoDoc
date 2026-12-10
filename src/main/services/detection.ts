@@ -310,6 +310,9 @@ function toCandidate(event: CalendarEvent): CurrentMeetingCandidate {
 
 export class DetectionService {
   private pollTimer: ReturnType<typeof setInterval> | null = null
+  // Bumped by stop(): a poll already waiting on an await must not act on what it read once the
+  // service was stopped (a quit began), or it would mark a meeting prompted without a banner.
+  private stopGeneration = 0
   private lastProviderSignalKey = ''
   // What the current prompt was shown for: the prompt-mode key it answers, and separately the
   // key of the meeting it named when that differs (naming mode). A named key stops a second
@@ -389,6 +392,7 @@ export class DetectionService {
   }
 
   stop(): void {
+    this.stopGeneration += 1
     if (this.pollTimer) {
       clearInterval(this.pollTimer)
       this.pollTimer = null
@@ -416,7 +420,7 @@ export class DetectionService {
       context: { requestId }
     })
     this.recordingStartedNoticeVisible = true
-    this.showBanner(
+    const noticeShown = this.showBanner(
       'recording_started',
       { requestId, hasCalendarEvent: request.eventId !== null, providerId: request.providerId },
       {
@@ -451,6 +455,7 @@ export class DetectionService {
         }
       }
     )
+    if (!noticeShown) this.recordingStartedNoticeVisible = false
   }
 
   private hideRecordingStartedNotice(reason = 'recording_stopped'): void {
@@ -616,12 +621,11 @@ export class DetectionService {
     bannerKind: BannerKind,
     context: Record<string, unknown>,
     options: Parameters<typeof showNotificationWindow>[0]
-  ): void {
+  ): boolean {
     const base = { bannerKind, notificationKind: options.kind ?? null, ...context }
     // Any other banner replaces a chooser on screen.
     if (bannerKind !== 'meeting_choice') this.chooserShownKey = null
-    logAutodocEvent({ area: 'detection', message: 'Notification banner shown', context: base })
-    showNotificationWindow({
+    const shown = showNotificationWindow({
       ...options,
       onChoice: options.onChoice
         ? (index) => {
@@ -660,6 +664,16 @@ export class DetectionService {
         })
       }
     })
+    // No window was created (the app is shutting down). Forget the prompt the caller recorded
+    // so the meeting is offered again if the quit is abandoned.
+    if (shown === false) {
+      if (bannerKind !== 'recording_started') this.clearPrompted()
+      if (bannerKind === 'select_window') this.clearAutoRecordPending()
+      this.chooserShownKey = null
+      return false
+    }
+    logAutodocEvent({ area: 'detection', message: 'Notification banner shown', context: base })
+    return true
   }
 
   private hideBanner(kind: NotificationKind, reason: string): void {
@@ -794,6 +808,8 @@ export class DetectionService {
   }
 
   private async poll(): Promise<void> {
+    const generation = this.stopGeneration
+    const stopped = (): boolean => generation !== this.stopGeneration
     try {
       if (this.recordingService.getState().isRecording) {
         this.wasRecording = true
@@ -806,6 +822,7 @@ export class DetectionService {
         }
         const windowClosed = await this.isRecordedWindowClosed()
         const providerObservation = await this.getActiveProvider()
+        if (stopped()) return
         this.observeProviderSignal(providerObservation)
         const recordingState = this.recordingService.getState()
         const trackedProviderId = recordingState.trackedMeetingProviderId ?? null
@@ -834,6 +851,7 @@ export class DetectionService {
           await this.getMeetingWindowVisibleForAutoStop(providerDetected)
         const meetingWindowVisible = meetingWindowObservation.visible
         const micActive = process.platform === 'darwin' ? await this.isMicInUseMac() : null
+        if (stopped()) return
 
         this.updateAutoStopCounters({
           windowClosed,
@@ -872,6 +890,7 @@ export class DetectionService {
 
       if (this.sourceSelectionPending) {
         const observation = await this.getActiveProvider()
+        if (stopped()) return
         this.logProviderObservation(observation)
         const signalKey = this.observeProviderSignal(observation)
         if (signalKey !== this.lastProviderSignalKey) {
@@ -897,6 +916,7 @@ export class DetectionService {
       // The provider is read first: the app the call runs in is evidence for the selection. It
       // never changes when the prompt appears, which depends on the meetings in progress only.
       const providerObservation = await this.getActiveProvider()
+      if (stopped()) return
       this.logProviderObservation(providerObservation)
       const providerSignalKey = this.observeProviderSignal(providerObservation)
       const events = this.getCalendarEvents()

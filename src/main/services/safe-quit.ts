@@ -30,6 +30,14 @@ export class SafeQuitCoordinator {
     this.stallTimer = null
   }
 
+  /**
+   * Arm the stall timer once the quit is allowed through. Call it after the handler's own
+   * synchronous cleanup, which can take several seconds and must not count toward the timeout.
+   */
+  startStallTimer(): void {
+    this.stallTimer ??= setTimeout(() => this.options.onQuitStalled?.(), QUIT_STALL_TIMEOUT_MS)
+  }
+
   beforeQuit(event: { preventDefault: () => void }): boolean {
     if (this.ready) {
       try {
@@ -37,7 +45,6 @@ export class SafeQuitCoordinator {
       } catch (error) {
         logAutodocFailure({ area: 'app', message: 'quit-allowed hook failed', error })
       }
-      this.stallTimer ??= setTimeout(() => this.options.onQuitStalled?.(), QUIT_STALL_TIMEOUT_MS)
       return true
     }
     event.preventDefault()
