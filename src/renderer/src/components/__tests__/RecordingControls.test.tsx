@@ -225,7 +225,7 @@ describe('RecordingControls', () => {
     expect(fetchSources).toHaveBeenCalled()
     expect(await screen.findByText('Zoom Meeting')).toBeInTheDocument()
     expect(await screen.findByText('Visual Studio Code')).toBeInTheDocument()
-    expect(await screen.findByText('Detected meeting')).toBeInTheDocument()
+    expect(await screen.findByText('Suggested window')).toBeInTheDocument()
   })
 
   it('prefers a window app icon and keeps the complete source name accessible', async () => {

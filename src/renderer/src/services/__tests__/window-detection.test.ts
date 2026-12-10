@@ -59,11 +59,15 @@ describe('detectMeetingWindow', () => {
   ]
 
   it('prefers the strongest meeting window candidate', () => {
-    // The native call window (70 + 25) outranks the browser window (70: the browser bonus no
-    // longer stacks on a meeting-pattern match).
-    const result = detectMeetingWindow(sources)
-    expect(result).not.toBeNull()
-    expect(result!.id).toBe('w:1')
+    // Without a hint the native call window (70) and the browser meet window (70: the browser
+    // bonus no longer stacks on a meeting-pattern match) tie, so the picker decides.
+    expect(detectMeetingWindow(sources)).toBeNull()
+    const hinted = chooseAutoRecordSource(sources, {
+      eventId: null,
+      recurringEventId: null,
+      providerHint: 'google_meet'
+    })
+    expect(hinted.source?.id).toBe('w:3')
   })
 
   it('detects Google Meet in browser', () => {
@@ -668,6 +672,13 @@ describe('Zoom native call window vs browser tab', () => {
   it('does not pick the browser tab without a hint', () => {
     const selection = chooseAutoRecordSource(windows)
     expect(selection.source?.id).not.toBe('w:edge')
+  })
+
+  it('ties a native call window and an Edge tab without a hint', () => {
+    const selection = chooseAutoRecordSource(windows.slice(0, 2))
+    expect(selection.source).toBeNull()
+    expect(selection.bestScore).toBe(70)
+    expect(selection.secondBestScore).toBe(70)
   })
 
   it('still picks a Meet browser window with the google_meet hint', () => {

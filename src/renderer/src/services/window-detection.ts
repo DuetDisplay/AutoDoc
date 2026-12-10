@@ -186,7 +186,12 @@ export function chooseAutoRecordSource(
         features.slackPreviewWindowName = true
       }
 
-      if (NATIVE_CALL_WINDOW_PATTERNS.some((pattern) => pattern.test(source.name.trim()))) {
+      // Only with a matching provider hint: without one, a native call window and a browser tab
+      // are genuinely ambiguous and must tie.
+      if (
+        features.providerHintMatch &&
+        NATIVE_CALL_WINDOW_PATTERNS.some((pattern) => pattern.test(source.name.trim()))
+      ) {
         score += 25
         features.nativeCallWindow = true
         if (method === 'none') method = 'meeting_pattern'
