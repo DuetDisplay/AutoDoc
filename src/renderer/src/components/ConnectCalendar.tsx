@@ -68,7 +68,7 @@ export function ConnectCalendar({
               <CalendarProviderIcon provider="local-outlook" />
               {connectingProvider === 'local-outlook'
                 ? t('settings.connecting')
-                : t('upcoming.connectLocalOutlook')}
+                : t('upcoming.connectLocalOutlookClassic')}
             </button>
           )}
           {showMacosCalendar && (

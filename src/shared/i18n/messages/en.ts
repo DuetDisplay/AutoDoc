@@ -240,7 +240,6 @@ export const en = {
   'upcoming.connectPrompt': 'Connect a calendar to see upcoming meetings',
   'upcoming.connectGoogle': 'Connect Google Calendar',
   'upcoming.connectMicrosoft': 'Connect Microsoft Outlook',
-  'upcoming.connectLocalOutlook': 'Connect Outlook (classic)',
   'upcoming.connectFailed':
     "We couldn't connect {provider}. Check the permission prompt and try again.",
   'upcoming.connectLocalOutlookFailed':

@@ -28,7 +28,6 @@ const SHOTS = path.join(process.cwd(), 'test-results', 'redesign-languages')
 
 const LANGUAGES: UiLanguageCode[] = ['de', 'fi', 'hu', 'el', 'ja', 'ko', 'zh-Hans', 'en']
 const COUNTER_LANGUAGES: UiLanguageCode[] = ['de', 'fi', 'ja']
-const WINDOWS_LANGUAGES: UiLanguageCode[] = ['de', 'fi', 'ja']
 type Theme = 'light' | 'dark'
 
 const NOW = Date.now()
@@ -231,24 +230,46 @@ async function audit(page: Page, roots: string, label: string): Promise<void> {
           else if (r.right > box.right + tol || r.left < box.left - tol)
             out.push(`${name}: ${el.tagName} outside container: ${text}`)
           const css = getComputedStyle(el)
-          if (css.display === 'inline') continue
-          const ownText = [...el.childNodes].some(
-            (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
-          )
-          if (!ownText && el.tagName !== 'BUTTON') continue
+          const hasOwnText = (node: Element): boolean =>
+            [...node.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())
           const clamp = css.webkitLineClamp && css.webkitLineClamp !== 'none'
-          if (css.textOverflow === 'ellipsis' || clamp) {
+          const clips =
+            /hidden|clip/.test(`${css.overflowX} ${css.overflowY}`) ||
+            css.textOverflow === 'ellipsis' ||
+            Boolean(clamp)
+          if (css.display !== 'inline' && clips && (el.textContent ?? '').trim()) {
+            // A clipping element: it must not hide any of its text, however deep (an inline span
+            // inside a clipping div counts). Titles from the user's calendars may be cut.
             if (
               !isUser(el) &&
               (el.scrollWidth > el.clientWidth + tol || el.scrollHeight > el.clientHeight + tol)
             )
-              out.push(`${name}: ellipsized: ${text}`)
+              out.push(`${name}: ${el.tagName} clips its text: ${text}`)
+            for (const leaf of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
+              if (
+                !hasOwnText(leaf) ||
+                isUser(leaf) ||
+                leaf.closest('.sr-only,[aria-hidden="true"]')
+              )
+                continue
+              const range = document.createRange()
+              range.selectNodeContents(leaf)
+              for (const lr of range.getClientRects()) {
+                if (
+                  lr.width &&
+                  (lr.right > r.right + tol || lr.left < r.left - tol || lr.bottom > r.bottom + tol)
+                )
+                  out.push(
+                    `${name}: text outside clipping ${el.tagName}: ${(leaf.textContent ?? '').trim().slice(0, 40)}`
+                  )
+              }
+            }
             continue
           }
+          if (css.display === 'inline') continue
+          if (!hasOwnText(el) && el.tagName !== 'BUTTON') continue
           if (el.scrollWidth > el.clientWidth + tol)
             out.push(`${name}: ${el.tagName} text cut sideways: ${text}`)
-          if (/hidden|clip/.test(css.overflowY) && el.scrollHeight > el.clientHeight + tol)
-            out.push(`${name}: ${el.tagName} text cut vertically: ${text}`)
         }
       }
       return out
@@ -318,8 +339,8 @@ async function startCall(electronApp: ElectronApplication, page: Page): Promise<
 }
 
 for (const platform of ['darwin', 'win32'] as const) {
-  const languages = platform === 'darwin' ? LANGUAGES : WINDOWS_LANGUAGES
-  const themes: Theme[] = platform === 'darwin' ? ['light', 'dark'] : ['light']
+  const languages = LANGUAGES
+  const themes: Theme[] = ['light', 'dark']
   const suffix = platform === 'darwin' ? '' : '-win32'
 
   for (const lang of languages) {

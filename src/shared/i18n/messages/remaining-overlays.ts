@@ -4235,7 +4235,7 @@ export const remainingOverlays: Partial<Record<UiLanguageCode, RemainingOverlay>
     'settings.connecting': 'Se conectează...',
     'settings.calendarsLoading': 'Se încarcă calendarele…',
     'settings.reconnect': 'Reconectează',
-    'settings.calendarsLimit': 'Poți alege cel mult {count} calendare.',
+    'settings.calendarsLimit': 'Poți alege cel mult {count} de calendare.',
     'onboarding.chooseCalendarsHint': 'Poți schimba asta mai târziu în Setări.',
     'settings.syncUnsupportedMailbox': 'Sincronizarea calendarului nu este disponibilă pentru acest tip de cutie poștală Microsoft.',
     'settings.syncReconnectRequired': 'Microsoft Outlook trebuie reconectat pentru a relua sincronizarea calendarului.',

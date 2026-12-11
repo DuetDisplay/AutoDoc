@@ -106,7 +106,7 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
       'Kui see kohtumine kattub mõnega teisega, valib AutoDoc selle küsimata.',
     'upcoming.pickedAutoLabel': 'Valitakse automaatselt, kui kohtumised kattuvad',
     'upcoming.stopPickingAutomatically': 'Lõpeta automaatne valimine',
-    'upcoming.stopPickingFailed': 'Selle koosoleku värskendamine ebaõnnestus. Proovige uuesti.'
+    'upcoming.stopPickingFailed': 'Selle koosoleku värskendamine ebaõnnestus. Proovi uuesti.'
   },
   fi: {
     'recording.alwaysPickTitle': 'Nauhoitetaan ”{title}”',
