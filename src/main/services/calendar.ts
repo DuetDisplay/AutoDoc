@@ -229,6 +229,8 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const authWorkerUrl = requireConfiguredAuthWorkerUrl()
     const authUrl = `${authWorkerUrl}/auth/google?state=${encodeURIComponent(state)}`
     const callbackPromise = this.waitForCallback(state)
+    // A cancel during openExternal rejects this before the await below; the await still sees it.
+    callbackPromise.catch(() => {})
     await shell.openExternal(authUrl)
 
     const result = await callbackPromise

@@ -121,6 +121,8 @@ export class MicrosoftCalendarProvider implements CalendarProvider {
     const authWorkerUrl = requireConfiguredAuthWorkerUrl()
     const authUrl = `${authWorkerUrl}/auth/microsoft?state=${encodeURIComponent(encodedState)}`
     const callbackPromise = this.waitForCallback(encodedState)
+    // A cancel during openExternal rejects this before the await below; the await still sees it.
+    callbackPromise.catch(() => {})
 
     await shell.openExternal(authUrl)
 

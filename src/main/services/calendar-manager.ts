@@ -26,6 +26,7 @@ import { isIncompleteRead, type RecentEventsRead } from './calendar-read-complet
 import { SavedCalendarEventsStore } from './calendar-saved-events'
 import { captureMessage } from './sentry-reporter'
 import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   isTransientCalendarError,
   isReconnectRequiredCalendarAuthError,
   isUnsupportedMicrosoftMailboxError,
@@ -99,6 +100,8 @@ export class CalendarManager {
   private syncInterval: ReturnType<typeof setInterval> | null = null
   private connecting = false
   private connectAttemptId = 0
+  /** The attempt the user cancelled last; it must not save an account even if its provider finished. */
+  private cancelledAttemptId = 0
   private syncing = false
   // Bumped whenever the set of connected accounts changes (initialize, connect,
   // disconnect) so in-flight fetches are shared only between callers observing
@@ -344,6 +347,19 @@ export class CalendarManager {
       const accountTokens = this.getAccountTokens(account.id)
       const isReplaced = (existing: CalendarAccount): boolean =>
         isSameCalendarAccount(existing, account, this.getAccountTokens(existing.id), accountTokens)
+      // A cancel that landed after the provider finished (tokens already stored) must not save
+      // the account. This is the last point where cancelling is safe: nothing below awaits before
+      // the replace starts, and once an old account is disconnected the replace is committed
+      // (a cancel then would leave neither the old account nor the new one).
+      if (this.cancelledAttemptId === attemptId) {
+        // Drop what the provider stored for the new account, unless that id is a saved account.
+        if (!this.accounts.some((existing) => existing.id === account.id)) {
+          await provider.disconnect(account.id).catch((err) => {
+            console.error('Failed to clean up a cancelled calendar connection:', err)
+          })
+        }
+        throw new Error(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+      }
       for (const existing of this.accounts.filter(isReplaced)) {
         const existingProvider = this.providers.get(existing.provider)
         this.leavingAccountIds.add(existing.id)
@@ -449,6 +465,7 @@ export class CalendarManager {
   }
 
   async cancelConnect(): Promise<void> {
+    if (this.connecting) this.cancelledAttemptId = this.connectAttemptId
     await Promise.all(Array.from(this.providers.values(), (provider) => provider.cancelConnect?.()))
   }
 

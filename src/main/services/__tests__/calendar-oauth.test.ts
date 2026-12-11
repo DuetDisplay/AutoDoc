@@ -232,6 +232,39 @@ describe('Calendar OAuth', () => {
     )
   })
 
+  it.each([
+    ['Google', () => new GoogleCalendarProvider()],
+    ['Microsoft', () => new MicrosoftCalendarProvider()]
+  ])('raises no unhandled rejection when %s OAuth is cancelled during openExternal', async (_n, make) => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      let openDone!: () => void
+      openExternal.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            openDone = resolve
+          })
+      )
+      const provider = make()
+      const connectPromise = provider.connect()
+      const observed = connectPromise.catch((error: Error) => error)
+      await vi.waitFor(() => expect(openExternal).toHaveBeenCalled())
+
+      provider.cancelConnect()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      openDone()
+
+      await expect(observed).resolves.toEqual(
+        expect.objectContaining({ message: 'Calendar connection cancelled' })
+      )
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
   describe('Google connect scope verification', () => {
     const CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events.readonly'
 

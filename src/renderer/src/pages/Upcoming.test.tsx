@@ -108,6 +108,32 @@ describe('Upcoming', () => {
     expect(screen.getByRole('button', { name: /connect microsoft outlook/i })).toBeEnabled()
   })
 
+  it('offers Cancel on the connect banner only while connecting', async () => {
+    const api = installMockElectronApi({
+      'calendar:get-accounts': () => [],
+      'calendar:get-events': () => [],
+      'calendar:connect': () => new Promise(() => undefined),
+      'calendar:cancel-connect': undefined
+    })
+
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+
+    const user = userEvent.setup()
+    const connect = await screen.findByRole('button', { name: /connect google calendar/i })
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    await user.click(connect)
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(api.invoke).toHaveBeenCalledWith('calendar:cancel-connect')
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /connect google calendar/i })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shows an open-Outlook message when local Outlook fails to connect', async () => {
     installMockElectronApi({
       'calendar:get-accounts': () => [],
