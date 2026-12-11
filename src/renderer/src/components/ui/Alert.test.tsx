@@ -18,6 +18,13 @@ describe('Alert', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
+  it('leaves the role off when null', () => {
+    render(<Alert tone="info" role={null} title="Quiet" />)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByText('Quiet')).toBeInTheDocument()
+  })
+
   it('tints the tile by tone and lets a long title wrap', () => {
     const { rerender } = render(<Alert tone="warn" title="A very long title" />)
     expect(screen.getByText('A very long title')).not.toHaveClass('truncate')

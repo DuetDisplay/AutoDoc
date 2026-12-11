@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { handle } = vi.hoisted(() => ({ handle: vi.fn() }))
 
@@ -10,6 +10,9 @@ vi.mock('../../services/local-outlook-calendar', () => ({
 
 import {
   findOutlookExecutable,
+  isOutlookAvailable,
+  OPEN_COOLDOWN_MS,
+  resetOpenOutlookCooldown,
   openLocalOutlook,
   registerOpenLocalOutlookIpc,
   type OpenLocalOutlookDeps
@@ -49,6 +52,8 @@ describe('findOutlookExecutable', () => {
 })
 
 describe('openLocalOutlook', () => {
+  beforeEach(() => resetOpenOutlookCooldown())
+
   it('starts the first existing executable detached, without a shell or arguments', () => {
     const { deps: d, spawn, child } = deps({ exists: (p) => p.includes('two') })
     expect(openLocalOutlook(d)).toEqual({ ok: true })
@@ -95,11 +100,44 @@ describe('openLocalOutlook', () => {
   })
 })
 
+describe('cooldown and availability', () => {
+  beforeEach(() => resetOpenOutlookCooldown())
+
+  it('answers ok without spawning again inside the cooldown, and spawns again after it', () => {
+    let t = 1000
+    const { deps: d, spawn } = deps({ now: () => t })
+    expect(openLocalOutlook(d)).toEqual({ ok: true })
+    t += OPEN_COOLDOWN_MS - 1
+    expect(openLocalOutlook(d)).toEqual({ ok: true })
+    expect(spawn).toHaveBeenCalledTimes(1)
+    t += 2
+    openLocalOutlook(d)
+    expect(spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts no cooldown when nothing was started', () => {
+    let t = 0
+    const { deps: d, spawn } = deps({ now: () => t, exists: () => false })
+    openLocalOutlook(d)
+    t += 100
+    openLocalOutlook({ ...d, exists: () => true })
+    expect(spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports availability on Windows only', () => {
+    expect(isOutlookAvailable('win32', () => true)).toBe(true)
+    expect(isOutlookAvailable('win32', () => false)).toBe(false)
+    expect(isOutlookAvailable('darwin', () => true)).toBe(false)
+  })
+})
+
 describe('calendar:open-local-outlook', () => {
   it('answers from the scenario under e2e and starts nothing', () => {
     handle.mockClear()
     registerOpenLocalOutlookIpc({ isE2E: true, e2eResult: () => ({ ok: false }) })
     expect(handle).toHaveBeenCalledWith('calendar:open-local-outlook', expect.any(Function))
-    expect(handle.mock.calls[0][1]()).toEqual({ ok: false })
+    const call = (channel: string) => handle.mock.calls.find((c) => c[0] === channel)![1]()
+    expect(call('calendar:open-local-outlook')).toEqual({ ok: false })
+    expect(call('calendar:local-outlook-available')).toEqual({ available: false })
   })
 })

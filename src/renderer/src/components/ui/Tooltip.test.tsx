@@ -2,9 +2,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Tooltip } from './Tooltip'
 
-function setup(): void {
+function setup(placement?: 'top' | 'bottom'): void {
   render(
-    <Tooltip title="Repeats" body="This meeting is part of a series." icon={<i data-testid="ic" />}>
+    <Tooltip
+      placement={placement}
+      title="Repeats"
+      body="This meeting is part of a series."
+      icon={<i data-testid="ic" />}
+    >
       <button aria-label="Repeats">r</button>
     </Tooltip>
   )
@@ -162,11 +167,14 @@ describe('Tooltip placement', () => {
   const rect = (o: Partial<DOMRect>): DOMRect =>
     ({ x: 0, y: 0, toJSON: () => ({}), ...o }) as DOMRect
 
-  function place(triggerRect: DOMRect): { tip: HTMLElement; arrow: HTMLElement } {
+  function place(
+    triggerRect: DOMRect,
+    placement?: 'top' | 'bottom'
+  ): { tip: HTMLElement; arrow: HTMLElement } {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(triggerRect)
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200)
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(50)
-    setup()
+    setup(placement)
     fireEvent.focus(screen.getByRole('button'))
     return { tip: screen.getByRole('tooltip'), arrow: screen.getByTestId('tooltip-arrow') }
   }
@@ -189,6 +197,24 @@ describe('Tooltip placement', () => {
     expect(parseFloat(tip.style.top)).toBe(300 - 8 - 50)
     expect(parseFloat(tip.style.left)).toBe(310)
     expect(arrow.className).toContain('border-b')
+  })
+
+  it('placement bottom opens below the trigger even with room above', () => {
+    const { tip, arrow } = place(
+      rect({ top: 300, bottom: 320, left: 400, right: 420, width: 20, height: 20 }),
+      'bottom'
+    )
+    expect(parseFloat(tip.style.top)).toBe(328)
+    expect(arrow.className).toContain('border-t')
+  })
+
+  it('placement bottom flips above when there is no room below', () => {
+    const vh = window.innerHeight
+    const { tip } = place(
+      rect({ top: vh - 40, bottom: vh - 20, left: 400, right: 420, width: 20, height: 20 }),
+      'bottom'
+    )
+    expect(parseFloat(tip.style.top)).toBe(vh - 40 - 8 - 50)
   })
 
   it('clamps at the right edge and keeps the arrow on the trigger', () => {

@@ -8,9 +8,6 @@ import { useI18n } from '../services/i18n'
 import { CalendarProviderIcon } from './CalendarProviderIcon'
 import { Tooltip } from './ui/Tooltip'
 
-// The calendar colour falls back to a theme token (`var(--color-…)`, see ACCOUNT_COLOR_TOKENS).
-// Tailwind only emits a theme variable that some class uses, so name each one here:
-// bg-sage bg-clay bg-dusk bg-mist bg-beta-blue bg-beta-orange
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage'
 
 /** Two arrows chasing each other: a meeting that repeats. */
@@ -156,6 +153,7 @@ export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
           </span>
           {isRecurring && (
             <Tooltip
+              placement="bottom"
               title={t('upcoming.repeatsTipTitle')}
               body={t('upcoming.repeatsTipBody')}
               icon={<RepeatIcon size={13} />}
@@ -179,7 +177,7 @@ export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
           className="inline-flex min-w-0 max-w-[10rem] shrink items-center gap-[5px] text-[11.5px] text-ink-muted"
         >
           <CalendarProviderIcon provider={event.provider} size={13} />
-          <span className="truncate @max-[420px]:hidden">{event.calendarLabel}</span>
+          <span className="truncate @max-[420px]:sr-only">{event.calendarLabel}</span>
         </span>
       )}
       <div className="relative shrink-0" ref={menuRef}>

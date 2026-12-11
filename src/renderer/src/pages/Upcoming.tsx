@@ -28,7 +28,9 @@ import { OpenCalendarPrivacySettingsButton } from '../components/OpenCalendarPri
 let calendarToastShown = false
 
 /** Classic Outlook needs a moment after it opens before its calendar can be read again. */
-const OUTLOOK_REFRESH_DELAY_MS = 5000
+const OUTLOOK_REFRESH_DELAYS_MS = [5000, 15000]
+
+const ARIA_DISABLED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
 
 export function Upcoming({
   feedbackPromptSuppressed = false
@@ -200,17 +202,39 @@ export function Upcoming({
     }
   }, [beginSync, endSync, refreshStatuses, setEvents])
 
-  // Set once starting Outlook found nothing to start, so its alert offers Try again instead.
+  // True once there is no Outlook to start (checked up front, or after a click found none), so the
+  // alert offers Try again instead.
   const [outlookCannotOpen, setOutlookCannotOpen] = useState(false)
-  const outlookRefreshTimer = useRef<number | null>(null)
-  useEffect(
-    () => () => {
-      if (outlookRefreshTimer.current !== null) window.clearTimeout(outlookRefreshTimer.current)
-    },
-    []
+  // From the click until the last delayed refresh has finished; the button stays focusable.
+  const [outlookBusy, setOutlookBusy] = useState(false)
+  const outlookBusyRef = useRef(false)
+  const outlookTimers = useRef<number[]>([])
+  const clearOutlookTimers = useCallback(() => {
+    for (const timer of outlookTimers.current) window.clearTimeout(timer)
+    outlookTimers.current = []
+  }, [])
+  useEffect(() => clearOutlookTimers, [clearOutlookTimers])
+
+  const hasOutlookClosedAlert = statuses.some(
+    (status) => status.provider === 'local-outlook' && status.reason === 'outlook-closed'
   )
+  useEffect(() => {
+    if (!hasOutlookClosedAlert) return
+    let cancelled = false
+    void Promise.resolve(window.electronAPI.invoke('calendar:local-outlook-available'))
+      .then((result) => {
+        if (!cancelled && result?.available === false) setOutlookCannotOpen(true)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [hasOutlookClosedAlert])
 
   const handleOpenOutlook = useCallback(async () => {
+    if (outlookBusyRef.current) return
+    outlookBusyRef.current = true
+    setOutlookBusy(true)
     recordDiagnosticAction({ category: 'calendar', action: 'calendar_open_outlook_requested' })
     let ok = false
     try {
@@ -219,16 +243,26 @@ export function Upcoming({
       console.error('Failed to open Outlook (classic):', err)
     }
     if (!ok) {
+      outlookBusyRef.current = false
+      setOutlookBusy(false)
       setOutlookCannotOpen(true)
       void handleSync()
       return
     }
-    if (outlookRefreshTimer.current !== null) window.clearTimeout(outlookRefreshTimer.current)
-    outlookRefreshTimer.current = window.setTimeout(() => {
-      outlookRefreshTimer.current = null
-      void handleSync()
-    }, OUTLOOK_REFRESH_DELAY_MS)
-  }, [handleSync])
+    clearOutlookTimers()
+    const last = OUTLOOK_REFRESH_DELAYS_MS.length - 1
+    OUTLOOK_REFRESH_DELAYS_MS.forEach((delay, index) => {
+      outlookTimers.current.push(
+        window.setTimeout(() => {
+          void handleSync().finally(() => {
+            if (index !== last) return
+            outlookBusyRef.current = false
+            setOutlookBusy(false)
+          })
+        }, delay)
+      )
+    })
+  }, [handleSync, clearOutlookTimers])
 
   const handleChooseCalendars = (accountId: string) => {
     useCalendarSheetRequest.getState().request(accountId)
@@ -369,7 +403,8 @@ export function Upcoming({
         return (
           <button
             type="button"
-            className={SECONDARY_BUTTON}
+            className={`${SECONDARY_BUTTON} ${ARIA_DISABLED}`}
+            aria-disabled={outlookBusy}
             onClick={() => void handleOpenOutlook()}
           >
             {t('upcoming.openOutlook')}
@@ -379,8 +414,8 @@ export function Upcoming({
         return (
           <button
             type="button"
-            className={SECONDARY_BUTTON}
-            disabled={isSyncing}
+            className={`${SECONDARY_BUTTON} ${ARIA_DISABLED}`}
+            aria-disabled={isSyncing}
             onClick={() => void handleSync()}
           >
             {t('common.tryAgain')}
@@ -430,6 +465,7 @@ export function Upcoming({
           {statusAlerts.map((alert) => (
             <Alert
               key={alert.key}
+              role={null}
               tone={alert.tone}
               icon={
                 alert.icon === 'lock' ? (

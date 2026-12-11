@@ -77,7 +77,8 @@ export interface AlertProps {
   body?: ReactNode
   /** Usually a button; wraps under the text when the alert is narrow. */
   action?: ReactNode
-  role?: 'alert' | 'status'
+  /** `null` leaves the role off, for an alert inside a live region that already announces it. */
+  role?: 'alert' | 'status' | null
   className?: string
 }
 
@@ -93,7 +94,7 @@ export function Alert({
 }: AlertProps): ReactElement {
   return (
     <div
-      role={role}
+      role={role ?? undefined}
       className={`flex flex-wrap items-center gap-3 rounded-xl border border-border bg-bg-card px-3 py-[11px] ${className}`}
     >
       <span

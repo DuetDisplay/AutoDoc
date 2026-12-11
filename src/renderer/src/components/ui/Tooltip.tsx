@@ -20,6 +20,8 @@ export interface TooltipProps {
   title: ReactNode
   /** Muted second line. */
   body?: ReactNode
+  /** Preferred side; flips when there is no room. Default `top`. */
+  placement?: 'top' | 'bottom'
   /** Optional 13 px icon before the title. */
   icon?: ReactNode
   /** A single focusable element; its `aria-describedby` is kept and extended with the tip id while open. Hover/focus are
@@ -43,7 +45,13 @@ interface Placement {
 }
 
 /** Hover tip: opens after ~350 ms of hover or at once on keyboard focus; closes on leave, blur or Esc. */
-export function Tooltip({ title, body, icon, children }: TooltipProps): ReactElement {
+export function Tooltip({
+  title,
+  body,
+  icon,
+  placement: preferred = 'top',
+  children
+}: TooltipProps): ReactElement {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [placement, setPlacement] = useState<Placement | null>(null)
@@ -90,13 +98,15 @@ export function Tooltip({ title, body, icon, children }: TooltipProps): ReactEle
     const h = tip.offsetHeight
     const vw = window.innerWidth
     const vh = window.innerHeight
-    const below = r.top - GAP - h < EDGE && vh - r.bottom - GAP - h >= EDGE
+    const roomAbove = r.top - GAP - h >= EDGE
+    const roomBelow = vh - r.bottom - GAP - h >= EDGE
+    const below = preferred === 'bottom' ? roomBelow || !roomAbove : !roomAbove && roomBelow
     const top = below ? r.bottom + GAP : r.top - GAP - h
     const centre = r.left + r.width / 2
     const left = Math.max(EDGE, Math.min(centre - w / 2, vw - w - EDGE))
     const arrowLeft = Math.max(12, Math.min(centre - left, w - 12))
     setPlacement({ top: Math.max(EDGE, top), left, below, arrowLeft })
-  }, [open])
+  }, [open, preferred])
 
   const own = (children.props as { 'aria-describedby'?: string })['aria-describedby']
   const trigger = open

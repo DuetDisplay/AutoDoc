@@ -186,6 +186,7 @@ export interface IpcInvokeEvents {
   'calendar:connect': [providerType: CalendarProviderType]
   'calendar:cancel-connect': []
   'calendar:open-local-outlook': []
+  'calendar:local-outlook-available': []
   'calendar:list-calendars': [accountId: string]
   'calendar:set-selected-calendars': [accountId: string, calendarIds: string[]]
   'calendar:disconnect': [accountId: string]
@@ -410,6 +411,7 @@ export interface IpcInvokeReturns {
   'calendar:connect': CalendarAccount
   'calendar:cancel-connect': void
   'calendar:open-local-outlook': { ok: boolean }
+  'calendar:local-outlook-available': { available: boolean }
   'calendar:list-calendars': CalendarChoiceList
   'calendar:set-selected-calendars': CalendarAccount
   'calendar:disconnect': void

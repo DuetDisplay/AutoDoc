@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Upcoming } from './Upcoming'
+import { useCalendarStore } from '../stores/calendar'
 import { useCalendarSheetRequest } from '../stores/calendar-sheet-request'
 import {
   createCalendarAccount,
@@ -55,9 +56,18 @@ describe('Upcoming alert buttons', () => {
   it('Try again runs the same refresh as the Sync button', async () => {
     const api = setup([status({ provider: 'google', reason: 'sync-failed' })])
     const user = userEvent.setup()
-    const alert = await screen.findByRole('alert')
-    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(syncCalls(api)).toBe(1))
+  })
+
+  it('keeps Try again focusable (aria-disabled, not disabled) while syncing', async () => {
+    setup([status({ provider: 'google', reason: 'sync-failed' })])
+    const alert = await screen.findByRole('button', { name: 'Try again' })
+    act(() => {
+      useCalendarStore.setState({ isSyncing: true })
+    })
+    expect(alert).toHaveAttribute('aria-disabled', 'true')
+    expect(alert).not.toBeDisabled()
   })
 
   it('Choose calendars asks for the account sheet, then opens Settings', async () => {
@@ -82,7 +92,7 @@ describe('Upcoming alert buttons', () => {
   })
 
   describe('Open Outlook', () => {
-    it('starts Outlook, then refreshes after about five seconds', async () => {
+    it('starts Outlook once, stays focusable but disabled, and refreshes at about 5 s and 15 s', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       const api = setup([status({ reason: 'outlook-closed' })], {
         'calendar:open-local-outlook': () => ({ ok: true })
@@ -90,11 +100,21 @@ describe('Upcoming alert buttons', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
+      const button = () => screen.getByRole('button', { name: 'Open Outlook' })
       await act(async () => {
-        screen.getByRole('button', { name: 'Open Outlook' }).click()
+        button().click()
         await vi.advanceTimersByTimeAsync(0)
       })
-      expect(api.invoke).toHaveBeenCalledWith('calendar:open-local-outlook')
+      const opens = () =>
+        api.invoke.mock.calls.filter(([c]) => c === 'calendar:open-local-outlook').length
+      expect(opens()).toBe(1)
+      expect(button()).toHaveAttribute('aria-disabled', 'true')
+      expect(button()).not.toBeDisabled()
+      await act(async () => {
+        button().click()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(opens()).toBe(1)
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4900)
       })
@@ -103,6 +123,20 @@ describe('Upcoming alert buttons', () => {
         await vi.advanceTimersByTimeAsync(200)
       })
       expect(syncCalls(api)).toBe(1)
+      expect(button()).toHaveAttribute('aria-disabled', 'true')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000)
+      })
+      expect(syncCalls(api)).toBe(2)
+      expect(button()).toHaveAttribute('aria-disabled', 'false')
+    })
+
+    it('shows Try again from the start when Outlook is not available', async () => {
+      setup([status({ reason: 'outlook-closed' })], {
+        'calendar:local-outlook-available': () => ({ available: false })
+      })
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Open Outlook' })).not.toBeInTheDocument()
     })
 
     it('turns into Try again, and refreshes at once, when there is no executable to start', async () => {

@@ -98,7 +98,7 @@ for (const platform of ['darwin', 'win32'] as const) {
       })
       try {
         const region = statusRegion(page)
-        await expect(region.getByRole('alert')).toHaveCount(3)
+        await expect(region.locator(':scope > div')).toHaveCount(3)
         await expect(region).toContainText('Outlook (classic) is closed')
         await expect(region).toContainText('Showing events saved at')
         await expect(region).toContainText('Google Calendar couldn’t update')
@@ -117,14 +117,16 @@ for (const platform of ['darwin', 'win32'] as const) {
             w.__pushes += 1
           })
         })
-        const googleAlert = region.getByRole('alert').filter({ hasText: 'Google Calendar' })
+        const googleAlert = region.locator(':scope > div').filter({ hasText: 'Google Calendar' })
         await googleAlert.getByRole('button', { name: 'Try again' }).click()
         await expect
           .poll(() => page.evaluate(() => (window as unknown as { __pushes: number }).__pushes))
           .toBeGreaterThan(0)
 
         // Open Outlook: the scenario says it could start, so the button stays.
-        const outlook = region.getByRole('alert').filter({ hasText: 'Outlook (classic) is closed' })
+        const outlook = region
+          .locator(':scope > div')
+          .filter({ hasText: 'Outlook (classic) is closed' })
         await outlook.getByRole('button', { name: 'Open Outlook' }).click()
         await expect(outlook.getByRole('button', { name: 'Open Outlook' })).toBeVisible()
 
@@ -136,7 +138,7 @@ for (const platform of ['darwin', 'win32'] as const) {
       }
     })
 
-    test('Open Outlook becomes Try again when there is no Outlook to start', async () => {
+    test('Try again replaces Open Outlook when there is no Outlook to start', async () => {
       const { page, cleanup } = await open({
         platform,
         calendar: {
@@ -157,7 +159,7 @@ for (const platform of ['darwin', 'win32'] as const) {
       try {
         const region = statusRegion(page)
         await expect(region).toContainText('Open it to see your events.')
-        await region.getByRole('button', { name: 'Open Outlook' }).click()
+        // The availability check already knows: Try again from the start.
         await expect(region.getByRole('button', { name: 'Try again' })).toBeVisible()
         await expect(region.getByRole('button', { name: 'Open Outlook' })).toHaveCount(0)
       } finally {
