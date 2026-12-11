@@ -152,7 +152,7 @@ describe('CalendarManager calendar names and colours for events', () => {
     expect(listCalendars).toHaveBeenCalledTimes(2)
   })
 
-  it('refreshes when an event comes from a calendar that is not cached, then backs off', async () => {
+  it('refreshes when an event comes from a calendar that is not cached, then leaves it alone', async () => {
     await cm.fetchAllUpcomingEvents()
     fetchUpcoming.mockResolvedValue([event('e3', 'new-cal')])
     // Too soon after the last look: wait.
@@ -167,7 +167,8 @@ describe('CalendarManager calendar names and colours for events', () => {
     expect(listCalendars).toHaveBeenCalledTimes(2)
     vi.setSystemTime(Date.now() + 11 * 60 * 1000)
     await cm.fetchAllUpcomingEvents()
-    expect(listCalendars).toHaveBeenCalledTimes(3)
+    // Not in the list even after looking: left alone until the six-hour refresh.
+    expect(listCalendars).toHaveBeenCalledTimes(2)
   })
 
   it('ignores a failed refresh, logging only metadata, and keeps the sync result', async () => {
@@ -206,5 +207,74 @@ describe('CalendarManager calendar names and colours for events', () => {
     gate.resolve(ok())
     await first
     expect(listCalendars).toHaveBeenCalledTimes(1)
+  })
+
+  it('never returns the calendar-name cache to the renderer, including from setSelectedCalendars', async () => {
+    await cm.fetchAllUpcomingEvents()
+    expect(internals(cm).accounts[0].calendarMeta).toBeDefined()
+
+    const chosen = await cm.setSelectedCalendars('a1', ['primary', 'work'])
+
+    expect(chosen).not.toHaveProperty('calendarMeta')
+    expect(chosen.selectedCalendarIds).toEqual(['primary', 'work'])
+    expect(cm.getAccounts()[0]).not.toHaveProperty('calendarMeta')
+  })
+
+  it('writes the account store only when the calendar list changed', async () => {
+    await cm.listCalendars('a1')
+    const firstFetchedAt = internals(cm).accounts[0].calendarMeta!.fetchedAt
+    store.delete('accounts')
+    vi.setSystemTime(Date.now() + 60_000)
+
+    await cm.listCalendars('a1')
+    expect(store.get('accounts')).toBeUndefined()
+    expect(internals(cm).accounts[0].calendarMeta!.fetchedAt).toBe(firstFetchedAt + 60_000)
+
+    listCalendars.mockResolvedValueOnce({
+      status: 'ok',
+      calendars: [choice('primary', 'Renamed', '#112233')],
+      selectedIds: []
+    })
+    await cm.listCalendars('a1')
+    expect(store.get('accounts')).toBeDefined()
+  })
+
+  it('does not look again for a calendar the list does not have, until the next six-hour refresh', async () => {
+    fetchUpcoming.mockResolvedValue([event('e1', 'hidden-cal')])
+    await cm.fetchAllUpcomingEvents()
+    expect(listCalendars).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(Date.now() + 11 * 60 * 1000)
+    await cm.fetchAllUpcomingEvents()
+    vi.setSystemTime(Date.now() + 11 * 60 * 1000)
+    await cm.fetchAllUpcomingEvents()
+    expect(listCalendars).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(Date.now() + CALENDAR_META_MAX_AGE_MS)
+    await cm.fetchAllUpcomingEvents()
+    expect(listCalendars).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads a Google event under the account email as the primary calendar', async () => {
+    await cm.listCalendars('a1')
+    const label = cm.describeEventCalendar({
+      accountId: 'a1',
+      provider: 'google',
+      calendarId: 'ME@example.test'
+    })
+    expect(label).toMatchObject({ label: 'Main', color: '#112233' })
+    fetchUpcoming.mockResolvedValue([event('e9', 'me@example.test')])
+    listCalendars.mockClear()
+    await cm.fetchAllUpcomingEvents()
+    expect(listCalendars).not.toHaveBeenCalled()
+  })
+
+  it('tells its listener when the names change, not when they stay the same', async () => {
+    const listener = vi.fn()
+    cm.onCalendarMetaChanged(listener)
+    await cm.listCalendars('a1')
+    expect(listener).toHaveBeenCalledTimes(1)
+    await cm.listCalendars('a1')
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 })

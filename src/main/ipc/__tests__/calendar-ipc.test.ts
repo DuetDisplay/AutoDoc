@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeEventCalendar } from '../../../shared/calendar-labels'
+import { republishCalendarLabels } from '../../services/calendar-label-refresh'
 import { registerCalendarIpc } from '../calendar-ipc'
 import { resetReportedTimeZoneForTests } from '../../services/time-zone'
 import { getAutoRecordMode, setAutoRecord } from '../../services/auto-record-store'
@@ -435,6 +436,39 @@ describe('calendar IPC', () => {
       ])
       // The stored copy is not touched: the stamp is made per send.
       expect(raw).not.toHaveProperty('calendarLabel')
+    })
+
+    it('publishes the latest events again when names change or the language changes', async () => {
+      const onEventsUpdated = vi.fn()
+      const onMeta = vi.fn()
+      const raw = { id: 'e1', accountId: 'a1', provider: 'google' } as CalendarEvent
+      const { asManager } = managerWith({
+        onCalendarMetaChanged: onMeta,
+        fetchAllUpcomingEvents: vi.fn(async () => [raw])
+      })
+      const publish = registerCalendarIpc(asManager, onEventsUpdated)
+      // Nothing to publish before any events.
+      onMeta.mock.calls[0][0]()
+      expect(send).not.toHaveBeenCalledWith('calendar:events-updated', expect.anything())
+
+      publish([raw])
+      send.mockClear()
+      onMeta.mock.calls[0][0]()
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'e1', calendarLabel: expect.any(String) })
+      ])
+
+      send.mockClear()
+      republishCalendarLabels()
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns accounts without the calendar-name cache', async () => {
+      const account = { id: 'a1', provider: 'google', email: 'a@example.test', calendarMeta: {} }
+      const { asManager } = managerWith({ connect: vi.fn(async () => account) })
+      registerCalendarIpc(asManager)
+      const result = await handler('calendar:connect')({}, 'google')
+      expect(result).not.toHaveProperty('calendarMeta')
     })
 
     it('hands the events from calendar:get-events to main-process detection without pushing them back', async () => {

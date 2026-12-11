@@ -698,6 +698,34 @@ describe('notification window meeting chooser', () => {
     expect(page).toContain('<span class="choice-label">Solo</span>')
   })
 
+  it('compares titles without case, and never repeats the time for an untitled meeting', () => {
+    const item = (title: string, time: string) => ({
+      title,
+      time,
+      label: '',
+      color: null,
+      provider: 'google' as const
+    })
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: {
+        items: [
+          item('Sync', '1:00 PM'),
+          item('sync', '2:00 PM'),
+          item('3:00 PM', '3:00 PM'),
+          item('3:00 PM', '3:00 PM')
+        ],
+        noneLabel: 'None of these',
+        groupLabel: 'Meetings'
+      },
+      onChoice: vi.fn()
+    })
+    const page = pageOf()
+    expect(page).toContain('<span class="choice-label">Sync · 1:00 PM</span>')
+    expect(page).toContain('<span class="choice-label">sync · 2:00 PM</span>')
+    expect(page).not.toContain('3:00 PM · 3:00 PM')
+  })
+
   it('offers at most three meetings', () => {
     const onChoice = vi.fn()
     showTestNotification({ choices: choices(['a', 'b', 'c', 'd', 'e']), onChoice })

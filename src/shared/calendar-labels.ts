@@ -111,3 +111,31 @@ export function describeEventCalendar(
       : accountFallbackColor(event.accountId)
   return { label, color, provider: event.provider }
 }
+
+/**
+ * An account as the renderer may see it: without the calendar-name cache, which is only for
+ * labelling events in main. Every path that returns an account to the renderer goes through this.
+ */
+export function toPublicAccount<T extends { calendarMeta?: unknown }>(
+  account: T
+): Omit<T, 'calendarMeta'> {
+  const { calendarMeta, ...rest } = account
+  void calendarMeta
+  return rest
+}
+
+/**
+ * Where an event's calendar is looked up in the cache: a Google event read under the account's
+ * email address (a saved choice made before the primary was stored as `primary`) is the primary.
+ */
+export function calendarMetaKey(
+  event: Pick<CalendarEvent, 'provider' | 'calendarId'>,
+  accountEmail: string | undefined
+): string {
+  const id = event.calendarId ?? PRIMARY_CALENDAR_META_KEY
+  return event.provider === 'google' &&
+    accountEmail &&
+    id.toLowerCase() === accountEmail.trim().toLowerCase()
+    ? PRIMARY_CALENDAR_META_KEY
+    : id
+}

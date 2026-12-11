@@ -24,6 +24,8 @@ import type {
 import { isTokenlessCalendarProvider } from '../../shared/calendar-providers'
 import {
   PRIMARY_CALENDAR_META_KEY,
+  calendarMetaKey,
+  toPublicAccount,
   describeEventCalendar,
   type CalendarLabelKey,
   type CalendarMetaMap
@@ -139,6 +141,9 @@ export class CalendarManager {
   // When a calendar-metadata refresh last ran for an account (in memory), and the ones running now.
   private calendarMetaAttemptAt = new Map<string, number>()
   private calendarMetaRefreshing = new Map<string, Promise<void>>()
+  // Calendars an event came from that the last refresh did not list: no new look until the next one.
+  private calendarMetaUnlisted = new Map<string, Set<string>>()
+  private calendarMetaListener: (() => void) | null = null
   // Accounts whose notice is showing. In memory only and never `syncIssue`, so the account keeps
   // syncing.
   private statuses = new Map<string, CalendarAccountStatus>()
@@ -250,10 +255,12 @@ export class CalendarManager {
 
   getAccounts(): CalendarAccount[] {
     // The calendar-metadata cache is for labelling events in main; the renderer never needs it.
-    return this.accounts.map(({ calendarMeta, ...account }) => {
-      void calendarMeta
-      return account
-    })
+    return this.accounts.map((account) => toPublicAccount(account))
+  }
+
+  /** Called when the cached calendar names or colours of an account changed. */
+  onCalendarMetaChanged(listener: (() => void) | null): void {
+    this.calendarMetaListener = listener
   }
 
   /**
@@ -265,22 +272,35 @@ export class CalendarManager {
     t?: (key: CalendarLabelKey) => string
   ): ReturnType<typeof describeEventCalendar> {
     const account = this.accounts.find((a) => a.id === event.accountId)
-    return describeEventCalendar(event, account?.calendarMeta?.calendars, this.accounts, t)
+    const calendarId = calendarMetaKey(event, account?.email)
+    return describeEventCalendar(
+      { ...event, calendarId: calendarId === PRIMARY_CALENDAR_META_KEY ? null : calendarId },
+      account?.calendarMeta?.calendars,
+      this.accounts,
+      t
+    )
   }
 
-  /** Saves the account's calendar titles and colours. Not a choice change: no revision bump. */
+  /**
+   * Keeps the account's calendar titles and colours. Only a changed list is written to disk (and
+   * announced); an unchanged one just moves its read time in memory. Not a choice change: no
+   * revision bump.
+   */
   private saveCalendarMeta(accountId: string, calendars: CalendarChoice[]): void {
     const map: CalendarMetaMap = {}
     for (const calendar of calendars) {
       map[calendar.id] = { title: calendar.title, color: calendar.color }
     }
-    let changed = false
-    this.accounts = this.accounts.map((a) => {
-      if (a.id !== accountId) return a
-      changed = true
-      return { ...a, calendarMeta: { fetchedAt: Date.now(), calendars: map } }
-    })
-    if (changed) this.saveAccounts()
+    const existing = this.accounts.find((a) => a.id === accountId)
+    if (!existing) return
+    const changed = JSON.stringify(existing.calendarMeta?.calendars) !== JSON.stringify(map)
+    this.accounts = this.accounts.map((a) =>
+      a.id === accountId ? { ...a, calendarMeta: { fetchedAt: Date.now(), calendars: map } } : a
+    )
+    if (changed) {
+      this.saveAccounts()
+      this.calendarMetaListener?.()
+    }
   }
 
   /**
@@ -304,7 +324,10 @@ export class CalendarManager {
     const stale = !meta || now - meta.fetchedAt > CALENDAR_META_MAX_AGE_MS
     const missing =
       !stale &&
-      events.some((event) => !((event.calendarId ?? PRIMARY_CALENDAR_META_KEY) in meta.calendars))
+      events.some((event) => {
+        const key = calendarMetaKey(event, current.email)
+        return !(key in meta.calendars) && !this.calendarMetaUnlisted.get(account.id)?.has(key)
+      })
     if (!stale && !missing) return
     const lastAttempt = this.calendarMetaAttemptAt.get(account.id)
     if (lastAttempt !== undefined && now - lastAttempt < CALENDAR_META_RETRY_AFTER_MS) return
@@ -314,6 +337,17 @@ export class CalendarManager {
         const result = await provider.listCalendars!(account.id)
         if (result.status === 'ok' && this.isLive(account.id)) {
           this.saveCalendarMeta(account.id, result.calendars)
+          // Calendars the list does not have (hidden ones): do not look again for them until the
+          // next scheduled refresh.
+          const listed = this.accounts.find((a) => a.id === account.id)?.calendarMeta?.calendars
+          this.calendarMetaUnlisted.set(
+            account.id,
+            new Set(
+              events
+                .map((event) => calendarMetaKey(event, current.email))
+                .filter((key) => !listed || !(key in listed))
+            )
+          )
         }
       } catch (error) {
         logAutodocEvent({
@@ -481,7 +515,7 @@ export class CalendarManager {
       // New account set: post-connect callers must not share the pre-connect fetch.
       this.accountRevision++
       this.emitStatusesIfChanged()
-      return saved
+      return toPublicAccount(saved)
     } finally {
       for (const id of replacing) this.leavingAccountIds.delete(id)
       if (this.connectAttemptId === attemptId) {
@@ -541,7 +575,7 @@ export class CalendarManager {
     if (!this.providers.get(account.provider)?.listCalendars) {
       throw new Error('This account does not support choosing calendars.')
     }
-    return this.updateAccount(accountId, { selectedCalendarIds: ids })
+    return toPublicAccount(this.updateAccount(accountId, { selectedCalendarIds: ids }))
   }
 
   /** Changes whenever the account set or a saved calendar choice changes. */

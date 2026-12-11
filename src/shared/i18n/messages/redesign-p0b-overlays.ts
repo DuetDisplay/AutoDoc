@@ -50,8 +50,8 @@ export const redesignP0bOverlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
   et: {
     'calendar.providerLocalOutlook': 'Outlook (classic)',
     'calendar.providerMacos': 'macOS-i kalender',
-    'calendar.onThisPc': 'sellel arvutil',
-    'calendar.onThisMac': 'sellel Macil'
+    'calendar.onThisPc': 'selles arvutis',
+    'calendar.onThisMac': 'selles Macis'
   },
   fi: {
     'calendar.providerLocalOutlook': 'Outlook (classic)',

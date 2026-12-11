@@ -371,8 +371,11 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
     ? choices.items
         .map((item, index) => {
           // Until the banner draws the full row, meetings with the same title say apart by time.
+          const sameTitle = choices.items.filter(
+            (other) => other.title.toLowerCase() === item.title.toLowerCase()
+          ).length
           const label =
-            item.time && choices.items.filter((other) => other.title === item.title).length > 1
+            item.time && item.title !== item.time && sameTitle > 1
               ? `${item.title} · ${item.time}`
               : item.title
           return `<button class="btn-choice" type="button" data-index="${index}" title="${escapeHtml(label)}"><span class="choice-label">${escapeHtml(label)}</span></button>`

@@ -37,6 +37,8 @@ import {
 import { applyRendererTimeZone } from '../services/time-zone'
 import { macCalendarHelper } from '../services/mac-calendar-helper'
 import { tMain } from '../services/ui-locale'
+import { setCalendarLabelRepublisher } from '../services/calendar-label-refresh'
+import { toPublicAccount } from '../../shared/calendar-labels'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
 
@@ -55,6 +57,14 @@ export function registerCalendarIpc(
   // Accounts change on their own too: marked as needing a reconnect, or resumed when macOS
   // Calendar access comes back. Settings only reads them when it opens.
   if (!isE2E) calendarManager.onAccountsChanged(pushAccountsToRenderer)
+
+  // Names or colours that arrive outside a sync (a slow refresh, the picker) and a language change
+  // re-stamp what main last published, so labels never wait for the next sync.
+  const republishLabels = (): void => {
+    if (latestEvents.length > 0) publishEvents(latestEvents)
+  }
+  calendarManager.onCalendarMetaChanged?.(republishLabels)
+  setCalendarLabelRepublisher(republishLabels)
 
   const rememberEvents = (events: CalendarEvent[]): CalendarEvent[] => {
     latestEvents = events
@@ -140,7 +150,7 @@ export function registerCalendarIpc(
         }
       })()
 
-      return account
+      return toPublicAccount(account)
     } catch (err) {
       if (err instanceof Error && err.message === CALENDAR_CONNECTION_CANCELLED_MESSAGE) throw err
       if (err instanceof OutlookNotRunningError) throw err
@@ -246,7 +256,7 @@ export function registerCalendarIpc(
       const account = await calendarManager.setSelectedCalendars(accountId, calendarIds as string[])
       // Return as soon as the choice is saved; a checkbox must never wait on the network.
       void publishLatestUpcoming('selection-changed')
-      return account
+      return toPublicAccount(account)
     }
   )
 

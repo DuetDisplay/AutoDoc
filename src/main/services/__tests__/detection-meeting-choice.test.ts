@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarEvent } from '../../../shared/types'
-import { DetectionService } from '../detection'
+import { DetectionService, formatTimeRange } from '../detection'
 
 const mocks = vi.hoisted(() => ({
   showNotificationWindow: vi.fn(),
@@ -69,6 +69,27 @@ function makeEvent(
     ...extra
   }
 }
+
+describe('formatTimeRange', () => {
+  const fmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+
+  it('shows times only, also across midnight', () => {
+    const start = new Date(2026, 11, 1, 23, 30).getTime()
+    const end = new Date(2026, 11, 2, 0, 30).getTime()
+    const text = formatTimeRange(fmt, start, end)
+    expect(text).toMatch(/11:30\sPM\s–\s12:30\sAM/)
+    expect(text).not.toMatch(/\d{1,2}\/\d{1,2}|Dec/)
+  })
+
+  it('shortens a same-day range, and copes with bad input', () => {
+    const start = new Date(2026, 11, 1, 14, 0).getTime()
+    expect(formatTimeRange(fmt, start, start + 30 * 60_000)).toMatch(/2:00.*–.*2:30.*PM/)
+    expect(formatTimeRange(fmt, start, NaN)).toMatch(/2:00/)
+    expect(formatTimeRange(fmt, NaN, start)).toBe('')
+    expect(formatTimeRange(fmt, 8.64e15 + 1, 8.64e15 + 2)).toBe('')
+    expect(formatTimeRange(fmt, 8.64e15, 8.64e15 + 5)).toBeTypeOf('string')
+  })
+})
 
 describe('DetectionService meeting choice', () => {
   const originalPlatform = process.platform
