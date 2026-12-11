@@ -102,9 +102,9 @@ describe('Upcoming', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /connect microsoft outlook/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /we couldn't connect microsoft outlook/i
-    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Couldn’t connect Microsoft Outlook')
+    expect(alert).toHaveTextContent('Check the permission prompt and try again.')
     expect(screen.getByRole('button', { name: /connect microsoft outlook/i })).toBeEnabled()
   })
 
@@ -154,7 +154,8 @@ describe('Upcoming', () => {
     await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/open classic outlook, then try again/i)
+    expect(alert).toHaveTextContent('Couldn’t connect Outlook (classic)')
+    expect(alert).toHaveTextContent('Open Outlook (classic), then try again.')
     expect(alert).not.toHaveTextContent(/permission/i)
   })
 
@@ -180,8 +181,9 @@ describe('Upcoming', () => {
     await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/classic outlook is still starting/i)
-    expect(alert).not.toHaveTextContent(/open classic outlook/i)
+    expect(alert).toHaveTextContent('Outlook (classic) is still starting')
+    expect(alert).toHaveTextContent('Wait a minute or two, then try again.')
+    expect(alert).not.toHaveTextContent(/couldn’t connect/i)
   })
 
   it('tells the user to click into Outlook when it is open but not ready', async () => {
@@ -206,9 +208,8 @@ describe('Upcoming', () => {
     await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(
-      'Outlook (classic) is open but not ready. Click into the Outlook window once, then try again.'
-    )
+    expect(alert).toHaveTextContent('Outlook (classic) is open but not ready')
+    expect(alert).toHaveTextContent('Click into the Outlook window once, then try again.')
     expect(alert).not.toHaveTextContent(/still starting/i)
   })
 
@@ -272,9 +273,8 @@ describe('Upcoming', () => {
       await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
 
       const alert = await screen.findByRole('alert')
-      expect(alert).toHaveTextContent(
-        'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.'
-      )
+      expect(alert).toHaveTextContent('AutoDoc needs calendar access')
+      expect(alert).toHaveTextContent('Allow it in System Settings, then try again.')
       expect(alert).not.toHaveTextContent(/microsoft/i)
       await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
       expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
@@ -290,9 +290,9 @@ describe('Upcoming', () => {
       const user = userEvent.setup()
       await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'The calendar access request wasn’t answered. Try connecting again.'
-      )
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Calendar access wasn’t answered')
+      expect(alert).toHaveTextContent('Try connecting again.')
       expect(
         screen.queryByRole('button', { name: 'Open Privacy Settings' })
       ).not.toBeInTheDocument()
@@ -309,7 +309,7 @@ describe('Upcoming', () => {
       await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
 
       const alert = await screen.findByRole('alert')
-      expect(alert).toHaveTextContent("We couldn't connect macOS Calendar (local).")
+      expect(alert).toHaveTextContent('Couldn’t connect macOS Calendar (local)')
       expect(alert).not.toHaveTextContent(/microsoft outlook/i)
       expect(
         screen.queryByRole('button', { name: 'Open Privacy Settings' })
@@ -424,9 +424,9 @@ describe('Upcoming', () => {
       </MemoryRouter>
     )
     const user = userEvent.setup()
-    await user.click((await screen.findAllByRole('button', { name: 'Enable auto-record' }))[0])
+    await user.click((await screen.findAllByRole('button', { name: 'Auto-record: Off' }))[0])
     await user.click(screen.getByRole('menuitem', { name: /All in series/ }))
-    expect(screen.getAllByText('Auto-record: Off')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Auto-record: Off' })).toHaveLength(2)
     await act(async () => {
       api.emit(
         'calendar:events-updated',
@@ -434,13 +434,13 @@ describe('Upcoming', () => {
       )
       resolveSave()
     })
-    expect(screen.getAllByText('Auto-record: Series')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Auto-record: Series' })).toHaveLength(2)
     api.setHandler('calendar:set-auto-record', () => Promise.reject(new Error('write failed')))
-    await user.click(screen.getAllByRole('button', { name: 'Disable auto-record' })[0])
+    await user.click(screen.getAllByRole('button', { name: 'Auto-record: Series' })[0])
     await waitFor(() =>
       expect(useToastStore.getState().activeToast?.message).toContain('Could not save')
     )
-    expect(screen.getAllByText('Auto-record: Series')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Auto-record: Series' })).toHaveLength(2)
   })
 
   it.each(UI_LANGUAGE_CODES.filter((code) => code !== 'en'))(

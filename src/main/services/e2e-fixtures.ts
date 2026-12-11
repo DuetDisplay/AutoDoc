@@ -1,4 +1,10 @@
 import { MAX_SELECTED_CALENDARS } from './calendar-types'
+import {
+  MACOS_CALENDAR_NOT_ANSWERED_MESSAGE,
+  MACOS_CALENDAR_PERMISSION_MESSAGE,
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../shared/calendar-errors'
 import type { E2EDetectionState, E2EPermissionRequestState, E2EScenario } from '../../shared/e2e'
 import type {
   CalendarAccount,
@@ -142,6 +148,17 @@ export function getE2ECalendarAccounts(): CalendarAccount[] {
 
 export function connectE2ECalendar(provider: CalendarProviderType): CalendarAccount {
   if (scenario.calendar?.connectSucceeds === false) {
+    // redesign P5: the same texts the real providers reject with, so the renderer classifies them.
+    switch (scenario.calendar.connectError) {
+      case 'permission-denied':
+        throw new Error(MACOS_CALENDAR_PERMISSION_MESSAGE)
+      case 'not-answered':
+        throw new Error(MACOS_CALENDAR_NOT_ANSWERED_MESSAGE)
+      case 'outlook-starting':
+        throw new Error(OUTLOOK_STARTING_MESSAGE)
+      case 'outlook-not-ready':
+        throw new Error(OUTLOOK_NOT_READY_MESSAGE)
+    }
     throw new Error(`E2E calendar connect failed for ${provider}`)
   }
 
@@ -190,6 +207,11 @@ export function setE2ESelectedCalendars(accountId: string, calendarIds: string[]
     account.id === accountId ? updated : account
   )
   return clone(updated)
+}
+
+// redesign P5
+export function getE2EOpenOutlookResult(): { ok: boolean } {
+  return { ok: scenario.calendar?.openOutlookOk ?? true }
 }
 
 export function getE2ECalendarStatuses(): CalendarAccountStatus[] {

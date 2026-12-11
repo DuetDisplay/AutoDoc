@@ -5,6 +5,37 @@ import { useState, useRef, useEffect } from 'react'
 import type { AutoRecordMode, CalendarEvent } from '../../../shared/types'
 import { dateLocaleForUiLanguage } from '../../../shared/ui-language'
 import { useI18n } from '../services/i18n'
+import { CalendarProviderIcon } from './CalendarProviderIcon'
+import { Tooltip } from './ui/Tooltip'
+
+// The calendar colour falls back to a theme token (`var(--color-…)`, see ACCOUNT_COLOR_TOKENS).
+// Tailwind only emits a theme variable that some class uses, so name each one here:
+// bg-sage bg-clay bg-dusk bg-mist bg-beta-blue bg-beta-orange
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage'
+
+/** Two arrows chasing each other: a meeting that repeats. */
+function RepeatIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      className="shrink-0"
+    >
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    </svg>
+  )
+}
 
 interface EventCardProps {
   event: CalendarEvent
@@ -89,40 +120,69 @@ export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
     triggerRef.current?.focus({ preventScroll: true })
   }
 
+  const pillLabel = isActive
+    ? event.autoRecord === 'series'
+      ? t('upcoming.autoRecordSeries')
+      : t('upcoming.autoRecordOn')
+    : t('upcoming.autoRecordOff')
+
   return (
-    <div className="px-4 py-3.5 bg-bg-card border border-border rounded-xl flex flex-wrap justify-between items-start gap-3 min-w-0">
-      <div className="min-w-0 max-w-full flex-[1_1_14rem]">
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            title={event.title}
-            className="min-w-0 max-w-full line-clamp-2 text-[13.5px] font-semibold text-ink tracking-[-0.01em] text-pretty [overflow-wrap:anywhere]"
-          >
-            {event.title}
-          </div>
-          {isRecurring && (
-            <span className="text-[10px] text-ink-faint text-pretty">
-              {t('upcoming.recurring')}
-            </span>
-          )}
-          {isActive && (
-            <span className="text-[10px] font-medium text-status-connected text-pretty [overflow-wrap:anywhere]">
-              {event.autoRecord === 'series'
-                ? t('upcoming.autoRecordingSeries')
-                : t('upcoming.autoRecording')}
-            </span>
-          )}
+    <div
+      data-testid="event-card"
+      className="@container flex min-w-0 items-center gap-3 rounded-xl border border-border bg-bg-card px-3.5 py-3"
+    >
+      <span
+        aria-hidden="true"
+        data-testid="event-card-bar"
+        className={`w-1 shrink-0 self-stretch rounded-[3px] ${event.calendarColor ? '' : 'bg-ink-faint'}`}
+        style={event.calendarColor ? { backgroundColor: event.calendarColor } : undefined}
+      />
+      <div className="min-w-0 flex-1">
+        <div
+          title={event.title}
+          className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink"
+        >
+          {event.title}
         </div>
-        <div className="text-[11.5px] text-ink-faint mt-0.5 text-pretty [overflow-wrap:anywhere]">
-          {event.isAllDay
-            ? t('upcoming.allDay')
-            : `${formatTime(event.startTime, dateLocale)} - ${formatTime(event.endTime, dateLocale)}`}
-          {platform && <span> · {platform}</span>}
-          {event.attendees.length > 0 && (
-            <span> · {translatePlural(language, 'attendees', event.attendees.length)}</span>
+        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11.5px] text-ink-faint [overflow-wrap:anywhere]">
+          <span>
+            {event.isAllDay
+              ? t('upcoming.allDay')
+              : `${formatTime(event.startTime, dateLocale)} - ${formatTime(event.endTime, dateLocale)}`}
+            {platform && <span> · {platform}</span>}
+            {event.attendees.length > 0 && (
+              <span> · {translatePlural(language, 'attendees', event.attendees.length)}</span>
+            )}
+          </span>
+          {isRecurring && (
+            <Tooltip
+              title={t('upcoming.repeatsTipTitle')}
+              body={t('upcoming.repeatsTipBody')}
+              icon={<RepeatIcon size={13} />}
+            >
+              <button
+                type="button"
+                data-testid="event-repeat"
+                aria-label={t('upcoming.repeatsTipTitle')}
+                className={`inline-flex size-4 items-center justify-center rounded text-ink-faint hover:text-ink ${FOCUS}`}
+              >
+                <RepeatIcon />
+              </button>
+            </Tooltip>
           )}
         </div>
       </div>
-      <div className="relative min-w-0" ref={menuRef}>
+      {event.calendarLabel && (
+        <span
+          data-testid="event-source"
+          title={event.calendarLabel}
+          className="inline-flex min-w-0 max-w-[10rem] shrink items-center gap-[5px] text-[11.5px] text-ink-muted"
+        >
+          <CalendarProviderIcon provider={event.provider} size={13} />
+          <span className="truncate @max-[420px]:hidden">{event.calendarLabel}</span>
+        </span>
+      )}
+      <div className="relative shrink-0" ref={menuRef}>
         <button
           ref={triggerRef}
           aria-haspopup={isRecurring ? 'menu' : undefined}
@@ -134,21 +194,22 @@ export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
                 ? setShowMenu(!showMenu)
                 : handleSelect('once')
           }
-          aria-label={isActive ? t('upcoming.disableAutoRecord') : t('upcoming.enableAutoRecord')}
-          className={`i18n-btn text-[10px] font-medium px-2.5 py-1 rounded-full border transition-colors flex items-center gap-1.5 ${
+          aria-label={pillLabel}
+          data-state={isActive ? event.autoRecord : 'off'}
+          className={`inline-flex h-7 max-w-[12rem] items-center gap-1.5 whitespace-nowrap rounded-full border px-[11px] text-[11.5px] font-medium transition-colors ${FOCUS} ${
             isActive
-              ? 'bg-status-connected/10 text-status-connected border-status-connected/30'
-              : 'bg-bg-accent text-ink-muted border-border-subtle hover:border-ink-muted'
+              ? 'border-sage/35 bg-sage-light text-sage'
+              : 'border-border-subtle bg-bg-accent text-ink-muted hover:border-ink-muted'
           }`}
         >
           <span
-            className={`w-1.5 h-1.5 shrink-0 rounded-full ${isActive ? 'bg-status-connected' : 'bg-ink-faint'}`}
+            aria-hidden="true"
+            className={`size-[9px] shrink-0 rounded-full border-[1.6px] border-current ${isActive ? 'bg-current' : ''}`}
           />
-          {isActive
-            ? event.autoRecord === 'series'
-              ? t('upcoming.autoRecordSeries')
-              : t('upcoming.autoRecordOn')
-            : t('upcoming.autoRecordOff')}
+          <span aria-hidden="true" className="truncate">
+            {t('upcoming.autoRecordPill')}
+          </span>
+          {isActive && event.autoRecord === 'series' && <RepeatIcon />}
         </button>
         {showMenu &&
           createPortal(

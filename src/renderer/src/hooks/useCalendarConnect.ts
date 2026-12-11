@@ -32,6 +32,8 @@ interface UseCalendarConnectResult {
    * (macOS Calendar only).
    */
   errorKind: CalendarConnectErrorKind | null
+  /** Classic Outlook only: still starting, or open but not ready (drives the error's wording). */
+  outlookState: 'starting' | 'not-ready' | null
   connect: (provider: CalendarProviderType) => Promise<void>
   clearError: () => void
   /** Cancels the pending attempt: clears "Connecting", tells main, shows no error. */
@@ -201,6 +203,7 @@ export function useCalendarConnect(
     error: errorProvider ? connectErrorMessage(errorProvider) : null,
     errorProvider,
     errorKind: errorProvider ? errorKind : null,
+    outlookState: errorProvider === 'local-outlook' ? outlookStarting : null,
     connect,
     clearError,
     cancel

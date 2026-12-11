@@ -56,68 +56,78 @@ describe('Upcoming calendar status line', () => {
     [
       'Outlook closed with a saved copy',
       status({ reason: 'outlook-closed', syncedAt: today }),
-      `Open Outlook (classic) to update. Showing events from 9:05 AM.`
+      'Outlook (classic) is closed',
+      ['Showing events saved at 9:05 AM.']
     ],
     [
       'Outlook closed without a copy',
       status({ reason: 'outlook-closed', usingSavedCopy: false }),
-      'Open Outlook (classic) to see your events.'
+      'Outlook (classic) is closed',
+      ['Open it to see your events.']
     ],
     [
       'Outlook not ready with a saved copy',
       status({ reason: 'outlook-not-ready', syncedAt: today }),
-      'Click into the Outlook (classic) window once to update. Showing events from 9:05 AM.'
+      'Outlook (classic) is waiting for you',
+      ['Click into the Outlook window once, then try again.', 'Showing events saved at 9:05 AM.']
     ],
     [
       'Outlook not ready without a copy',
       status({ reason: 'outlook-not-ready', usingSavedCopy: false }),
-      'Click into the Outlook (classic) window once to see your events.'
+      'Outlook (classic) is waiting for you',
+      ['Click into the Outlook window once, then try again.']
     ],
     [
       'Outlook failed with a copy',
       status({ reason: 'sync-failed', syncedAt: today }),
-      `Outlook (classic) calendar couldn’t update. Showing events from 9:05 AM.`
+      'Outlook (classic) couldn’t update',
+      ['Showing events saved at 9:05 AM.']
     ],
     [
       'Outlook failed without a copy',
       status({ reason: 'sync-failed', usingSavedCopy: false }),
-      'Outlook (classic) calendar couldn’t update.'
+      'Outlook (classic) couldn’t update',
+      ['Try again in a moment.']
     ],
     [
       'Google failed with a copy',
       status({ provider: 'google', reason: 'sync-failed', syncedAt: today }),
-      `Google Calendar couldn’t update. Showing events from 9:05 AM.`
+      'Google Calendar couldn’t update',
+      ['Showing events saved at 9:05 AM.']
     ],
     [
       'macOS Calendar failed with a copy',
       status({ provider: 'macos-calendar', reason: 'sync-failed', syncedAt: today }),
-      `macOS Calendar (local) couldn’t update. Showing events from 9:05 AM.`
+      'macOS Calendar (local) couldn’t update',
+      ['Showing events saved at 9:05 AM.']
     ],
     [
       'macOS Calendar failed without a copy',
       status({ provider: 'macos-calendar', reason: 'sync-failed', usingSavedCopy: false }),
-      'macOS Calendar (local) couldn’t update.'
+      'macOS Calendar (local) couldn’t update',
+      ['Try again in a moment.']
     ],
     [
       'macOS Calendar with every chosen calendar gone',
       status({ provider: 'macos-calendar', reason: 'calendars-changed', usingSavedCopy: false }),
-      'Your macOS calendars changed. Choose them again in Settings.'
+      'Your macOS calendars changed',
+      ['Choose which ones AutoDoc should show.']
     ],
     [
       'Microsoft failed without a copy',
       status({ provider: 'microsoft', reason: 'sync-failed', usingSavedCopy: false }),
-      'Microsoft Outlook couldn’t update.'
+      'Microsoft Outlook couldn’t update',
+      ['Try again in a moment.']
     ]
-  ])('shows the wording for %s', async (_name, input, expected) => {
+  ])('shows the wording for %s', async (_name, input, title, body) => {
     setup([input])
-    expect(await lineText(expected)).toBeInTheDocument()
+    expect(await lineText(title)).toBeInTheDocument()
+    for (const line of body) expect(await lineText(line)).toBeInTheDocument()
   })
 
   it('includes the date when the copy is from an earlier day', async () => {
     setup([status({ reason: 'outlook-closed', syncedAt: earlier })])
-    expect(
-      await lineText('Open Outlook (classic) to update. Showing events from Dec 5, 9:05 AM.')
-    ).toBeInTheDocument()
+    expect(await lineText('Showing events saved at Dec 5, 9:05 AM.')).toBeInTheDocument()
   })
 
   it('hides the line when the status clears and shows one line per account', async () => {
@@ -126,19 +136,19 @@ describe('Upcoming calendar status line', () => {
       status({ accountId: 'b', provider: 'google', reason: 'sync-failed', syncedAt: today })
     ])
     const region = await screen.findByRole('status')
-    await waitFor(() => expect(region.querySelectorAll('p')).toHaveLength(2))
+    await waitFor(() => expect(region.children).toHaveLength(2))
 
     await act(async () => {
       api.emit('calendar:status-updated', [
         status({ accountId: 'b', provider: 'google', reason: 'sync-failed', syncedAt: today })
       ])
     })
-    expect(region.querySelectorAll('p')).toHaveLength(1)
+    expect(region.children).toHaveLength(1)
 
     await act(async () => {
       api.emit('calendar:status-updated', [])
     })
-    expect(region.querySelectorAll('p')).toHaveLength(0)
+    expect(region.children).toHaveLength(0)
     expect(screen.queryByText(/couldn’t update/)).not.toBeInTheDocument()
   })
 
@@ -159,9 +169,9 @@ describe('Upcoming calendar status line', () => {
         <Upcoming />
       </MemoryRouter>
     )
-    const accessOff =
-      'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.'
+    const accessOff = 'AutoDoc can’t see your calendars'
     expect(await lineText(accessOff)).toBeInTheDocument()
+    expect(screen.getByText('Turn on calendar access in System Settings.')).toBeInTheDocument()
 
     await act(async () => {
       useCalendarStore.getState().setAccounts([{ ...mac, syncIssue: null }])
@@ -174,7 +184,7 @@ describe('Upcoming calendar status line', () => {
     setup([status({ provider: 'google', reason: 'primary-missing', usingSavedCopy: false })])
     const region = await screen.findByRole('status')
     await waitFor(() => expect(useCalendarStore.getState().statuses).toHaveLength(1))
-    expect(region.querySelectorAll('p')).toHaveLength(0)
+    expect(region.children).toHaveLength(0)
   })
 })
 
@@ -198,7 +208,7 @@ describe('Upcoming status refresh after get-events', () => {
         <Upcoming />
       </MemoryRouter>
     )
-    expect(await screen.findByText('Google Calendar couldn’t update.')).toBeInTheDocument()
+    expect(await screen.findByText('Google Calendar couldn’t update')).toBeInTheDocument()
   })
 
   it('stops following pushes once the page unmounts', async () => {
@@ -240,7 +250,7 @@ describe('Upcoming status refresh after get-events', () => {
     )
     const user = userEvent.setup({ delay: null })
     await user.click(await screen.findByRole('button', { name: /connect google calendar/i }))
-    expect(await screen.findByText('Google Calendar couldn’t update.')).toBeInTheDocument()
+    expect(await screen.findByText('Google Calendar couldn’t update')).toBeInTheDocument()
   })
 })
 
@@ -270,17 +280,18 @@ describe('Upcoming status line over time and updates', () => {
     })
     return api
   }
-  const text = () => grab()?.textContent?.replace(/\s/g, ' ')
+  const bodyText = () =>
+    screen.getByRole('status').querySelectorAll('p')[1]?.textContent?.replace(/\s/g, ' ')
 
   it('adds the date once local midnight passes', async () => {
     await renderAt(new Date(2026, 11, 8, 23, 50), [
       failedCopy(new Date(2026, 11, 8, 16, 50).getTime())
     ])
-    expect(text()).toBe('Google Calendar couldn’t update. Showing events from 4:50 PM.')
+    expect(bodyText()).toBe('Showing events saved at 4:50 PM.')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20 * 60 * 1000)
     })
-    expect(text()).toBe('Google Calendar couldn’t update. Showing events from Dec 8, 4:50 PM.')
+    expect(bodyText()).toBe('Showing events saved at Dec 8, 4:50 PM.')
   })
 
   it('re-evaluates the day when the window regains focus', async () => {
@@ -291,7 +302,7 @@ describe('Upcoming status line over time and updates', () => {
     await act(async () => {
       window.dispatchEvent(new Event('focus'))
     })
-    expect(text()).toBe('Google Calendar couldn’t update. Showing events from Dec 8, 4:50 PM.')
+    expect(bodyText()).toBe('Showing events saved at Dec 8, 4:50 PM.')
   })
 
   it('leaves the line untouched when an identical status is pushed again', async () => {
@@ -314,12 +325,12 @@ describe('Upcoming status line over time and updates', () => {
         usingSavedCopy: false
       })
     ])
-    expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(2)
+    expect(screen.getByRole('status').children).toHaveLength(2)
     await act(async () => {
       api.emit('calendar:status-updated', [failedCopy(null)])
     })
-    expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
-    expect(screen.queryByText('Microsoft Outlook couldn’t update.')).not.toBeInTheDocument()
+    expect(screen.getByRole('status').children).toHaveLength(1)
+    expect(screen.queryByText('Microsoft Outlook couldn’t update')).not.toBeInTheDocument()
   })
 
   it('reads the status again after the Sync button', async () => {
@@ -341,6 +352,6 @@ describe('Upcoming status line over time and updates', () => {
     useCalendarStore.setState({ statuses: [] })
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Sync' }))
     await waitFor(() => expect(reads).toBeGreaterThan(before))
-    expect(await screen.findByText('Google Calendar couldn’t update.')).toBeInTheDocument()
+    expect(await screen.findByText('Google Calendar couldn’t update')).toBeInTheDocument()
   })
 })

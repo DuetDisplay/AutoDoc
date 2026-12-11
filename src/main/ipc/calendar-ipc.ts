@@ -21,6 +21,7 @@ import {
   getE2ECalendarEvents,
   getE2ECalendarStatuses,
   getE2EPlatform,
+  getE2EOpenOutlookResult,
   setE2ESelectedCalendars
 } from '../services/e2e-fixtures'
 import { logAutodocFailure } from '../services/autodoc-log'
@@ -39,6 +40,7 @@ import { macCalendarHelper } from '../services/mac-calendar-helper'
 import { tMain } from '../services/ui-locale'
 import { setCalendarLabelRepublisher } from '../services/calendar-label-refresh'
 import { toPublicAccount } from '../../shared/calendar-labels'
+import { registerOpenLocalOutlookIpc } from './open-local-outlook-ipc'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
 
@@ -169,6 +171,8 @@ export function registerCalendarIpc(
       throw err
     }
   })
+
+  registerOpenLocalOutlookIpc({ isE2E, e2eResult: getE2EOpenOutlookResult })
 
   ipcMain.handle('calendar:cancel-connect', async () => {
     if (isE2E) return

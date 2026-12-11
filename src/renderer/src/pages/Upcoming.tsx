@@ -1,5 +1,6 @@
 import { translatePlural } from '../../../shared/i18n'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { EventCard } from '../components/EventCard'
 import { ConnectCalendar } from '../components/ConnectCalendar'
@@ -12,83 +13,22 @@ import { trackEvent } from '../services/analytics'
 import { recordDiagnosticAction } from '../services/diagnostic-trail'
 import { reportTimeZone } from '../services/time-zone-report'
 import { groupUpcomingEvents } from '../services/upcoming-groups'
-import { getCalendarProviderName } from '../services/calendar-provider-labels'
-import type {
-  CalendarAccount,
-  CalendarAccountStatus,
-  CalendarProviderType
-} from '../../../shared/types'
+import type { CalendarProviderType } from '../../../shared/types'
 import { ROUTES } from '../../../shared/constants'
 import { FeedbackPromptSlot } from '../components/FeedbackPromptSlot'
 import { useI18n } from '../services/i18n'
 import { dateLocaleForUiLanguage } from '../../../shared/ui-language'
+import { calendarStatusAlerts, type UpcomingAlert } from '../lib/upcoming-status-alerts'
+import { toConnectErrorKind } from '../lib/calendar-connect-errors'
+import { useCalendarSheetRequest } from '../stores/calendar-sheet-request'
+import { Alert, InfoIcon, LockIcon, SyncIcon, WarnIcon } from '../components/ui/Alert'
+import { SECONDARY_BUTTON } from '../components/ui/buttons'
+import { OpenCalendarPrivacySettingsButton } from '../components/OpenCalendarPrivacySettingsButton'
 
 let calendarToastShown = false
 
-type Translate = ReturnType<typeof useI18n>['t']
-
-/** Local time, with the date when the copy is from an earlier day. */
-function formatSavedCopyTime(syncedAt: number, locale: string, now: Date): string {
-  const at = new Date(syncedAt)
-  return at.toDateString() === now.toDateString()
-    ? at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
-    : at.toLocaleString(locale, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit'
-      })
-}
-
-/** One quiet line per affected account; accounts with nothing to say yield no line. */
-function calendarStatusLines(
-  statuses: CalendarAccountStatus[],
-  accounts: CalendarAccount[],
-  t: Translate,
-  locale: string
-): { key: string; text: string }[] {
-  const now = new Date()
-  const lines: { key: string; text: string }[] = []
-  // macOS Calendar access turned off in System Settings: the account stays connected but cannot
-  // be read. It resumes on its own once access is back, so the line says where to allow it.
-  for (const account of accounts) {
-    if (account.provider === 'macos-calendar' && account.syncIssue === 'reconnect-required') {
-      lines.push({ key: account.id, text: t('settings.syncReconnectRequiredMacos') })
-    }
-  }
-  for (const status of statuses) {
-    const time = status.syncedAt === null ? null : formatSavedCopyTime(status.syncedAt, locale, now)
-    let text: string | null = null
-    if (status.provider === 'local-outlook') {
-      if (status.reason === 'outlook-closed') {
-        text =
-          time === null
-            ? t('upcoming.statusOutlookClosed')
-            : t('upcoming.statusOutlookClosedSaved', { time })
-      } else if (status.reason === 'outlook-not-ready') {
-        text =
-          time === null
-            ? t('upcoming.statusOutlookNotReady')
-            : t('upcoming.statusOutlookNotReadySaved', { time })
-      } else if (status.reason === 'sync-failed') {
-        text =
-          time === null
-            ? t('upcoming.statusOutlookFailed')
-            : t('upcoming.statusOutlookFailedSaved', { time })
-      }
-    } else if (status.reason === 'calendars-changed') {
-      text = t('upcoming.statusMacosCalendarsChanged')
-    } else if (status.reason === 'sync-failed') {
-      const provider = getCalendarProviderName(status.provider, t)
-      text =
-        time === null
-          ? t('upcoming.statusProviderFailed', { provider })
-          : t('upcoming.statusProviderFailedSaved', { provider, time })
-    }
-    if (text !== null) lines.push({ key: status.accountId, text })
-  }
-  return lines
-}
+/** Classic Outlook needs a moment after it opens before its calendar can be read again. */
+const OUTLOOK_REFRESH_DELAY_MS = 5000
 
 export function Upcoming({
   feedbackPromptSuppressed = false
@@ -96,6 +36,7 @@ export function Upcoming({
   feedbackPromptSuppressed?: boolean
 }) {
   const { language, t } = useI18n()
+  const navigate = useNavigate()
   const dateLocale = dateLocaleForUiLanguage(language)
   const [calendarChecked, setCalendarChecked] = useState(false)
   const [calendarEventsChecked, setCalendarEventsChecked] = useState(false)
@@ -118,8 +59,9 @@ export function Upcoming({
 
   const {
     connectingProvider,
-    error: calendarConnectError,
+    errorProvider: calendarConnectErrorProvider,
     errorKind: calendarConnectErrorKind,
+    outlookState: calendarConnectOutlookState,
     connect,
     cancel: cancelConnect
   } = useCalendarConnect({
@@ -231,7 +173,7 @@ export function Upcoming({
     void connect(provider)
   }
 
-  const handleSync = async () => {
+  const handleSync = useCallback(async () => {
     // The button is disabled while syncing, but an in-flight sync from another
     // surface (App startup restore, Settings, post-connect fetch) shares this
     // store's flag; never stack a second fetch on top of it.
@@ -256,6 +198,41 @@ export function Upcoming({
     } finally {
       endSync(syncToken)
     }
+  }, [beginSync, endSync, refreshStatuses, setEvents])
+
+  // Set once starting Outlook found nothing to start, so its alert offers Try again instead.
+  const [outlookCannotOpen, setOutlookCannotOpen] = useState(false)
+  const outlookRefreshTimer = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (outlookRefreshTimer.current !== null) window.clearTimeout(outlookRefreshTimer.current)
+    },
+    []
+  )
+
+  const handleOpenOutlook = useCallback(async () => {
+    recordDiagnosticAction({ category: 'calendar', action: 'calendar_open_outlook_requested' })
+    let ok = false
+    try {
+      ok = (await window.electronAPI.invoke('calendar:open-local-outlook')).ok
+    } catch (err) {
+      console.error('Failed to open Outlook (classic):', err)
+    }
+    if (!ok) {
+      setOutlookCannotOpen(true)
+      void handleSync()
+      return
+    }
+    if (outlookRefreshTimer.current !== null) window.clearTimeout(outlookRefreshTimer.current)
+    outlookRefreshTimer.current = window.setTimeout(() => {
+      outlookRefreshTimer.current = null
+      void handleSync()
+    }, OUTLOOK_REFRESH_DELAY_MS)
+  }, [handleSync])
+
+  const handleChooseCalendars = (accountId: string) => {
+    useCalendarSheetRequest.getState().request(accountId)
+    navigate(ROUTES.settings)
   }
 
   const handleSetAutoRecord = (
@@ -354,8 +331,8 @@ export function Upcoming({
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [setEvents])
-  const statusLines = useMemo(
-    () => calendarStatusLines(statuses, accounts, t, dateLocale),
+  const statusAlerts = useMemo(
+    () => calendarStatusAlerts(statuses, accounts, t, dateLocale),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick re-reads the current day
     [statuses, accounts, t, dateLocale, dayTick]
   )
@@ -371,6 +348,46 @@ export function Upcoming({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick re-reads the current day
     [dateLocale, events, todayLabel, tomorrowLabel, dayTick]
   )
+
+  const renderAlertAction = (alert: UpcomingAlert) => {
+    // Nothing to start (no Outlook executable found): Try again takes the place of Open Outlook.
+    const action = alert.action === 'open-outlook' && outlookCannotOpen ? 'try-again' : alert.action
+    switch (action) {
+      case 'open-privacy-settings':
+        return <OpenCalendarPrivacySettingsButton className={SECONDARY_BUTTON} />
+      case 'choose-calendars':
+        return (
+          <button
+            type="button"
+            className={SECONDARY_BUTTON}
+            onClick={() => handleChooseCalendars(alert.accountId)}
+          >
+            {t('upcoming.alertChooseCalendars')}
+          </button>
+        )
+      case 'open-outlook':
+        return (
+          <button
+            type="button"
+            className={SECONDARY_BUTTON}
+            onClick={() => void handleOpenOutlook()}
+          >
+            {t('upcoming.openOutlook')}
+          </button>
+        )
+      case 'try-again':
+        return (
+          <button
+            type="button"
+            className={SECONDARY_BUTTON}
+            disabled={isSyncing}
+            onClick={() => void handleSync()}
+          >
+            {t('common.tryAgain')}
+          </button>
+        )
+    }
+  }
 
   return (
     <div className="flex flex-col h-full min-w-0" data-testid="upcoming-page">
@@ -405,14 +422,34 @@ export function Upcoming({
 
       {isConnected && (
         // Always mounted so assistive tech only announces text that changes.
-        <div role="status" className="px-6 empty:hidden min-w-0" data-testid="calendar-status">
-          {statusLines.map((line) => (
-            <p
-              key={line.key}
-              className="text-[11px] text-ink-faint pt-3 text-pretty [overflow-wrap:anywhere]"
-            >
-              {line.text}
-            </p>
+        <div
+          role="status"
+          className="flex flex-col gap-2 px-6 pt-3 empty:hidden min-w-0"
+          data-testid="calendar-status"
+        >
+          {statusAlerts.map((alert) => (
+            <Alert
+              key={alert.key}
+              tone={alert.tone}
+              icon={
+                alert.icon === 'lock' ? (
+                  <LockIcon />
+                ) : alert.icon === 'sync' ? (
+                  <SyncIcon />
+                ) : alert.tone === 'warn' ? (
+                  <WarnIcon />
+                ) : (
+                  <InfoIcon />
+                )
+              }
+              title={alert.title}
+              body={alert.body.map((line, index) => (
+                <span key={index} className="block">
+                  {line}
+                </span>
+              ))}
+              action={renderAlertAction(alert)}
+            />
           ))}
         </div>
       )}
@@ -421,8 +458,16 @@ export function Upcoming({
         <ConnectCalendar
           isConnecting={isConnecting}
           connectingProvider={connectingProvider}
-          error={calendarConnectError}
-          errorKind={calendarConnectErrorKind}
+          errorProvider={calendarConnectErrorProvider}
+          errorKind={
+            calendarConnectErrorProvider
+              ? toConnectErrorKind(
+                  calendarConnectErrorProvider,
+                  calendarConnectErrorKind,
+                  calendarConnectOutlookState
+                )
+              : null
+          }
           onConnect={handleConnect}
           onCancel={cancelConnect}
         />

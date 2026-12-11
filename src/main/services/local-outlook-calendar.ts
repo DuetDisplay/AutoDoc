@@ -25,7 +25,7 @@ const ACCOUNT_MISMATCH_ERROR = 'ACCOUNT_MISMATCH_ERROR'
 const OUTLOOK_NOT_RUNNING_ERROR = 'OUTLOOK_NOT_RUNNING_ERROR'
 const OUTLOOK_STARTING_ERROR = 'OUTLOOK_STARTING_ERROR'
 
-const OUTLOOK_PATHS = [
+export const OUTLOOK_PATHS = [
   // Click-to-Run — 64-bit (Microsoft 365, Office 2021, Office 2024)
   'C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE',
 

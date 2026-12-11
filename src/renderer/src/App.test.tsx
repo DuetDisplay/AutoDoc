@@ -248,9 +248,7 @@ describe('App', () => {
 
     render(<App />)
 
-    const accessOff = await screen.findByText(
-      'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.'
-    )
+    const accessOff = await screen.findByText('AutoDoc can’t see your calendars')
     expect(accessOff).toBeInTheDocument()
 
     act(() => {
