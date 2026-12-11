@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Upcoming } from './Upcoming'
+import { resetTimeZoneReportForTests } from '../services/time-zone-report'
 import {
   createCalendarAccount,
   createCalendarEvent,
@@ -14,6 +15,7 @@ const at = (d: number, h: number) => new Date(2026, 11, d, h, 0).getTime()
 describe('Upcoming day groups over time', () => {
   beforeEach(() => {
     resetRendererStores()
+    resetTimeZoneReportForTests()
     vi.useFakeTimers({
       toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']
     })
@@ -96,6 +98,12 @@ describe('Upcoming day groups over time', () => {
     expect(eventReads(api)).toBe(before)
 
     vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-600)
+    const realResolved = Intl.DateTimeFormat.prototype.resolvedOptions
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat
+    ) {
+      return { ...realResolved.call(this), timeZone: 'Pacific/Auckland' }
+    })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60 * 1000)
     })

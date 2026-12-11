@@ -10,6 +10,7 @@ import { useRecordingActions } from '../hooks/useRecording'
 import { useToastStore } from '../stores/toast'
 import { trackEvent } from '../services/analytics'
 import { recordDiagnosticAction } from '../services/diagnostic-trail'
+import { reportTimeZone } from '../services/time-zone-report'
 import { groupUpcomingEvents } from '../services/upcoming-groups'
 import { getCalendarProviderName } from '../services/calendar-provider-labels'
 import type {
@@ -330,12 +331,8 @@ export function Upcoming({
       // Only a zone change needs fresh events; a new day (e.g. after sleep) just regroups.
       if (!zoneMoved || !hasAccountsRef.current) return
       void (async () => {
-        try {
-          // The main process can keep its old zone; tell it before it rebuilds all-day events.
-          await window.electronAPI.invoke('app:time-zone-changed', { timeZone: current.zone })
-        } catch {
-          // Re-read anyway.
-        }
+        // Main may hold an old zone; make sure it knows the new one before it rebuilds events.
+        await reportTimeZone()
         try {
           const fetched = await window.electronAPI.invoke('calendar:get-events')
           if (!unmounted) setEvents(fetched)

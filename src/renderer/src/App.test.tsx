@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { resetTimeZoneReportForTests } from './services/time-zone-report'
 import { useRecordingPickerStore } from './stores/recording-picker'
 import { resetAskAiAvailabilityForTests } from './stores/ask-ai-availability'
 import { shouldLogRendererDiagnosticToAppLog } from '../../shared/diagnostics'
@@ -106,6 +107,52 @@ describe('App', () => {
 
     expect(await screen.findByText('Sidebar')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
+  })
+
+  describe('time-zone reporting', () => {
+    const zones = () =>
+      api!.invoke.mock.calls
+        .filter((c: unknown[]) => c[0] === 'app:time-zone-changed')
+        .map((c: any[]) => c[1].timeZone)
+    let api: ReturnType<typeof installMockElectronApi> | undefined
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('reports the zone at startup and again after a change while Upcoming is not shown', async () => {
+      resetTimeZoneReportForTests()
+      resetAskAiAvailabilityForTests(true)
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      api = installMockElectronApi({
+        'prefs:get-onboarding-complete': true,
+        'prefs:get-analytics-consent': false,
+        'calendar:get-accounts': [],
+        'calendar:get-events': []
+      })
+      window.location.hash = '#/ask-ai'
+
+      render(<App />)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.queryByRole('heading', { name: 'Upcoming' })).not.toBeInTheDocument()
+      expect(zones()).toEqual([Intl.DateTimeFormat().resolvedOptions().timeZone])
+
+      const realResolved = Intl.DateTimeFormat.prototype.resolvedOptions
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+        this: Intl.DateTimeFormat
+      ) {
+        return { ...realResolved.call(this), timeZone: 'Pacific/Auckland' }
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60 * 1000)
+      })
+      expect(zones()).toHaveLength(2)
+      expect(zones()[1]).toBe('Pacific/Auckland')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3 * 60 * 1000)
+      })
+      expect(zones()).toHaveLength(2)
+    })
   })
 
   describe('Ask AI route', () => {

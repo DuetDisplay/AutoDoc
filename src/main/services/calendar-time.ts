@@ -31,12 +31,14 @@ function zoneOffsetMs(utcMs: number, timeZone: string): number {
 
 /** Epoch ms of local midnight at the start of y-m-d (m is 1-12) in the IANA `timeZone`. */
 export function zonedMidnightMs(y: number, m: number, d: number, timeZone: string): number {
+  const DAY = 86_400_000
   const wall = Date.UTC(y, m - 1, d)
-  // Guess with the offset at the wall time read as UTC, then correct once so the offset is the
-  // one in force at the result (differs only around a DST transition).
-  let guess = wall - zoneOffsetMs(wall, timeZone)
-  guess = wall - zoneOffsetMs(guess, timeZone)
-  return guess
+  const before = wall - zoneOffsetMs(wall - DAY, timeZone)
+  const after = wall - zoneOffsetMs(wall + DAY, timeZone)
+  if (before === after) return before
+  const valid = [before, after].filter((t) => t + zoneOffsetMs(t, timeZone) === wall)
+  // Midnight twice: the first. Midnight skipped: the first instant of the day.
+  return valid.length ? Math.min(...valid) : Math.max(before, after)
 }
 
 // Google returns timed events as `dateTime` (RFC3339 with offset) and all-day

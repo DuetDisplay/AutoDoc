@@ -1,4 +1,5 @@
 import { updateInstallBlockMessage } from './services/update-install-status'
+import { startTimeZoneReporting } from './services/time-zone-report'
 import { useT } from './services/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { HashRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom'
@@ -333,6 +334,8 @@ function UpdateReadyPrompt({
 }
 
 export default function App() {
+  // Keep main's idea of the time zone current whichever page is open.
+  useEffect(() => startTimeZoneReporting(), [])
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null)
   const [lowSpecBannerVisible, setLowSpecBannerVisible] = useState(false)
   const [notesEngineBannerVisible, setNotesEngineBannerVisible] = useState(false)

@@ -26,6 +26,12 @@ describe('zonedMidnightMs', () => {
     expect(iso(zonedMidnightMs(2026, 11, 2, 'America/New_York'))).toBe('2026-11-02T05:00:00.000Z')
   })
 
+  it('finds the first instant of a day whose midnight is skipped', () => {
+    expect(iso(zonedMidnightMs(2026, 9, 6, 'America/Santiago'))).toBe('2026-09-06T04:00:00.000Z')
+    expect(iso(zonedMidnightMs(2026, 3, 8, 'America/Havana'))).toBe('2026-03-08T05:00:00.000Z')
+    expect(iso(zonedMidnightMs(2026, 3, 29, 'Atlantic/Azores'))).toBe('2026-03-29T01:00:00.000Z')
+  })
+
   it('handles half-hour and 45-minute offsets', () => {
     expect(iso(zonedMidnightMs(2026, 6, 15, 'Asia/Kolkata'))).toBe('2026-06-14T18:30:00.000Z')
     // Chatham is +12:45 in winter (June) and +13:45 in summer.
