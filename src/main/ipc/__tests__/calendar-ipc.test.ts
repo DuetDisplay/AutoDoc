@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerCalendarIpc } from '../calendar-ipc'
+import { resetReportedTimeZoneForTests } from '../../services/time-zone'
 import { getAutoRecordMode, setAutoRecord } from '../../services/auto-record-store'
 import type { CalendarEvent, AutoRecordMode, CalendarProviderType } from '../../../shared/types'
 // A static import loads the large manager graph at collection time, not inside a 5 s test.
@@ -551,6 +552,29 @@ describe('calendar IPC', () => {
         })
       )
       expect(send).not.toHaveBeenCalled()
+    })
+
+    it('publishes events only when the reported time zone really changes', async () => {
+      resetReportedTimeZoneForTests()
+      const fetchAllUpcomingEvents = vi.fn(async () => [{ id: 'e1' } as CalendarEvent])
+      const { asManager } = managerWith({ fetchAllUpcomingEvents })
+      registerCalendarIpc(asManager)
+      const report = handler('app:time-zone-changed')
+
+      await report({}, { timeZone: 'Asia/Tokyo' })
+      await flush()
+      expect(fetchAllUpcomingEvents).not.toHaveBeenCalled()
+
+      await report({}, { timeZone: 'Pacific/Auckland' })
+      await flush()
+      expect(fetchAllUpcomingEvents).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledTimes(1)
+
+      await report({}, { timeZone: 'Pacific/Auckland' })
+      await report({}, { timeZone: 'Not/AZone' })
+      await flush()
+      expect(fetchAllUpcomingEvents).toHaveBeenCalledTimes(1)
+      resetReportedTimeZoneForTests()
     })
 
     it('does not publish the refresh after connecting when the choice changed meanwhile', async () => {

@@ -249,9 +249,13 @@ export function registerCalendarIpc(
     }
   )
 
-  ipcMain.handle('app:time-zone-changed', (_event, payload: { timeZone?: unknown } | undefined) =>
-    applyRendererTimeZone(payload?.timeZone)
-  )
+  ipcMain.handle('app:time-zone-changed', (_event, payload: { timeZone?: unknown } | undefined) => {
+    const result = applyRendererTimeZone(payload?.timeZone)
+    // A real change (not the startup report) can move all-day events: refresh main's copy and
+    // push it to the renderer even when Upcoming is not mounted.
+    if (result.changed && !result.firstReport) void publishLatestUpcoming('time-zone-changed')
+    return result.changed
+  })
 
   ipcMain.handle('calendar:get-events', async () => {
     if (isE2E) {

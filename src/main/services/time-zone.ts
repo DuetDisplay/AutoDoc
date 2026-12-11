@@ -27,14 +27,25 @@ export function getReportedTimeZone(): string | null {
  * at the old zone's midnight. The renderer sees the change first and reports its IANA zone here;
  * Google date parsing then uses it explicitly. This deliberately never touches `process.env.TZ`,
  * which child processes inherit (and which Windows C runtimes read in POSIX form).
- * Returns whether the stored zone changed; invalid input is rejected without side effects.
+ * `changed` says whether the stored zone differs; `firstReport` marks the first accepted report
+ * (startup), which is not a real change. Invalid input is rejected without side effects.
  */
-export function applyRendererTimeZone(timeZone: unknown): boolean {
-  if (!isValidTimeZone(timeZone)) return false
+export function applyRendererTimeZone(timeZone: unknown): {
+  accepted: boolean
+  changed: boolean
+  firstReport: boolean
+} {
+  if (!isValidTimeZone(timeZone)) return { accepted: false, changed: false, firstReport: false }
+  const firstReport = reportedTimeZone === null
   const changed = timeZone !== reportedTimeZone
   reportedTimeZone = timeZone
-  logAutodocEvent({ area: 'app', message: 'time zone changed', context: { changed } })
-  return changed
+  // Never log the zone itself.
+  logAutodocEvent({
+    area: 'app',
+    message: 'time zone reported',
+    context: { changed, firstReport }
+  })
+  return { accepted: true, changed, firstReport }
 }
 
 /** Test hook: forget the reported zone. */

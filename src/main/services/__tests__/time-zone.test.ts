@@ -24,26 +24,38 @@ describe('applyRendererTimeZone', () => {
     ['overlong', 'A'.repeat(65)],
     ['missing', undefined]
   ])('rejects %s', (_name, value) => {
-    expect(applyRendererTimeZone(value)).toBe(false)
+    expect(applyRendererTimeZone(value).accepted).toBe(false)
     expect(getReportedTimeZone()).toBeNull()
     expect(logAutodocEvent).not.toHaveBeenCalled()
   })
 
   it('stores a valid zone, logs without the zone, and never touches TZ', () => {
-    expect(applyRendererTimeZone('Pacific/Auckland')).toBe(true)
+    expect(applyRendererTimeZone('Pacific/Auckland')).toEqual({
+      accepted: true,
+      changed: true,
+      firstReport: true
+    })
     expect(getReportedTimeZone()).toBe('Pacific/Auckland')
     expect(process.env.TZ).toBe(envTz)
     expect(logAutodocEvent).toHaveBeenCalledTimes(1)
     const entry = logAutodocEvent.mock.calls[0][0]
-    expect(entry.message).toBe('time zone changed')
-    expect(entry.context).toEqual({ changed: true })
+    expect(entry.message).toBe('time zone reported')
+    expect(entry.context).toEqual({ changed: true, firstReport: true })
   })
 
   it('reports no change for the zone already stored', () => {
     applyRendererTimeZone('Pacific/Auckland')
-    expect(applyRendererTimeZone('Pacific/Auckland')).toBe(false)
-    expect(logAutodocEvent.mock.calls[1][0].context).toEqual({ changed: false })
-    expect(applyRendererTimeZone('Asia/Tokyo')).toBe(true)
+    expect(applyRendererTimeZone('Pacific/Auckland')).toEqual({
+      accepted: true,
+      changed: false,
+      firstReport: false
+    })
+    expect(logAutodocEvent.mock.calls[1][0].context).toEqual({ changed: false, firstReport: false })
+    expect(applyRendererTimeZone('Asia/Tokyo')).toEqual({
+      accepted: true,
+      changed: true,
+      firstReport: false
+    })
     expect(getReportedTimeZone()).toBe('Asia/Tokyo')
     expect(process.env.TZ).toBe(envTz)
   })
