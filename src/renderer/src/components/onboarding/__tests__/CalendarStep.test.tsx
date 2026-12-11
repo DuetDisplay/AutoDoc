@@ -219,4 +219,23 @@ describe('CalendarStep', () => {
       expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
     })
   })
+
+  it('offers Cancel only while connecting and returns to the connect button', async () => {
+    const never = new Promise(() => undefined)
+    const api = installMockElectronApi({
+      'calendar:get-accounts': [],
+      'calendar:connect': () => never,
+      'calendar:cancel-connect': undefined
+    })
+    const user = userEvent.setup()
+    render(<CalendarStep onNext={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: /connect google/i }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(api.invoke).toHaveBeenCalledWith('calendar:cancel-connect')
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /connect google/i })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

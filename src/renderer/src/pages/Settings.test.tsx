@@ -338,6 +338,29 @@ describe('Settings', () => {
     expect(await screen.findByText('new@example.com')).toBeInTheDocument()
   })
 
+  it('offers Cancel only while a calendar is connecting and returns to the add button', async () => {
+    const api = installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': [],
+      'calendar:connect': () => new Promise(() => undefined),
+      'calendar:cancel-connect': undefined
+    })
+    const user = userEvent.setup()
+    render(<Settings />)
+
+    const add = await screen.findByRole('button', { name: /add google calendar/i })
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    await user.click(add)
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(api.invoke).toHaveBeenCalledWith('calendar:cancel-connect')
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add google calendar/i })).toBeEnabled()
+  })
+
   it('does not render the speaker diarization toggle', async () => {
     installMockElectronApi({
       'app:get-version': '0.1.11',

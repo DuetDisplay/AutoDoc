@@ -27,8 +27,16 @@ export const MACOS_CALENDAR_ACCESS_OFF_MESSAGE =
 /** The macOS permission prompt was shown but nobody answered it (so access is neither given nor refused). */
 export const MACOS_CALENDAR_NOT_ANSWERED_MESSAGE = 'The calendar access request was not answered.'
 
+/** Message `calendar:connect` rejects with when the user cancels a pending connection. */
+export const CALENDAR_CONNECTION_CANCELLED_MESSAGE = 'Calendar connection cancelled'
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** True for the cancelled rejection (Electron wraps the message, so match with includes). */
+export function isCalendarConnectCancelled(error: unknown): boolean {
+  return errorText(error).includes(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
 }
 
 export function isMacCalendarPermissionMessage(error: unknown): boolean {

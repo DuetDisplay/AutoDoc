@@ -23,7 +23,8 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     connectingProvider,
     error: connectError,
     errorKind: connectErrorKind,
-    connect: handleConnect
+    connect: handleConnect,
+    cancel: cancelConnect
   } = useCalendarConnect({
     onConnected: (account) => {
       setConnected(true)
@@ -131,6 +132,14 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
               >
                 <CalendarProviderIcon provider="local-outlook" size={18} />
                 {connecting ? t('settings.connecting') : t('upcoming.connectLocalOutlook')}
+              </button>
+            )}
+            {connecting && (
+              <button
+                onClick={cancelConnect}
+                className="i18n-btn px-4 py-2 text-[13px] font-medium text-ink-muted hover:text-ink transition-colors"
+              >
+                {t('common.cancel')}
               </button>
             )}
           </div>

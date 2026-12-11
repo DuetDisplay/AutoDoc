@@ -333,6 +333,7 @@ export function Settings() {
   const {
     connectingProvider,
     connect,
+    cancel: cancelConnect,
     error: connectError,
     errorProvider: connectErrorProvider,
     errorKind: connectErrorKind
@@ -701,6 +702,14 @@ export function Settings() {
                   {connectingProvider === 'macos-calendar'
                     ? t('settings.connecting')
                     : t('settings.addMacosCalendar')}
+                </button>
+              )}
+              {connectingProvider !== null && (
+                <button
+                  onClick={cancelConnect}
+                  className="i18n-btn inline-flex items-center text-[12px] font-medium leading-snug text-ink-muted border border-border px-4 py-2 rounded-lg hover:bg-mist-light/60 transition-colors"
+                >
+                  {t('common.cancel')}
                 </button>
               )}
             </div>

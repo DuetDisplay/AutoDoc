@@ -15,6 +15,8 @@ interface ConnectCalendarProps {
   /** `permission-denied` adds an "Open Privacy Settings" button under the error. */
   errorKind?: CalendarConnectErrorKind | null
   onConnect: (provider: CalendarProviderType) => void
+  /** Cancels the pending connection; the Cancel button shows only while connecting. */
+  onCancel?: () => void
 }
 
 export function ConnectCalendar({
@@ -22,7 +24,8 @@ export function ConnectCalendar({
   connectingProvider,
   error,
   errorKind,
-  onConnect
+  onConnect,
+  onCancel
 }: ConnectCalendarProps) {
   const t = useT()
   const { localOutlook: showLocalOutlook, macosCalendar: showMacosCalendar } =
@@ -77,6 +80,14 @@ export function ConnectCalendar({
               {connectingProvider === 'macos-calendar'
                 ? t('settings.connecting')
                 : t('upcoming.connectMacosCalendar')}
+            </button>
+          )}
+          {isConnecting && onCancel && (
+            <button
+              onClick={onCancel}
+              className="i18n-btn inline-flex items-center text-[12px] font-medium leading-snug text-ink-muted border border-border px-4 py-2 rounded-lg hover:bg-mist-light/60 transition-colors"
+            >
+              {t('common.cancel')}
             </button>
           )}
         </div>

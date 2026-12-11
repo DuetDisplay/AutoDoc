@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CalendarAccount, CalendarProviderType } from '../../../shared/types'
 import {
   getCalendarConnectErrorKind,
+  isCalendarConnectCancelled,
   OUTLOOK_NOT_READY_MESSAGE,
   OUTLOOK_STARTING_MESSAGE,
   type CalendarConnectErrorKind
@@ -33,6 +34,8 @@ interface UseCalendarConnectResult {
   errorKind: CalendarConnectErrorKind | null
   connect: (provider: CalendarProviderType) => Promise<void>
   clearError: () => void
+  /** Cancels the pending attempt: clears "Connecting", tells main, shows no error. */
+  cancel: () => void
 }
 
 /**
@@ -120,6 +123,8 @@ export function useCalendarConnect(
     } catch (err) {
       // A superseded attempt is no longer the active one — stay quiet.
       if (attemptRef.current !== attemptId) return
+      // Cancelling is never an error, whoever cancelled (the user here, or main elsewhere).
+      if (isCalendarConnectCancelled(err)) return
       console.error('Failed to connect calendar:', err)
       optionsRef.current.onError?.(provider, err)
       // Electron wraps the main-process message ("Error invoking remote method ..."), so use includes.
@@ -141,6 +146,25 @@ export function useCalendarConnect(
         setConnectingProvider(null)
       }
     }
+  }, [])
+
+  const cancel = useCallback((): void => {
+    const provider = connectingRef.current
+    if (attemptRef.current === null && provider === null) return
+    // Invalidate the attempt so its late resolve/reject is ignored.
+    attemptRef.current = null
+    connectingRef.current = null
+    setConnectingProvider(null)
+    if (provider !== null) {
+      recordPersistentDiagnosticAction({
+        category: 'system',
+        action: 'calendar_connect_cancelled',
+        details: { provider }
+      })
+    }
+    void window.electronAPI.invoke('calendar:cancel-connect').catch((err: unknown) => {
+      console.error('Failed to cancel calendar connection:', err)
+    })
   }, [])
 
   const clearError = useCallback(() => {
@@ -178,6 +202,7 @@ export function useCalendarConnect(
     errorProvider,
     errorKind: errorProvider ? errorKind : null,
     connect,
-    clearError
+    clearError,
+    cancel
   }
 }

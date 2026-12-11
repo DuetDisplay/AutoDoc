@@ -1,11 +1,13 @@
 import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   MACOS_CALENDAR_PERMISSION_MESSAGE,
   OUTLOOK_STARTING_MESSAGE
 } from '../../shared/calendar-errors'
 import type { CalendarEvent } from '../../shared/types'
 import { isTransientNetworkError } from './network-error-classification'
 
-export const CALENDAR_CONNECTION_CANCELLED_MESSAGE = 'Calendar connection cancelled'
+// Defined in shared so the renderer can recognise it; re-exported for main-process callers.
+export { CALENDAR_CONNECTION_CANCELLED_MESSAGE }
 
 /** Only unofficial builds lack an auth worker. Polling can't fix that, so it isn't reported. */
 export const NO_AUTH_WORKER_MESSAGE = 'Calendar sign-in is not configured for this build'

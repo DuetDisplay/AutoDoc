@@ -119,7 +119,8 @@ export function Upcoming({
     connectingProvider,
     error: calendarConnectError,
     errorKind: calendarConnectErrorKind,
-    connect
+    connect,
+    cancel: cancelConnect
   } = useCalendarConnect({
     onConnected: async (account, provider) => {
       addAccount(account)
@@ -397,6 +398,7 @@ export function Upcoming({
           error={calendarConnectError}
           errorKind={calendarConnectErrorKind}
           onConnect={handleConnect}
+          onCancel={cancelConnect}
         />
       ) : events.length === 0 ? (
         <div className="flex-1 flex items-center justify-center p-6">

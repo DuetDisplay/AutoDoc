@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useCalendarConnect } from '../useCalendarConnect'
 import {
+  CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   MACOS_CALENDAR_NOT_ANSWERED_MESSAGE,
   MACOS_CALENDAR_PERMISSION_MESSAGE
 } from '../../../../shared/calendar-errors'
@@ -194,5 +195,74 @@ describe('useCalendarConnect', () => {
         await settle(pending)
       }
     )
+  })
+
+  describe('cancel', () => {
+    it('clears connecting, calls calendar:cancel-connect once, and ignores the rejection', async () => {
+      const pending = deferred<unknown>()
+      const api = installMockElectronApi({
+        'calendar:connect': () => pending.promise,
+        'calendar:cancel-connect': undefined
+      })
+      const onError = vi.fn()
+      const { result } = renderHook(() => useCalendarConnect({ onError }))
+
+      act(() => {
+        void result.current.connect('macos-calendar')
+      })
+      await waitFor(() => expect(result.current.connectingProvider).toBe('macos-calendar'))
+
+      act(() => result.current.cancel())
+      expect(result.current.connectingProvider).toBeNull()
+      expect(api.invoke).toHaveBeenCalledWith('calendar:cancel-connect')
+      expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:cancel-connect')).toHaveLength(1)
+
+      await act(async () => {
+        pending.reject(wrapped(CALENDAR_CONNECTION_CANCELLED_MESSAGE))
+        await pending.promise.catch(() => undefined)
+      })
+      expect(result.current.error).toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('ignores a late success after cancel', async () => {
+      const pending = deferred<unknown>()
+      installMockElectronApi({
+        'calendar:connect': () => pending.promise,
+        'calendar:cancel-connect': undefined
+      })
+      const onConnected = vi.fn()
+      const { result } = renderHook(() => useCalendarConnect({ onConnected }))
+
+      act(() => {
+        void result.current.connect('google')
+      })
+      await waitFor(() => expect(result.current.connectingProvider).toBe('google'))
+      act(() => result.current.cancel())
+
+      await act(async () => {
+        pending.resolve(createCalendarAccount())
+        await pending.promise
+      })
+      expect(onConnected).not.toHaveBeenCalled()
+      expect(result.current.connectingProvider).toBeNull()
+    })
+
+    it('shows no error for a cancelled rejection that did not come from cancel()', async () => {
+      installMockElectronApi({
+        'calendar:connect': () => {
+          throw wrapped(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+        }
+      })
+      const { result } = renderHook(() => useCalendarConnect())
+
+      await act(async () => {
+        await result.current.connect('macos-calendar')
+      })
+
+      expect(result.current.error).toBeNull()
+      expect(result.current.errorProvider).toBeNull()
+      expect(result.current.connectingProvider).toBeNull()
+    })
   })
 })
