@@ -1672,5 +1672,24 @@ describe('Settings Windows meeting languages', () => {
       await user.click(within(alert).getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(connectCalls()).toBe(2))
     })
+
+    it('explains a failed Google connect from the Add buttons too', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: false },
+        'calendar:connect': () => {
+          throw new Error('boom')
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add google calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Couldn’t connect Google Calendar')
+      expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
   })
 })

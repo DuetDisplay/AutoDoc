@@ -723,10 +723,11 @@ export function Settings() {
                 </button>
               )}
             </div>
-            {connectErrorProvider === 'macos-calendar' && connectError && (
+            {/* A failed connect from the Add buttons; a reconnect from the sheet shows in the sheet. */}
+            {connectErrorProvider && connectError && !sheetAccount && (
               <ConnectErrorAlert
-                provider="macos-calendar"
-                kind={toConnectErrorKind('macos-calendar', connectErrorKind, null)}
+                provider={connectErrorProvider}
+                kind={toConnectErrorKind(connectErrorProvider, connectErrorKind, connectOutlookState)}
                 isConnecting={connectingProvider !== null}
                 onTryAgain={handleConnect}
                 className="mt-3 max-w-[520px]"
