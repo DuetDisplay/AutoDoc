@@ -4,7 +4,8 @@ import { useCalendarConnect } from '../../hooks/useCalendarConnect'
 import { useT } from '../../services/i18n'
 import { supportsCalendarChoice } from '../../services/calendar-provider-labels'
 import { CalendarProviderIcon } from '../CalendarProviderIcon'
-import { OpenCalendarPrivacySettingsButton } from '../OpenCalendarPrivacySettingsButton'
+import { ConnectErrorAlert } from '../ConnectErrorAlert'
+import { toConnectErrorKind } from '../../lib/calendar-connect-errors'
 import { CalendarPicker } from '../CalendarPicker'
 import { describeCalendarAccount } from '../../services/calendar-account-display'
 import { SECONDARY_BUTTON } from '../ui/buttons'
@@ -38,7 +39,9 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
   const {
     connectingProvider,
     error: connectError,
+    errorProvider: connectErrorProvider,
     errorKind: connectErrorKind,
+    outlookState: connectOutlookState,
     connect: handleConnect,
     cancel: cancelConnect
   } = useCalendarConnect({
@@ -136,7 +139,11 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
                   onCancelReconnect={cancelConnect}
                   reconnected={reconnectedIds[account.id] === true}
                   reconnecting={connecting}
-                  reconnectError={connectError}
+                  reconnectErrorKind={
+                    connectError && connectErrorProvider === account.provider
+                      ? toConnectErrorKind(account.provider, connectErrorKind, connectOutlookState)
+                      : null
+                  }
                   showCount={false}
                   onUnavailableChange={(unavailable) =>
                     setUnavailableIds((current) =>
@@ -217,19 +224,14 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
               </button>
             )}
           </div>
-          {/* TODO(P5): render connect errors through the shared connect-error helper (Alert) once it is merged. */}
-          {connectError && (
-            <div
-              role="alert"
-              className="max-w-[320px] mx-auto mt-4 rounded-[12px] border border-border bg-mist-light/60 px-4 py-3 text-[13px] leading-relaxed text-ink-muted"
-            >
-              {connectError}
-              {connectErrorKind === 'permission-denied' && (
-                <div>
-                  <OpenCalendarPrivacySettingsButton />
-                </div>
-              )}
-            </div>
+          {connectError && connectErrorProvider && (
+            <ConnectErrorAlert
+              provider={connectErrorProvider}
+              kind={toConnectErrorKind(connectErrorProvider, connectErrorKind, connectOutlookState)}
+              isConnecting={connecting}
+              onTryAgain={handleConnect}
+              className="mx-auto mt-4 max-w-[440px]"
+            />
           )}
           <button
             onClick={onNext}

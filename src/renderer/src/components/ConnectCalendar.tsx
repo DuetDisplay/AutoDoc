@@ -1,11 +1,9 @@
 import { useLocalCalendarSources } from '../hooks/useLocalCalendarSources'
 import { useT } from '../services/i18n'
 import { CalendarProviderIcon } from './CalendarProviderIcon'
-import { OpenCalendarPrivacySettingsButton } from './OpenCalendarPrivacySettingsButton'
 import type { CalendarProviderType } from '../../../shared/types'
-import { describeConnectError, type ConnectErrorKind } from '../lib/calendar-connect-errors'
-import { Alert, LockIcon } from './ui/Alert'
-import { SECONDARY_BUTTON } from './ui/buttons'
+import type { ConnectErrorKind } from '../lib/calendar-connect-errors'
+import { ConnectErrorAlert } from './ConnectErrorAlert'
 
 export const CALENDAR_CONNECT_BUTTON_CLASS =
   'i18n-btn inline-flex items-center gap-2 text-[12px] font-medium leading-snug text-on-ink bg-ink px-4 py-2 rounded-lg hover:bg-ink-secondary transition-colors disabled:opacity-50'
@@ -100,47 +98,10 @@ export function ConnectCalendar({
             kind={errorKind ?? 'generic'}
             isConnecting={isConnecting}
             onTryAgain={onConnect}
+            className="mx-auto mt-4 max-w-[520px]"
           />
         )}
       </div>
     </div>
-  )
-}
-
-function ConnectErrorAlert({
-  provider,
-  kind,
-  isConnecting,
-  onTryAgain
-}: {
-  provider: CalendarProviderType
-  kind: ConnectErrorKind
-  isConnecting: boolean
-  onTryAgain: (provider: CalendarProviderType) => void
-}) {
-  const t = useT()
-  const { title, body, action, tone, icon } = describeConnectError(kind, provider, t)
-  return (
-    <Alert
-      tone={tone}
-      icon={icon === 'lock' ? <LockIcon /> : undefined}
-      title={title}
-      body={body}
-      className="mx-auto mt-4 w-full max-w-[520px] text-left"
-      action={
-        action === 'open-privacy-settings' ? (
-          <OpenCalendarPrivacySettingsButton className={SECONDARY_BUTTON} />
-        ) : (
-          <button
-            type="button"
-            className={SECONDARY_BUTTON}
-            disabled={isConnecting}
-            onClick={() => onTryAgain(provider)}
-          >
-            {t('common.tryAgain')}
-          </button>
-        )
-      }
-    />
   )
 }

@@ -1641,11 +1641,36 @@ describe('Settings Windows meeting languages', () => {
 
       await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.'
-      )
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('AutoDoc needs calendar access')
+      expect(alert).toHaveTextContent('Allow it in System Settings, then try again.')
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
       expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+    })
+
+    it('shows a generic failure as an alert whose Try again connects again', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          throw new Error('boom')
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Couldn’t connect macOS Calendar')
+      expect(alert).toHaveTextContent(/try again/i)
+      const connectCalls = () =>
+        api.invoke.mock.calls.filter(([channel]) => channel === 'calendar:connect').length
+      expect(connectCalls()).toBe(1)
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(connectCalls()).toBe(2))
     })
   })
 })

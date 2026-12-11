@@ -62,7 +62,8 @@ import { UI_LANGUAGE_NATIVE_LABELS } from '../../../shared/ui-language'
 import { useI18n } from '../services/i18n'
 import { useAppearance } from '../services/theme'
 import { CalendarProviderIcon } from '../components/CalendarProviderIcon'
-import { OpenCalendarPrivacySettingsButton } from '../components/OpenCalendarPrivacySettingsButton'
+import { ConnectErrorAlert } from '../components/ConnectErrorAlert'
+import { toConnectErrorKind } from '../lib/calendar-connect-errors'
 import { supportsCalendarChoice } from '../services/calendar-provider-labels'
 
 const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
@@ -342,7 +343,8 @@ export function Settings() {
     cancel: cancelConnect,
     error: connectError,
     errorProvider: connectErrorProvider,
-    errorKind: connectErrorKind
+    errorKind: connectErrorKind,
+    outlookState: connectOutlookState
   } = useCalendarConnect({
     onConnected: async (account) => {
       upsertAccount(account)
@@ -721,19 +723,14 @@ export function Settings() {
                 </button>
               )}
             </div>
-            {/* TODO(P5): render connect errors through the shared connect-error helper (Alert) once it is merged. */}
             {connectErrorProvider === 'macos-calendar' && connectError && (
-              <div
-                role="alert"
-                className="mt-3 max-w-[420px] text-[12px] leading-relaxed text-clay-dark text-pretty [overflow-wrap:anywhere]"
-              >
-                {connectError}
-                {connectErrorKind === 'permission-denied' && (
-                  <div>
-                    <OpenCalendarPrivacySettingsButton />
-                  </div>
-                )}
-              </div>
+              <ConnectErrorAlert
+                provider="macos-calendar"
+                kind={toConnectErrorKind('macos-calendar', connectErrorKind, null)}
+                isConnecting={connectingProvider !== null}
+                onTryAgain={handleConnect}
+                className="mt-3 max-w-[520px]"
+              />
             )}
             {sheetAccount && (
               <Sheet
@@ -763,8 +760,14 @@ export function Settings() {
                   onReconnect={() => handleConnect(sheetAccount.provider)}
                   reconnecting={connectingProvider === sheetAccount.provider}
                   onCancelReconnect={cancelConnect}
-                  reconnectError={
-                    connectErrorProvider === sheetAccount.provider ? connectError : null
+                  reconnectErrorKind={
+                    connectErrorProvider === sheetAccount.provider && connectError
+                      ? toConnectErrorKind(
+                          sheetAccount.provider,
+                          connectErrorKind,
+                          connectOutlookState
+                        )
+                      : null
                   }
                   reconnected={reconnectedCalendars[calendarAccountKey(sheetAccount)] === true}
                 />

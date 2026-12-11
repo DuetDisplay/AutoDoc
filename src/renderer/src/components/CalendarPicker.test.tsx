@@ -433,12 +433,37 @@ describe('CalendarPicker', () => {
 
   it('disables Reconnect while connecting and shows why a reconnect failed', async () => {
     renderPicker(
-      { reconnecting: true, reconnectError: 'Could not connect Google Calendar.' },
+      { reconnecting: true, reconnectErrorKind: 'generic' },
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
     expect(await screen.findByRole('button', { name: 'Connecting...' })).toBeDisabled()
-    // TODO(P5): the connect error moves into an Alert once the shared helper is merged.
-    expect(screen.getByText('Could not connect Google Calendar.')).toHaveAttribute('role', 'alert')
+    const failure = screen
+      .getAllByRole('alert')
+      .find((alert) => alert.textContent?.includes('Couldn’t connect Google Calendar'))
+    expect(failure).toBeDefined()
+    expect(failure).toHaveTextContent(/try again/i)
+  })
+
+  it('re-runs the reconnect from the failure alert’s Try again', async () => {
+    const onReconnect = vi.fn()
+    renderPicker(
+      { reconnectErrorKind: 'generic', onReconnect },
+      { 'calendar:list-calendars': { status: 'needs-reconnect' } }
+    )
+    await screen.findByRole('button', { name: 'Reconnect' })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(onReconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('words a failed reconnect by its kind', async () => {
+    renderPicker(
+      { reconnectErrorKind: 'permission-denied' },
+      { 'calendar:list-calendars': { status: 'needs-reconnect' } }
+    )
+    await screen.findByRole('button', { name: 'Reconnect' })
+    // Only macOS Calendar has the permission wording; a Google account gets the plain failure.
+    expect(screen.queryByRole('button', { name: 'Open Privacy Settings' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('offers Cancel next to the waiting Reconnect button', async () => {

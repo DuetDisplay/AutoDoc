@@ -256,6 +256,26 @@ for (const platform of ['darwin', 'win32'] as const) {
       }
     })
 
+    test('Settings: a failed macOS Calendar connect shows the alert under the Add buttons', async () => {
+      // Settings explains only the local macOS Calendar's failure there (Windows has no such button).
+      test.skip(platform !== 'darwin', 'macOS Calendar exists on macOS only')
+      const app = await launchIsolatedE2EApp(
+        scenarioFor(platform, { accounts: [], calendarChoices: {}, connectSucceeds: false })
+      )
+      try {
+        const page = await app.electronApp.firstWindow()
+        await openSettings(page)
+
+        await page.getByRole('button', { name: 'Add macOS Calendar' }).click()
+        const alert = page.getByRole('alert').filter({ hasText: 'Couldn’t connect macOS Calendar' })
+        await expect(alert).toBeVisible()
+        await expect(alert.getByRole('button', { name: 'Try again' })).toBeEnabled()
+        await expectNoHorizontalOverflow(page)
+      } finally {
+        await app.cleanup()
+      }
+    })
+
     test('onboarding: only the pressed button waits, then a centred choose step with one heading', async () => {
       const app = await launchIsolatedE2EApp(
         scenarioFor(platform, {

@@ -2,7 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CalendarStep } from '../CalendarStep'
-import { MACOS_CALENDAR_PERMISSION_MESSAGE } from '../../../../../shared/calendar-errors'
+import {
+  MACOS_CALENDAR_PERMISSION_MESSAGE,
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../../../../shared/calendar-errors'
 import {
   createCalendarAccount,
   installMockElectronApi,
@@ -267,11 +271,59 @@ describe('CalendarStep', () => {
       render(<CalendarStep onNext={vi.fn()} />)
       await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.'
-      )
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('AutoDoc needs calendar access')
+      expect(alert).toHaveTextContent('Allow it in System Settings, then try again.')
       await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
       expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+    })
+  })
+
+  describe('connect errors', () => {
+    const failing = (message: string, localOutlook = false) =>
+      installMockElectronApi({
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook, macosCalendar: false },
+        'calendar:connect': () => {
+          throw new Error(`Error invoking remote method 'calendar:connect': Error: ${message}`)
+        }
+      })
+    const connectCalls = (api: ReturnType<typeof installMockElectronApi>) =>
+      api.invoke.mock.calls.filter(([channel]) => channel === 'calendar:connect').length
+
+    it('shows a generic failure as an alert and Try again connects that provider again', async () => {
+      const api = failing('boom')
+      const user = userEvent.setup()
+      render(<CalendarStep onNext={vi.fn()} />)
+      await user.click(await screen.findByRole('button', { name: /connect google/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Couldn’t connect Google Calendar')
+      expect(connectCalls(api)).toBe(1)
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(connectCalls(api)).toBe(2))
+    })
+
+    it('says classic Outlook is still starting', async () => {
+      failing(OUTLOOK_STARTING_MESSAGE, true)
+      const user = userEvent.setup()
+      render(<CalendarStep onNext={vi.fn()} />)
+      await user.click(await screen.findByRole('button', { name: /connect outlook \(classic\)/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Outlook (classic) is still starting')
+      expect(alert).toHaveTextContent('Wait a minute or two, then try again.')
+    })
+
+    it('tells the user to click into Outlook when it is open but not ready', async () => {
+      failing(OUTLOOK_NOT_READY_MESSAGE, true)
+      const user = userEvent.setup()
+      render(<CalendarStep onNext={vi.fn()} />)
+      await user.click(await screen.findByRole('button', { name: /connect outlook \(classic\)/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Outlook (classic) is open but not ready')
+      expect(alert).toHaveTextContent('Click into the Outlook window once, then try again.')
     })
   })
 

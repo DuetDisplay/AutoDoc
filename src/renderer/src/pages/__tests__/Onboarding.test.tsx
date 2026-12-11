@@ -148,9 +148,7 @@ describe('Onboarding', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /connect google calendar/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /we couldn't connect google calendar/i
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t connect google calendar/i)
     expect(screen.getByRole('button', { name: /skip for now/i })).toBeInTheDocument()
   })
 

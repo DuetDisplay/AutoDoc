@@ -5,6 +5,8 @@ import { useT } from '../services/i18n'
 import { supportsCalendarChoice } from '../services/calendar-provider-labels'
 import { calendarMarkerColor } from '../services/calendar-account-display'
 import { OpenCalendarPrivacySettingsButton } from './OpenCalendarPrivacySettingsButton'
+import type { ConnectErrorKind } from '../lib/calendar-connect-errors'
+import { ConnectErrorAlert } from './ConnectErrorAlert'
 import { Alert, LockIcon } from './ui/Alert'
 import { SECONDARY_BUTTON } from './ui/buttons'
 import { Spinner } from './ui/Spinner'
@@ -27,8 +29,8 @@ interface CalendarPickerProps {
   reconnecting?: boolean
   /** Stops the connect flow that is running (shown as Cancel next to the waiting Reconnect button). */
   onCancelReconnect?: () => void
-  /** Why the last connect attempt failed, shown next to the Reconnect button. */
-  reconnectError?: string | null
+  /** Why the last reconnect failed (`null` when it did not); shown as a compact alert with Try again. */
+  reconnectErrorKind?: ConnectErrorKind | null
   /** Show the "n of 25 shown" counter (the limit message always shows once reached). */
   showCount?: boolean
   /** Reports whether the picker is showing the "can't see your calendar list" notice instead of choices. */
@@ -96,7 +98,7 @@ export function CalendarPicker({
   reconnected = false,
   reconnecting = false,
   onCancelReconnect,
-  reconnectError = null,
+  reconnectErrorKind = null,
   showCount = true,
   onUnavailableChange,
   onChoosableChange
@@ -364,11 +366,13 @@ export function CalendarPicker({
                 </span>
               }
             />
-            {reconnectError && (
-              // TODO(P5): render through the shared connect-error helper once it is merged.
-              <p role="alert" className="text-[11px] text-clay-dark text-pretty">
-                {reconnectError}
-              </p>
+            {reconnectErrorKind && (
+              <ConnectErrorAlert
+                provider={account.provider}
+                kind={reconnectErrorKind}
+                isConnecting={reconnecting}
+                onTryAgain={handleReconnect}
+              />
             )}
           </>
         ))}
