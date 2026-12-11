@@ -339,6 +339,10 @@ let refreshAskAiPassageIndex: (
 ) => void = () => {}
 let isQuitting = false
 let prepareRecordingQuit: () => Promise<void> = async () => {}
+// Stops Ollama once the quit can no longer be abandoned; set once the managers exist.
+let stopServicesForQuit: () => Promise<void> = async () => {}
+// Restarts managed Ollama if an abandoned quit already stopped it; set once the managers exist.
+let restartOllamaIfStoppedForQuit: () => void = () => {}
 let getUpdateInstallBlockReason: () => string | undefined = () =>
   'AutoDoc is starting. Try again shortly.'
 let prepareIdleUpdateInstall: () => void = () => {}
@@ -347,12 +351,14 @@ let cancelIdleUpdateInstall: () => void = () => {}
 let beginAppShutdown: () => void = () => {}
 const safeQuit = new SafeQuitCoordinator({
   prepare: () => prepareRecordingQuit(),
+  beforeQuitAllowed: () => stopServicesForQuit(),
   onQuitAllowed: () => shutdownAskAiConversationHolds(),
   quit: () => app.quit(),
   onError: (error) => {
     isQuitting = false
     // Also ends the shutdown state, so detection, banners and the main window work again.
     cancelIdleUpdateInstall()
+    restartOllamaIfStoppedForQuit()
     logAutodocFailure({
       area: 'recording',
       message: 'Could not finish recording before quit',
@@ -797,6 +803,7 @@ app.whenReady().then(async () => {
         cancelIdleUpdateInstall()
         isQuitting = false
         safeQuit.cancelPreparedQuit()
+        restartOllamaIfStoppedForQuit()
       },
       prepareForInstall: () => {
         prepareIdleUpdateInstall()
@@ -1195,6 +1202,8 @@ app.whenReady().then(async () => {
     err: unknown,
     failedStep?: OllamaSetupStatus['failedStep']
   ): void => {
+    // A start cancelled by stop() or quit is not a failure; leave the setup state alone.
+    if (isOllamaStartCancelledError(err)) return
     ollamaSetupState.phase = 'error'
     ollamaSetupState.percent = 0
     ollamaSetupState.error = err instanceof Error ? err.message : String(err)
@@ -1264,6 +1273,12 @@ app.whenReady().then(async () => {
     options: { force?: boolean; userInitiated?: boolean } = {}
   ): void => {
     void startOllama(options).catch(() => {})
+  }
+
+  restartOllamaIfStoppedForQuit = () => {
+    if (!managedOllamaManager.hasStoppedForQuit()) return
+    logAutodocEvent({ area: 'ollama', message: 'quit abandoned; restarting ollama' })
+    ensureOllamaRunning({ force: true })
   }
 
   const broadcastSegmentationDiagnostic = (payload: SegmentationDiagnosticPayload): void => {
@@ -2147,10 +2162,6 @@ app.whenReady().then(async () => {
         if (Date.now() >= deadline) throw new Error('Recording finalization has not finished')
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
-      // Recording is safe, so quit can no longer be cancelled by it. Stopping Ollama here, off
-      // the main thread and capped, keeps before-quit from blocking on lsof/ps/netstat.
-      ollamaPostWakeScheduler?.cancel()
-      await ollamaManager?.stopForQuit()
       logAutodocEvent({
         area: 'app',
         message: 'quit: prepare done',
@@ -2161,6 +2172,20 @@ app.whenReady().then(async () => {
       // The quit's onError handler restores detection and the shutdown state.
       throw error
     }
+  }
+
+  // Runs only once prepare has succeeded and the quit is going ahead (a prepare that timed out
+  // must not stop Ollama in a live app). Off the main thread and capped, so before-quit never
+  // blocks on lsof/ps/netstat.
+  stopServicesForQuit = async () => {
+    const startedAt = Date.now()
+    ollamaPostWakeScheduler?.cancel()
+    await ollamaManager?.stopForQuit()
+    logAutodocEvent({
+      area: 'app',
+      message: 'quit: ollama stopped',
+      context: { elapsedMs: Date.now() - startedAt }
+    })
   }
 
   const isPromptBusy = (): boolean => {

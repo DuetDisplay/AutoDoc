@@ -39,6 +39,65 @@ describe('safe quit', () => {
     expect(coordinator.beforeQuit(event)).toBe(true)
   })
 
+  it('runs beforeQuitAllowed once, after prepare and before quit()', async () => {
+    const order: string[] = []
+    const coordinator = new SafeQuitCoordinator({
+      prepare: async () => {
+        order.push('prepare')
+      },
+      beforeQuitAllowed: async () => {
+        order.push('beforeQuitAllowed')
+      },
+      quit: () => {
+        order.push('quit')
+      },
+      onError: vi.fn()
+    })
+    coordinator.beforeQuit({ preventDefault: vi.fn() })
+    await vi.waitFor(() => expect(order).toContain('quit'))
+    expect(order).toEqual(['prepare', 'beforeQuitAllowed', 'quit'])
+  })
+
+  it('still quits when beforeQuitAllowed fails', async () => {
+    const quit = vi.fn()
+    const coordinator = new SafeQuitCoordinator({
+      prepare: async () => {},
+      beforeQuitAllowed: async () => {
+        throw new Error('cleanup failed')
+      },
+      quit,
+      onError: vi.fn()
+    })
+    coordinator.beforeQuit({ preventDefault: vi.fn() })
+    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not run beforeQuitAllowed when prepare fails or finishes after the timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      let finishLate!: () => void
+      const prepare = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishLate = resolve
+          })
+      )
+      const beforeQuitAllowed = vi.fn(async () => {})
+      const quit = vi.fn()
+      const onError = vi.fn()
+      const coordinator = new SafeQuitCoordinator({ prepare, beforeQuitAllowed, quit, onError })
+      coordinator.beforeQuit({ preventDefault: vi.fn() })
+      await vi.advanceTimersByTimeAsync(120_001)
+      expect(onError).toHaveBeenCalledTimes(1)
+      finishLate()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(beforeQuitAllowed).not.toHaveBeenCalled()
+      expect(quit).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the app open on failure and allows another quit attempt', async () => {
     const prepare = vi
       .fn()

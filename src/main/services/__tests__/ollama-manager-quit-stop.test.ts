@@ -105,17 +105,24 @@ describe('OllamaManager.stopForQuit', () => {
           ].join('\n')
         )
       } else if (command === 'lsof') {
-        cb(null, `4242\n${process.pid}\n`)
+        cb(null, `100\n4242\n${process.pid}\n`)
       }
       return fakeChild(1)
     })
     runtimeDir = ctx.internals.getRuntimeDir()
-    ctx.internals.process = fakeChild(100)
+    const serve = fakeChild(100)
+    ctx.internals.process = serve
+    // The serve exits on SIGTERM, so it is never SIGKILLed.
+    killSpy.mockImplementation((pid, signal) => {
+      if (pid === 100 && signal === 'SIGTERM') setImmediate(() => serve.emit('exit', 0, null))
+      return true
+    })
 
     await ctx.manager.stopForQuit()
 
     const killed = killSpy.mock.calls.map((call) => [call[0], call[1]])
-    expect(killed).toContainEqual([100, 'SIGKILL'])
+    expect(killed).toContainEqual([100, 'SIGTERM'])
+    expect(killed).not.toContainEqual([100, 'SIGKILL'])
     expect(killed).toContainEqual([300, 'SIGKILL'])
     expect(killed).toContainEqual([4242, 'SIGKILL'])
     expect(killed.map(([pid]) => pid)).not.toContain(301)
@@ -124,6 +131,26 @@ describe('OllamaManager.stopForQuit', () => {
     expect(ctx.execFileSync).not.toHaveBeenCalled()
     expect(ctx.spawnSync).not.toHaveBeenCalled()
     expect(ctx.spawn).not.toHaveBeenCalled()
+  })
+
+  it('gives the macOS serve a SIGTERM grace before SIGKILL', async () => {
+    vi.useFakeTimers()
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    const ctx = await load('darwin', (_command, _args, cb) => {
+      cb(null, '')
+      return fakeChild(1)
+    })
+    ctx.internals.process = fakeChild(100)
+
+    const done = ctx.manager.stopForQuit()
+    await vi.advanceTimersByTimeAsync(ctx.mod.QUIT_SERVE_GRACE_MS - 1)
+    expect(killSpy.mock.calls.map((c) => [c[0], c[1]])).toEqual([[100, 'SIGTERM']])
+    await vi.advanceTimersByTimeAsync(2)
+    expect(killSpy.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      [100, 'SIGTERM'],
+      [100, 'SIGKILL']
+    ])
+    await done
   })
 
   it('kills through async taskkill and never runs sync commands (win32)', async () => {
@@ -135,6 +162,7 @@ describe('OllamaManager.stopForQuit', () => {
           null,
           [
             `  TCP    127.0.0.1:${port}    0.0.0.0:0    LISTENING    5555`,
+            `  TCP    127.0.0.1:${port}4    0.0.0.0:0    LISTENING    7777`,
             '  TCP    127.0.0.1:8080     0.0.0.0:0    LISTENING    6666'
           ].join('\n')
         )
@@ -154,6 +182,14 @@ describe('OllamaManager.stopForQuit', () => {
     expect(taskkills).toContain('/pid 100 /f /t')
     expect(taskkills).toContain('/pid 5555 /f /t')
     expect(taskkills.join('\n')).not.toContain('6666')
+    expect(taskkills.join('\n')).not.toContain('7777')
+    // Detached so taskkill outlives the app.
+    expect(
+      ctx.spawn.mock.calls.every(
+        (call) =>
+          (call as unknown[])[2] && ((call as unknown[])[2] as { detached: boolean }).detached
+      )
+    ).toBe(true)
     expect(ctx.execSync).not.toHaveBeenCalled()
     expect(ctx.execFileSync).not.toHaveBeenCalled()
     expect(ctx.spawnSync).not.toHaveBeenCalled()
@@ -201,5 +237,23 @@ describe('OllamaManager.stopForQuit', () => {
     expect(second).toBe(first)
     await first
     expect(ctx.execFile.mock.calls.length).toBe(callsAfterFirst)
+  })
+
+  it('runs again after the epoch changes', async () => {
+    vi.spyOn(process, 'kill').mockImplementation(() => true)
+    const ctx = await load('darwin', (_command, _args, cb) => {
+      cb(null, '')
+      return fakeChild(1)
+    })
+    const first = ctx.manager.stopForQuit()
+    await first
+    expect(ctx.manager.hasStoppedForQuit()).toBe(true)
+    const callsAfterFirst = ctx.execFile.mock.calls.length
+    ctx.manager.beginSetupLifecycle()
+    expect(ctx.manager.hasStoppedForQuit()).toBe(false)
+    const second = ctx.manager.stopForQuit()
+    expect(second).not.toBe(first)
+    await second
+    expect(ctx.execFile.mock.calls.length).toBeGreaterThan(callsAfterFirst)
   })
 })

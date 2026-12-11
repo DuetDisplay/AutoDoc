@@ -21,6 +21,8 @@ import {
 import { encryptJSON, decryptJSON, isEncrypted } from './crypto'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
 import { isMeetingDirMissing } from './meeting-dir'
+import { isShuttingDown } from './shutdown-state'
+import { isOllamaStartCancelledError } from './ollama-start-cancelled'
 import { readMetadata } from './calendar-matcher'
 import {
   activeMeetingLanguage,
@@ -476,7 +478,18 @@ export class SegmentationService {
       await this.processJob(meetingId)
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err))
-      if (error.message !== 'SEGMENTATION_PREEMPTED') {
+      if (error.message === 'SEGMENTATION_PREEMPTED') {
+        // Preempted by an interactive request; it is re-queued below.
+      } else if (isShuttingDown() || isOllamaStartCancelledError(error)) {
+        // Quit (or a stop) killed Ollama under this job. That is not a notes failure: write no
+        // segments.error, so the transcript without notes is picked up again by the next
+        // launch's pending scan.
+        logAutodocEvent({
+          area: 'segmentation',
+          message: 'notes job interrupted by shutdown; left pending',
+          meetingId
+        })
+      } else {
         await this.markFailed(meetingId, error, dirSnapshot)
       }
     } finally {

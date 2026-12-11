@@ -8,6 +8,8 @@ import { NotesRepository } from '../notes-repository'
 import * as notesScanPipeline from '../notes-scan-pipeline'
 import * as windowsRuntime from '../windows-transcription-runtime'
 import { computeLegacyNotesRevision } from '../notes-revision'
+import { beginShutdown, cancelShutdown } from '../shutdown-state'
+import { createOllamaStartCancelledError } from '../ollama-start-cancelled'
 import { DEFAULT_OLLAMA_MODEL, LOW_SPEC_MAC_OLLAMA_MODEL } from '../../../shared/constants'
 
 const mocks = vi.hoisted(() => ({
@@ -1869,6 +1871,38 @@ describe('SegmentationService', () => {
 
     await expect((service as any).processJob('m1')).rejects.toThrow('Ollama unavailable')
     expect(onComplete).not.toHaveBeenCalled()
+  })
+
+  describe('a job interrupted by quit', () => {
+    afterEach(() => cancelShutdown())
+
+    async function runFailingJob(error: Error): Promise<ReturnType<typeof vi.spyOn>> {
+      vi.spyOn(service as any, 'processJob').mockRejectedValue(error)
+      const markFailed = vi.spyOn(service as any, 'markFailed').mockResolvedValue(undefined)
+      ;(service as any).queue = ['m1']
+      await (service as any).processNext()
+      return markFailed
+    }
+
+    it('is left pending while the app shuts down', async () => {
+      beginShutdown()
+      const markFailed = await runFailingJob(new Error('fetch failed'))
+      expect(markFailed).not.toHaveBeenCalled()
+      expect(mocks.logAutodocFailure).not.toHaveBeenCalled()
+      expect(mocks.logAutodocEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'notes job interrupted by shutdown; left pending' })
+      )
+    })
+
+    it('is left pending when Ollama start was cancelled', async () => {
+      const markFailed = await runFailingJob(createOllamaStartCancelledError())
+      expect(markFailed).not.toHaveBeenCalled()
+    })
+
+    it('still fails a real error when the app is running', async () => {
+      const markFailed = await runFailingJob(new Error('Ollama unavailable'))
+      expect(markFailed).toHaveBeenCalledTimes(1)
+    })
   })
 
   it.each([true, false])(

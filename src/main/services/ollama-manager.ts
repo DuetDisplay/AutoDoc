@@ -61,6 +61,8 @@ const IS_WIN = process.platform === 'win32'
 /** How long quit waits for the asynchronous Ollama cleanup before proceeding regardless. */
 export const QUIT_STOP_CAP_MS = 1500
 const QUIT_SWEEP_TIMEOUT_MS = 1200
+/** macOS: how long the serve gets after SIGTERM to unload its runners before SIGKILL. */
+export const QUIT_SERVE_GRACE_MS = 400
 
 // QA must never adopt or terminate the production app's managed Ollama process.
 const scopedTestPort = Number(process.env.AUTODOC_TEST_OLLAMA_PORT)
@@ -1718,15 +1720,19 @@ export class OllamaManager extends EventEmitter {
 
   /**
    * Stop for app quit without blocking the main thread. stop() runs lsof/ps/netstat/PowerShell
-   * synchronously, which took seconds on a loaded machine. This kills the tracked serve at once,
-   * then runs the port and runner sweeps asynchronously, giving up after QUIT_STOP_CAP_MS so quit
-   * never waits on them. Anything left over is reaped at the next launch. Calling it again for
-   * the same stop returns the same promise.
+   * synchronously, which took seconds on a loaded machine. This stops the tracked serve (on macOS
+   * SIGTERM first, so it can unload its runners, then SIGKILL after QUIT_SERVE_GRACE_MS) while the
+   * port and runner sweeps run asynchronously, giving up after QUIT_STOP_CAP_MS so quit never
+   * waits on them. Anything left over is reaped at the next launch. Calling it again for the same
+   * stop returns the same promise.
    */
+  /** True while a quit-time stop is in effect, until the next setup lifecycle begins. */
+  hasStoppedForQuit(): boolean {
+    return this.quitStop != null && this.stopped && this.quitStop.epoch === this.startEpoch
+  }
+
   stopForQuit(): Promise<void> {
-    if (this.quitStop && this.stopped && this.quitStop.epoch === this.startEpoch) {
-      return this.quitStop.promise
-    }
+    if (this.quitStop && this.hasStoppedForQuit()) return this.quitStop.promise
     this.stopped = true
     this.startEpoch += 1
     this.readyServeProcess = null
@@ -1742,17 +1748,11 @@ export class OllamaManager extends EventEmitter {
 
     const children: ChildProcess[] = []
     const sweeps: Promise<void>[] = []
-    if (proc?.pid != null) {
-      sweeps.push(this.killPidForQuit(proc.pid, true))
-    } else if (proc && !IS_WIN) {
-      try {
-        proc.kill('SIGKILL')
-      } catch {
-        /* already exited */
-      }
-    }
-    sweeps.push(this.sweepRunnersForQuit(children))
-    sweeps.push(this.sweepPortForQuit(children))
+    // Read before any await: this.process may be replaced or cleared while the sweeps run.
+    const servePid = proc?.pid ?? null
+    if (proc) sweeps.push(this.killServeForQuit(proc))
+    sweeps.push(this.sweepRunnersForQuit(children, servePid))
+    sweeps.push(this.sweepPortForQuit(children, servePid))
 
     const startedAt = Date.now()
     const promise = new Promise<void>((resolve) => {
@@ -1786,6 +1786,28 @@ export class OllamaManager extends EventEmitter {
     return promise
   }
 
+  /** Stop the tracked serve: taskkill on Windows, SIGTERM then SIGKILL after a grace on macOS. */
+  private async killServeForQuit(proc: ChildProcess): Promise<void> {
+    if (IS_WIN) {
+      if (proc.pid != null) await this.killPidForQuit(proc.pid, true)
+      return
+    }
+    if (proc.exitCode != null || proc.signalCode != null) return
+    try {
+      if (proc.pid != null && proc.pid !== process.pid) process.kill(proc.pid, 'SIGTERM')
+      else proc.kill('SIGTERM')
+    } catch {
+      return // already dead
+    }
+    if (await this.waitForProcessExit(proc, QUIT_SERVE_GRACE_MS)) return
+    try {
+      if (proc.pid != null && proc.pid !== process.pid) process.kill(proc.pid, 'SIGKILL')
+      else proc.kill('SIGKILL')
+    } catch {
+      /* already dead */
+    }
+  }
+
   /** Quit-time kill by pid that never blocks: SIGKILL on POSIX, an async taskkill on Windows. */
   private killPidForQuit(pid: number, tree: boolean): Promise<void> {
     if (pid === process.pid) return Promise.resolve()
@@ -1799,12 +1821,14 @@ export class OllamaManager extends EventEmitter {
     }
     return new Promise<void>((resolve) => {
       try {
+        // Detached, so taskkill is not in the kill-on-close job object libuv puts children in and
+        // still finishes after Electron exits. Unref'd so quit does not wait for it.
         const killer = spawn('taskkill', ['/pid', String(pid), '/f', ...(tree ? ['/t'] : [])], {
           stdio: 'ignore',
-          windowsHide: true
+          windowsHide: true,
+          detached: true
         })
         if (!killer?.on) return resolve()
-        // Let quit finish without waiting for taskkill; it keeps running on its own.
         killer.unref?.()
         killer.on('error', () => resolve())
         killer.on('exit', () => resolve())
@@ -1837,7 +1861,10 @@ export class OllamaManager extends EventEmitter {
   }
 
   /** Kill this runtime's llama-server runners, found from one async process listing. */
-  private async sweepRunnersForQuit(children: ChildProcess[]): Promise<void> {
+  private async sweepRunnersForQuit(
+    children: ChildProcess[],
+    servePid: number | null
+  ): Promise<void> {
     const runtimeDir = this.getRuntimeDir()
     let runners: ManagedLlamaServer[]
     if (IS_WIN) {
@@ -1852,9 +1879,7 @@ export class OllamaManager extends EventEmitter {
         children,
         QUIT_SWEEP_TIMEOUT_MS
       )
-      runners = json
-        ? parseWindowsLlamaServerCimJson(json, runtimeDir, this.process?.pid ?? null)
-        : []
+      runners = json ? parseWindowsLlamaServerCimJson(json, runtimeDir, servePid) : []
     } else {
       const listing = await this.runForQuit(
         'ps',
@@ -1875,7 +1900,7 @@ export class OllamaManager extends EventEmitter {
   }
 
   /** Kill whatever listens on our port (an adopted server we did not spawn). */
-  private async sweepPortForQuit(children: ChildProcess[]): Promise<void> {
+  private async sweepPortForQuit(children: ChildProcess[], servePid: number | null): Promise<void> {
     let pids: number[]
     if (IS_WIN) {
       const output = await this.runForQuit('netstat', ['-ano'], children, QUIT_SWEEP_TIMEOUT_MS)
@@ -1902,7 +1927,10 @@ export class OllamaManager extends EventEmitter {
         .map(Number)
         .filter((pid) => Number.isInteger(pid) && pid > 0)
     }
-    await Promise.all(pids.map((pid) => this.killPidForQuit(pid, true)))
+    // The tracked serve is stopped by killServeForQuit, which gives it a grace period on macOS.
+    await Promise.all(
+      pids.filter((pid) => pid !== servePid).map((pid) => this.killPidForQuit(pid, true))
+    )
   }
 
   /** Clear cached setup state so startAndPull() revalidates the runtime and models. */

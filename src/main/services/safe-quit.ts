@@ -12,6 +12,12 @@ export class SafeQuitCoordinator {
   constructor(
     private readonly options: {
       prepare: () => Promise<void>
+      /**
+       * Runs after prepare succeeds, just before the quit goes ahead. It is the point of no
+       * return, so destructive cleanup belongs here and not in prepare, which can time out and
+       * leave the app running. A failure is logged and the quit still proceeds.
+       */
+      beforeQuitAllowed?: () => Promise<void>
       quit: () => void
       onQuitAllowed?: () => void
       onError: (error: unknown) => void
@@ -51,7 +57,12 @@ export class SafeQuitCoordinator {
     if (this.pending) return false
     this.pending = true
     void this.prepareWithinLimit()
-      .then(() => {
+      .then(async () => {
+        try {
+          await this.options.beforeQuitAllowed?.()
+        } catch (error) {
+          logAutodocFailure({ area: 'app', message: 'pre-quit cleanup failed', error })
+        }
         this.ready = true
         this.options.quit()
       })
