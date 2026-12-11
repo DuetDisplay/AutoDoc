@@ -27,6 +27,15 @@ function Harness({ onClose = vi.fn() }: { onClose?: () => void }): ReactElement 
 }
 
 describe('Sheet', () => {
+  it('puts the action below the body, at the bottom of the card', async () => {
+    render(<Harness />)
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+    const body = screen.getByRole('button', { name: 'Last' })
+    const done = screen.getByRole('button', { name: 'Done' })
+    expect(body.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('sheet-actions')).toContainElement(done)
+  })
+
   it('renders nothing when closed', () => {
     render(
       <Sheet open={false} onClose={vi.fn()} title="T">
@@ -52,15 +61,16 @@ describe('Sheet', () => {
     render(<Harness onClose={onClose} />)
     const opener = screen.getByRole('button', { name: 'Open' })
     await user.click(opener)
-    expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
-    await user.tab()
+    // Focus starts on the body; Done comes last, as it sits at the bottom.
     expect(screen.getByRole('textbox', { name: 'Search' })).toHaveFocus()
     await user.tab()
     expect(screen.getByRole('button', { name: 'Last' })).toHaveFocus()
     await user.tab()
     expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveFocus()
     await user.tab({ shift: true })
-    expect(screen.getByRole('button', { name: 'Last' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveFocus()
     await user.keyboard('{Escape}')
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog')).toBeNull()

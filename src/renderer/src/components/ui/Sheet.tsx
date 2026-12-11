@@ -10,7 +10,7 @@ export interface SheetProps {
   title: ReactNode
   /** Rendered under the title (e.g. provider icon + account). */
   subtitle?: ReactNode
-  /** Trailing button in the title row, usually a primary "Done". */
+  /** Button row at the bottom right, under the scrolling content, usually a primary "Done". */
   action?: ReactNode
   children: ReactNode
   /** Focus target on close when the opener is no longer in the document. */
@@ -115,16 +115,18 @@ export function Sheet({
         tabIndex={-1}
         className={`flex max-h-full w-full max-w-[440px] flex-col rounded-2xl border border-border bg-bg-card p-[18px] text-ink shadow-2xl outline-none ${className}`}
       >
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-[16px] font-semibold leading-snug text-ink">
-              {title}
-            </h2>
-            {subtitle ? <div className="mt-1 text-[12px] text-ink-muted">{subtitle}</div> : null}
-          </div>
-          {action ? <div className="shrink-0">{action}</div> : null}
+        <div className="mb-3 min-w-0">
+          <h2 id={titleId} className="text-[16px] font-semibold leading-snug text-ink">
+            {title}
+          </h2>
+          {subtitle ? <div className="mt-1 text-[12px] text-ink-muted">{subtitle}</div> : null}
         </div>
         <div className="-mr-1 min-h-0 flex-1 overflow-y-auto pr-1">{children}</div>
+        {action ? (
+          <div data-testid="sheet-actions" className="mt-4 flex shrink-0 justify-end gap-2">
+            {action}
+          </div>
+        ) : null}
       </div>
     </div>,
     document.body

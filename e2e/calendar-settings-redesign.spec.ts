@@ -155,7 +155,16 @@ for (const platform of ['darwin', 'win32'] as const) {
         await calendarRow(dialog, 'Family').click()
         await expect(dialog.getByRole('checkbox', { name: /Family/ })).toBeChecked()
         await expect(dialog.getByTestId('calendar-count')).toHaveText('3 of 25 shown')
-        await dialog.getByRole('button', { name: 'Done' }).click()
+        // Done sits at the bottom right, below the list and its counter.
+        const done = dialog.getByRole('button', { name: 'Done' })
+        const doneBox = await done.boundingBox()
+        const countBox = await dialog.getByTestId('calendar-count').boundingBox()
+        const dialogBox = await dialog.boundingBox()
+        expect(doneBox && countBox && dialogBox).toBeTruthy()
+        expect(doneBox!.y).toBeGreaterThan(countBox!.y + countBox!.height - 1)
+        expect(dialogBox!.x + dialogBox!.width - (doneBox!.x + doneBox!.width)).toBeLessThan(30)
+        expect(dialogBox!.y + dialogBox!.height - (doneBox!.y + doneBox!.height)).toBeLessThan(30)
+        await done.click()
         await expect(dialog).toBeHidden()
         await expect(row).toContainText('Work, Team holidays, +1')
 
