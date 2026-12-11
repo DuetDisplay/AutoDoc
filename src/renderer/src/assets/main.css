@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 
-@theme {
+/* static: emit every colour variable even when no class uses it, because calendar colours arrive
+   from main as var(--color-…) tokens and are applied as inline styles. */
+@theme static {
   --font-sans: 'DM Sans Variable', system-ui, sans-serif;
   --font-serif: 'Instrument Serif', Georgia, serif;
   --font-mono: 'JetBrains Mono Variable', monospace;
