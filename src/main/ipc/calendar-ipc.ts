@@ -34,6 +34,7 @@ import {
   isLocalOutlookSupportedPlatform,
   isOutlookInstalled
 } from '../services/local-outlook-calendar'
+import { applyRendererTimeZone } from '../services/time-zone'
 import { macCalendarHelper } from '../services/mac-calendar-helper'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
@@ -246,6 +247,10 @@ export function registerCalendarIpc(
       void publishLatestUpcoming('selection-changed')
       return account
     }
+  )
+
+  ipcMain.handle('app:time-zone-changed', (_event, payload: { timeZone?: unknown } | undefined) =>
+    applyRendererTimeZone(payload?.timeZone)
   )
 
   ipcMain.handle('calendar:get-events', async () => {

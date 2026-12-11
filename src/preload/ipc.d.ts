@@ -138,6 +138,7 @@ export interface IpcSendEvents {
 
 export interface IpcInvokeEvents {
   'app:get-version': []
+  'app:time-zone-changed': [payload: { timeZone: string }]
   'app:get-speech-runtime-licenses': []
   'app:get-locale': []
   'prefs:get-ui-appearance-announcement-pending': []
@@ -359,6 +360,7 @@ export interface IpcInvokeEvents {
 
 export interface IpcInvokeReturns {
   'app:get-version': string
+  'app:time-zone-changed': boolean
   'app:get-speech-runtime-licenses': SpeechLicenseNotice[]
   'app:get-locale': string
   'prefs:get-ui-appearance-announcement-pending': boolean

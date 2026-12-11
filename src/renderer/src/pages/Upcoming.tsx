@@ -315,22 +315,34 @@ export function Upcoming({
   useEffect(() => {
     const read = () => ({
       zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      offset: new Date().getTimezoneOffset()
+      offset: new Date().getTimezoneOffset(),
+      day: new Date().toDateString()
     })
     let seen = read()
     let unmounted = false
     const check = () => {
       const current = read()
-      if (current.zone === seen.zone && current.offset === seen.offset) return
+      const zoneMoved = current.zone !== seen.zone || current.offset !== seen.offset
+      const dayMoved = current.day !== seen.day
+      if (!zoneMoved && !dayMoved) return
       seen = current
       setDayTick((n) => n + 1)
-      if (!hasAccountsRef.current) return
-      void window.electronAPI
-        .invoke('calendar:get-events')
-        .then((fetched) => {
+      // Only a zone change needs fresh events; a new day (e.g. after sleep) just regroups.
+      if (!zoneMoved || !hasAccountsRef.current) return
+      void (async () => {
+        try {
+          // The main process can keep its old zone; tell it before it rebuilds all-day events.
+          await window.electronAPI.invoke('app:time-zone-changed', { timeZone: current.zone })
+        } catch {
+          // Re-read anyway.
+        }
+        try {
+          const fetched = await window.electronAPI.invoke('calendar:get-events')
           if (!unmounted) setEvents(fetched)
-        })
-        .catch((err) => console.error('Failed to reload events after time-zone change:', err))
+        } catch (err) {
+          console.error('Failed to reload events after time-zone change:', err)
+        }
+      })()
     }
     const onVisibility = () => {
       if (document.visibilityState === 'visible') check()
