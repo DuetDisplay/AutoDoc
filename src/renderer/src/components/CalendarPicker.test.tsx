@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarChoice, CalendarChoiceList } from '../../../shared/types'
-import { MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
+import { CALENDAR_COUNT_FROM, MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
 import { createCalendarAccount, installMockElectronApi } from '../test/fixtures'
 import { CalendarPicker } from './CalendarPicker'
 
@@ -263,11 +263,41 @@ describe('CalendarPicker', () => {
     })
   })
 
-  it('shows "n of 25 shown" under the list, and the limit message in clay once reached', async () => {
-    renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
-    const count = await screen.findByTestId('calendar-count')
-    expect(count).toHaveTextContent(`1 of ${MAX_SELECTED_CALENDARS} shown`)
-    expect(count).not.toHaveClass('text-clay-dark')
+  describe('the counter', () => {
+    const counterFor = async (ticked: number) => {
+      const many = Array.from({ length: MAX_SELECTED_CALENDARS + 1 }, (_, i) => choice(`k${i}`))
+      renderPicker(
+        {},
+        {
+          'calendar:list-calendars': okList(
+            many,
+            many.slice(0, ticked).map((c) => c.id)
+          )
+        }
+      )
+      await screen.findByRole('checkbox', { name: 'Calendar k0' })
+    }
+
+    it('is absent below 20 ticked calendars', async () => {
+      await counterFor(CALENDAR_COUNT_FROM - 1)
+      expect(screen.queryByTestId('calendar-count')).not.toBeInTheDocument()
+    })
+
+    it('reads "n of 25 calendars chosen" from 20 up to 24', async () => {
+      await counterFor(CALENDAR_COUNT_FROM)
+      const count = await screen.findByTestId('calendar-count')
+      expect(count).toHaveTextContent(
+        `${CALENDAR_COUNT_FROM} of ${MAX_SELECTED_CALENDARS} calendars chosen`
+      )
+      expect(count).not.toHaveClass('text-clay-dark')
+    })
+
+    it('turns into the limit message in clay at 25', async () => {
+      await counterFor(MAX_SELECTED_CALENDARS)
+      const count = await screen.findByTestId('calendar-count')
+      expect(count).toHaveTextContent(`You can choose up to ${MAX_SELECTED_CALENDARS} calendars.`)
+      expect(count).toHaveClass('text-clay-dark')
+    })
   })
 
   it('hides the counter when asked, apart from the limit message', async () => {
@@ -352,14 +382,12 @@ describe('CalendarPicker', () => {
       expect(screen.getByTestId('calendar-list').contains(counter)).toBe(false)
     })
 
-    it('says so when nothing matches, and keeps the selection count', async () => {
+    it('says so when nothing matches', async () => {
       renderPicker({}, { 'calendar:list-calendars': okList(nine, ['c0']) })
       fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'nope' } })
       expect(screen.getByText('No calendars match “nope”.')).toBeInTheDocument()
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-      expect(screen.getByTestId('calendar-count')).toHaveTextContent(
-        `1 of ${MAX_SELECTED_CALENDARS} shown`
-      )
+      expect(screen.queryByTestId('calendar-count')).not.toBeInTheDocument()
     })
   })
 

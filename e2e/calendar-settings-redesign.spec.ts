@@ -142,7 +142,8 @@ for (const platform of ['darwin', 'win32'] as const) {
         ).toBeVisible()
         await expect(dialog.getByRole('checkbox', { name: /Work/ })).toBeChecked()
         await expect(dialog.getByText('Main', { exact: true })).toBeVisible()
-        await expect(dialog.getByTestId('calendar-count')).toHaveText('2 of 25 shown')
+        // Fewer than 20 ticked: no counter at all.
+        await expect(dialog.getByTestId('calendar-count')).toHaveCount(0)
         // Four calendars: no search field.
         await expect(dialog.getByRole('searchbox')).toHaveCount(0)
         await shoot(page, `${platform}-sheet`)
@@ -154,14 +155,13 @@ for (const platform of ['darwin', 'win32'] as const) {
         await row.click()
         await calendarRow(dialog, 'Family').click()
         await expect(dialog.getByRole('checkbox', { name: /Family/ })).toBeChecked()
-        await expect(dialog.getByTestId('calendar-count')).toHaveText('3 of 25 shown')
-        // Done sits at the bottom right, below the list and its counter.
+        // Done sits at the bottom right, below the list.
         const done = dialog.getByRole('button', { name: 'Done' })
         const doneBox = await done.boundingBox()
-        const countBox = await dialog.getByTestId('calendar-count').boundingBox()
+        const listBox = await dialog.getByTestId('calendar-list').boundingBox()
         const dialogBox = await dialog.boundingBox()
-        expect(doneBox && countBox && dialogBox).toBeTruthy()
-        expect(doneBox!.y).toBeGreaterThan(countBox!.y + countBox!.height - 1)
+        expect(doneBox && listBox && dialogBox).toBeTruthy()
+        expect(doneBox!.y).toBeGreaterThan(listBox!.y + listBox!.height - 1)
         expect(dialogBox!.x + dialogBox!.width - (doneBox!.x + doneBox!.width)).toBeLessThan(30)
         expect(dialogBox!.y + dialogBox!.height - (doneBox!.y + doneBox!.height)).toBeLessThan(30)
         await done.click()
@@ -229,6 +229,42 @@ for (const platform of ['darwin', 'win32'] as const) {
         await app.cleanup()
       }
     })
+
+    for (const [ticked, expected] of [
+      [19, null],
+      [20, '20 of 25 calendars chosen']
+    ] as const) {
+      test(`Settings sheet: ${ticked} ticked calendars ${expected ? 'show the counter' : 'show no counter'}`, async () => {
+        const app = await launchIsolatedE2EApp(
+          scenarioFor(platform, {
+            accounts: [
+              {
+                ...GOOGLE,
+                selectedCalendarIds: MANY.slice(0, ticked).map((calendar) => calendar.id)
+              }
+            ],
+            calendarChoices: { [GOOGLE.id]: MANY }
+          })
+        )
+        try {
+          const page = await app.electronApp.firstWindow()
+          await openSettings(page)
+          await page.getByRole('button', { name: /calendars autodoc uses/i }).click()
+          const dialog = page.getByRole('dialog', { name: 'Calendars AutoDoc uses' })
+          await expect(dialog.getByRole('checkbox', { name: /Café Rota/ })).toBeVisible()
+          const counter = dialog.getByTestId('calendar-count')
+          if (expected) {
+            await expect(counter).toHaveText(expected)
+            await expect(counter).not.toHaveClass(/clay/)
+          } else {
+            await expect(counter).toHaveCount(0)
+          }
+          await expect(dialog.getByText('You can choose up to 25 calendars.')).toHaveCount(0)
+        } finally {
+          await app.cleanup()
+        }
+      })
+    }
 
     test('Settings: the pressed Add button becomes a connecting row with Cancel; the others dim', async () => {
       const app = await launchIsolatedE2EApp(

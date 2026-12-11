@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { CalendarAccount, CalendarChoice, CalendarChoiceList } from '../../../shared/types'
-import { MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
+import { CALENDAR_COUNT_FROM, MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
 import { useT } from '../services/i18n'
 import { supportsCalendarChoice } from '../services/calendar-provider-labels'
 import { calendarMarkerColor } from '../services/calendar-account-display'
@@ -506,7 +506,7 @@ export function CalendarPicker({
           </fieldset>
         ))}
       </div>
-      {okList && (showCount || atLimit) && (
+      {okList && ((showCount && selected.length >= CALENDAR_COUNT_FROM) || atLimit) && (
         <p
           id={limitId}
           data-testid="calendar-count"
@@ -514,7 +514,7 @@ export function CalendarPicker({
         >
           {atLimit
             ? t('settings.calendarsLimit', { count: MAX_SELECTED_CALENDARS })
-            : t('settings.calendarsCount', {
+            : t('settings.calendarsChosenCount', {
                 selected: selected.length,
                 max: MAX_SELECTED_CALENDARS
               })}

@@ -160,7 +160,7 @@ export const redesignP5Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.repeatsTipBody': 'Dieser Termin gehört zu einer Serie.'
   },
   el: {
-    'upcoming.alertSavedAt': 'Εμφανίζονται συμβάντα από {time}.',
+    'upcoming.alertSavedAt': 'Εμφανίζονται συμβάντα από {time}',
     'upcoming.alertTryLater': 'Δοκιμάστε ξανά σε λίγο.',
     'upcoming.alertOutlookClosedTitle': 'Το Outlook (κλασικό) είναι κλειστό',
     'upcoming.alertOutlookClosedBody': 'Ανοίξτε το για να δείτε τα συμβάντα σας.',

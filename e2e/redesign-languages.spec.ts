@@ -27,6 +27,7 @@ import { setUi, settleLayout } from './helpers/ui-layout'
 const SHOTS = path.join(process.cwd(), 'test-results', 'redesign-languages')
 
 const LANGUAGES: UiLanguageCode[] = ['de', 'fi', 'hu', 'el', 'ja', 'ko', 'zh-Hans', 'en']
+const COUNTER_LANGUAGES: UiLanguageCode[] = ['de', 'fi', 'ja']
 const WINDOWS_LANGUAGES: UiLanguageCode[] = ['de', 'fi', 'ja']
 type Theme = 'light' | 'dark'
 
@@ -368,6 +369,65 @@ for (const platform of ['darwin', 'win32'] as const) {
           await app.cleanup()
         }
       })
+
+      if (COUNTER_LANGUAGES.includes(lang)) {
+        test('sheet with the 20+ calendars counter and the limit message', async () => {
+          const many = Array.from({ length: 26 }, (_, i) =>
+            choice(`cal${i}`, i === 0 ? 'Work' : `Team calendar ${i}`, '#3d7ab3', {
+              kind: i === 0 ? 'primary' : 'owned'
+            })
+          )
+          for (const ticked of [20, 25]) {
+            const app = await launchIsolatedE2EApp({
+              platform,
+              permissions: { microphone: true, screen: true },
+              calendar: {
+                accounts: [
+                  { ...GOOGLE, selectedCalendarIds: many.slice(0, ticked).map((c) => c.id) }
+                ],
+                calendarChoices: { [GOOGLE.id]: many }
+              }
+            })
+            try {
+              const page = await app.electronApp.firstWindow()
+              await fixWindow(app.electronApp, page)
+              await completeOnboarding(page)
+              await expect(page.getByRole('heading', { name: 'Upcoming' })).toBeVisible()
+              for (const theme of themes) {
+                await setUi(page, lang, theme)
+                await openSettings(page)
+                await page
+                  .getByRole('button', {
+                    name: new RegExp(
+                      tr('settings.calendarsInUse').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+                    )
+                  })
+                  .click()
+                const dialog = page.getByRole('dialog')
+                const counter = dialog.getByTestId('calendar-count')
+                await expect(counter).toHaveText(
+                  ticked === 25
+                    ? tr('settings.calendarsLimit').replace('{count}', '25')
+                    : tr('settings.calendarsChosenCount')
+                        .replace('{selected}', String(ticked))
+                        .replace('{max}', '25')
+                )
+                await audit(page, '[role="dialog"]', `${lang} ${theme} sheet ${ticked} ticked`)
+                await expectDoneVisible(
+                  page,
+                  tr('settings.done'),
+                  `${lang} ${theme} sheet ${ticked}`
+                )
+                await shoot(page, lang, theme, `sheet-counter-${ticked}`, suffix)
+                await page.keyboard.press('Escape')
+                await expect(dialog).toBeHidden()
+              }
+            } finally {
+              await app.cleanup()
+            }
+          }
+        })
+      }
 
       test('Upcoming, Settings, sheet and the meeting choosers', async () => {
         const app = await launchIsolatedE2EApp(appScenario(platform))

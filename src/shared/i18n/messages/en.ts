@@ -52,7 +52,7 @@ export const en = {
   'settings.calendarsNone': 'None',
   'settings.calendarsSearch': 'Search calendars',
   'settings.calendarsNoMatch': 'No calendars match “{query}”.',
-  'settings.calendarsCount': '{selected} of {max} shown',
+  'settings.calendarsChosenCount': '{selected} of {max} calendars chosen',
   'settings.calendarsKeepOneHint': 'One calendar has to stay on',
   'settings.calendarMainTag': 'Main',
   'settings.done': 'Done',
