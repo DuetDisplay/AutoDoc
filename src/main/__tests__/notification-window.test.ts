@@ -720,6 +720,87 @@ describe('notification window meeting chooser', () => {
     expect(page).toContain('id="choice-none-hint">Keep recording without a calendar meeting</span>')
   })
 
+  it('shows no time line for an untitled meeting whose title is its time', () => {
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: {
+        items: [
+          {
+            title: '2:00 – 2:30 PM',
+            time: '2:00 – 2:30 PM',
+            label: 'Work',
+            color: null,
+            provider: 'google'
+          },
+          { title: 'Sync', time: '2:00 – 2:30 PM', label: 'Work', color: null, provider: 'google' }
+        ],
+        noneLabel: 'None of these',
+        noneHint: 'Keep recording without a calendar meeting',
+        groupLabel: 'Meetings'
+      },
+      onChoice: vi.fn()
+    })
+    const page = pageOf()
+    const firstRow = page.slice(page.indexOf('data-index="0"'), page.indexOf('data-index="1"'))
+    expect(firstRow).not.toContain('class="ctime"')
+    const secondRow = page.slice(page.indexOf('data-index="1"'), page.indexOf('data-index="-1"'))
+    expect(secondRow).toContain('<span class="ctime">2:00 – 2:30 PM</span>')
+  })
+
+  it('re-renders the time ranges and labels of the rows by index when the language changes', async () => {
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: choices(['a']),
+      onChoice: vi.fn(),
+      localize: () => ({
+        title: 'T',
+        body: 'B',
+        primaryActionLabel: '',
+        items: [
+          {
+            title: 'a',
+            time: '14:00 – 14:30',
+            label: 'Google Kalender',
+            color: null,
+            provider: 'google'
+          }
+        ]
+      })
+    })
+    await mocks.windows[0].loaded?.()
+    refreshNotificationLocale()
+    const payload = (mocks.windows[0].webContents.send.mock.calls as unknown[][]).find(
+      (call) => call[0] === 'notification:locale'
+    )![1] as { items: unknown }
+    // Only the text that changes with the language is sent, never a title or a colour.
+    expect(payload.items).toEqual([{ time: '14:00 – 14:30', label: 'Google Kalender' }])
+    const script = pageOf().slice(pageOf().indexOf('<script>'))
+    expect(script).toContain("'.btn-choice[data-index=\"' + index + '\"]'")
+    expect(script).toContain('label.textContent = item.label')
+    expect(script).toContain("setAttribute('title', item.label)")
+  })
+
+  it('has a reduced-motion block and never waits for an animation that cannot end', async () => {
+    showTestNotification({ choices: choices(['a']), onChoice: vi.fn() })
+    const page = pageOf()
+    const block = page.slice(page.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(block).toContain('.toast, .toast.dismissing { animation: none; }')
+    expect(block).toContain('.dot { animation: none; }')
+    expect(block).toContain('.btn-choice:active')
+    expect(block).toContain('transform: none')
+    // The window's own dismiss path falls back to a timeout, immediate under reduced motion.
+    expect(page).toContain(
+      "window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600"
+    )
+    // And so does the close animation main waits for.
+    mocks.ipcHandlers.get('notification:dismiss')?.()
+    const script = String(
+      (mocks.windows[0].webContents.executeJavaScript.mock.calls as unknown[][]).at(-1)?.[0]
+    )
+    expect(script).toContain('prefers-reduced-motion: reduce')
+    expect(script).toContain('setTimeout(resolve')
+  })
+
   it('draws a colour only when it is a validated hex colour or an app colour token', () => {
     const hostile = [
       'red; background: url(x)',

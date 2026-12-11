@@ -125,6 +125,8 @@ interface NotificationOptions {
     noneLabel?: string
     noneHint?: string
     groupLabel?: string
+    /** The rows again in the new language: only `time` and `label` are redrawn, by index. */
+    items?: NotificationChoiceItem[]
   }
   onPrimaryAction: () => void
   /** Replaces the primary action with a chooser. */
@@ -359,7 +361,11 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
       dismiss: tMain('common.dismiss'),
       noneLabel: localized?.noneLabel ?? choices?.noneLabel,
       noneHint: localized?.noneHint ?? choices?.noneHint,
-      groupLabel: localized?.groupLabel ?? choices?.groupLabel
+      groupLabel: localized?.groupLabel ?? choices?.groupLabel,
+      items: localized?.items?.slice(0, MAX_NOTIFICATION_CHOICES).map((item) => ({
+        time: item.time,
+        label: item.label
+      }))
     })
   }
   notificationLocaleUpdater = updateLocale
@@ -420,7 +426,10 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
           const source = item.label
             ? `<span class="csrc" title="${escapeHtml(item.label)}">${providerIconSvg(item.provider)}<span class="clabel">${escapeHtml(item.label)}</span></span>`
             : ''
-          const time = item.time ? `<span class="ctime">${escapeHtml(item.time)}</span>` : ''
+          const time =
+            item.time && item.time !== item.title
+              ? `<span class="ctime">${escapeHtml(item.time)}</span>`
+              : ''
           return `<button class="btn-choice" type="button" data-index="${index}">${bar}<span class="ctext"><span class="ctitle" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>${time}</span>${source}</button>`
         })
         .join('') +
@@ -680,6 +689,13 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
     color: var(--tile-ink);
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .toast, .toast.dismissing { animation: none; }
+    .toast.dismissing { opacity: 0; }
+    .dot { animation: none; }
+    .btn-choice:active, .btn-record:active { transform: none; }
+  }
+
   .toast.dark {
     background: rgba(42, 42, 36, 0.96);
     border: 1px solid rgba(245, 245, 240, 0.10);
@@ -743,6 +759,17 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
       if (noneHint && copy.noneHint) noneHint.textContent = copy.noneHint;
       const group = document.getElementById('choices');
       if (group && copy.groupLabel) group.setAttribute('aria-label', copy.groupLabel);
+      if (copy.items) copy.items.forEach((item, index) => {
+        const row = document.querySelector('.btn-choice[data-index="' + index + '"]');
+        if (!row) return;
+        const time = row.querySelector('.ctime');
+        if (time) time.textContent = item.time;
+        const label = row.querySelector('.clabel');
+        if (label) {
+          label.textContent = item.label;
+          label.parentElement.setAttribute('title', item.label);
+        }
+      });
       reportSize();
     });
     ipcRenderer.on('notification:appearance', (_event, dark) => {
@@ -755,7 +782,11 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
         return;
       }
       toast.classList.add('dismissing');
-      toast.addEventListener('animationend', () => ipcRenderer.send(channel), { once: true });
+      // With reduced motion there is no animation to end; a timeout also covers a lost event.
+      let sent = false;
+      const send = () => { if (!sent) { sent = true; ipcRenderer.send(channel); } };
+      toast.addEventListener('animationend', send, { once: true });
+      setTimeout(send, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600);
     }
     const primaryButton = document.getElementById('primary-action');
     if (primaryButton) primaryButton.onclick = () => dismiss('notification:primary-action');
@@ -811,6 +842,7 @@ function animateOut(): void {
       if (!toast || toast.classList.contains('dismissing')) { resolve(); return; }
       toast.classList.add('dismissing');
       toast.addEventListener('animationend', resolve, { once: true });
+      setTimeout(resolve, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600);
     })
   `
     )

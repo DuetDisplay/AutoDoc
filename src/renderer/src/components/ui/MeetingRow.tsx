@@ -40,7 +40,7 @@ export function MeetingRow({
 }: MeetingRowProps): ReactElement {
   const classes = `flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border px-2.5 py-[9px] text-left ${
     selected ? 'border-sage bg-sage-light' : 'border-border-subtle bg-bg-accent'
-  } ${disabled || ariaDisabled ? 'opacity-50' : ''} ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
+  } ${disabled || ariaDisabled ? 'opacity-50' : ''} ${onClick ? `${ariaDisabled ? 'cursor-default' : 'enabled:cursor-pointer enabled:hover:border-sage'} ${FOCUS}` : ''} ${className}`
   const content = (
     <>
       <span
@@ -53,7 +53,7 @@ export function MeetingRow({
         <span className="block truncate text-[13px] font-semibold text-ink" title={title}>
           {title}
         </span>
-        <span className="block truncate text-[11.5px] text-ink-muted">{time}</span>
+        {time ? <span className="block truncate text-[11.5px] text-ink-muted">{time}</span> : null}
       </span>
       {sourceLabel ? (
         <span
@@ -128,7 +128,7 @@ export function NoneMeetingRow({
 }: NoneMeetingRowProps): ReactElement {
   const classes = `flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-border-strong bg-transparent px-2.5 py-[9px] text-left ${
     disabled || ariaDisabled ? 'opacity-50' : ''
-  } ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
+  } ${onClick ? `${ariaDisabled ? 'cursor-default' : 'enabled:cursor-pointer enabled:hover:border-sage'} ${FOCUS}` : ''} ${className}`
   const content = (
     <>
       <span

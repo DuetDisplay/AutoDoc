@@ -553,6 +553,23 @@ describe('RecordingControls: which meeting is this?', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   })
 
+  it('shows an untitled meeting by its time, with no second time line', async () => {
+    main({
+      current: () => answer({ candidates: [{ ...candidates[0], title: '  ' }, candidates[1]] })
+    })
+    renderControls()
+    await record()
+    await chooser()
+    const dialog = screen.getByRole('dialog', { name: 'Which meeting is this?' })
+    const rows = within(dialog).getAllByRole('button')
+    const range = /\d{1,2}:\d{2}.*–.*\d{1,2}:\d{2}/
+    // The time appears once (as the title) in the untitled row, and as a line in the other.
+    expect(rows[0].textContent?.match(new RegExp(range.source, 'g'))).toHaveLength(1)
+    expect(within(rows[0]).getByTitle(range)).toBeInTheDocument()
+    expect(rows[1].textContent?.match(new RegExp(range.source, 'g'))).toHaveLength(1)
+    expect(within(rows[1]).queryByTitle(range)).not.toBeInTheDocument()
+  })
+
   it('asks main and lists windows in parallel, never one after the other', async () => {
     let resolveSources: (value: typeof sources) => void = () => {}
     const pendingSources = new Promise<typeof sources>((resolve) => (resolveSources = resolve))

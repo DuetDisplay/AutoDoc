@@ -170,11 +170,13 @@ function MeetingStep({ choice, disabled, onPick }: MeetingStepProps): ReactEleme
     >
       {choice.candidates.map((candidate, index) => {
         const time = formatTimeRange(timeFormat, candidate.startTime, candidate.endTime)
+        const title = candidate.title.trim()
         return (
           <MeetingRow
             key={candidate.id}
-            title={candidate.title.trim() || time}
-            time={time}
+            title={title || time}
+            // An untitled meeting shows its time as the title, so no second time line.
+            time={title ? time : ''}
             color={candidate.calendarColor ?? null}
             sourceIcon={
               candidate.calendarLabel ? (

@@ -79,4 +79,13 @@ describe('NoneMeetingRow', () => {
     screen.getByRole('button', { name: /^None/ }).focus()
     expect(onFocus).toHaveBeenCalledTimes(1)
   })
+
+  it('has no hover border or pointer cursor while aria-disabled, and no empty time line', () => {
+    const { container } = render(<MeetingRow title="A" time="" onClick={() => {}} ariaDisabled />)
+    const row = screen.getByRole('button')
+    expect(row.className).toContain('cursor-default')
+    expect(row.className).not.toContain('hover:border-sage')
+    expect(row.className).not.toContain('cursor-pointer')
+    expect(container.querySelectorAll('span.text-ink-muted')).toHaveLength(0)
+  })
 })

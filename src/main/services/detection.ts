@@ -16,7 +16,8 @@ import {
   type CalendarSelection
 } from '../../shared/calendar-selection'
 import { meetingAppFromUrl } from '../../shared/meeting-app'
-import { dateLocaleForUiLanguage } from '../../shared/ui-language'
+import { dateLocaleForUiLanguage, UI_LANGUAGE_CODES } from '../../shared/ui-language'
+import { translate, type MessageKey } from '../../shared/i18n'
 import { formatTimeRange } from '../../shared/time-range'
 import type { RecordingService } from './recording'
 import {
@@ -33,6 +34,12 @@ import { getE2EDetectionState } from './e2e-fixtures'
 import { focusMainWindow, getMainWindow } from './main-window'
 import { getMainUiLanguage, tMain } from './ui-locale'
 
+const PROVIDER_FALLBACK_LABEL_KEYS: Partial<Record<CalendarEvent['provider'], MessageKey>> = {
+  google: 'upcoming.googleCalendar',
+  microsoft: 'upcoming.microsoftOutlook',
+  'local-outlook': 'calendar.providerLocalOutlook',
+  'macos-calendar': 'calendar.providerMacos'
+}
 const POLL_INTERVAL_MS = 3_000
 const EVENT_WINDOW_MS = 10 * 60_000 // Suppress pre-start prompts when an event begins within 10 minutes
 const AUTO_STOP_GRACE_MS = 30_000
@@ -1788,6 +1795,19 @@ export class DetectionService {
    * is the localized start-end range ("2:00 – 2:30 PM"); it also tells apart meetings with the
    * same title. A meeting with no title shows its time as the title.
    */
+  /**
+   * The calendar's name as stamped on the event. When that is only the provider's name (no
+   * calendar title or address was known) it is shown in the current language, so a language
+   * change redraws it; a calendar title or an email address is left exactly as it is.
+   */
+  private choiceLabel(event: CalendarEvent): string {
+    const label = event.calendarLabel ?? ''
+    const key = PROVIDER_FALLBACK_LABEL_KEYS[event.provider]
+    if (!label || !key) return label
+    const isFallback = UI_LANGUAGE_CODES.some((code) => translate(code, key) === label)
+    return isFallback ? tMain(key) : label
+  }
+
   private choiceItems(events: CalendarEvent[]): NotificationChoiceItem[] {
     const locale = dateLocaleForUiLanguage(getMainUiLanguage())
     const formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
@@ -1797,7 +1817,7 @@ export class DetectionService {
       return {
         title,
         time,
-        label: event.calendarLabel ?? '',
+        label: this.choiceLabel(event),
         color: event.calendarColor ?? null,
         provider: event.provider
       }
@@ -1851,7 +1871,11 @@ export class DetectionService {
           noneHint: text.noneHint,
           groupLabel: text.groupLabel
         },
-        localize: () => ({ ...copy(), primaryActionLabel: '' }),
+        localize: () => ({
+          ...copy(),
+          primaryActionLabel: '',
+          items: this.choiceItems(shown)
+        }),
         kind: 'meeting-detection',
         autoDismissMs: MEETING_CHOICE_TIMEOUT_MS,
         suppressAppActivationWhileVisible: true,

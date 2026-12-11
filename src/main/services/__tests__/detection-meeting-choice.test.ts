@@ -192,6 +192,45 @@ describe('DetectionService meeting choice', () => {
       expect(a.time).not.toBe(b.time)
     })
 
+    it('redraws the times and provider-name labels in a new language, but never a calendar title', async () => {
+      events = [
+        makeEvent('a', -20 * MIN, { title: 'Standup', calendarLabel: 'Work' }),
+        makeEvent('b', -15 * MIN, { title: 'Standup', calendarLabel: 'Google Calendar' }),
+        makeEvent('c', -10 * MIN, {
+          title: '',
+          provider: 'macos-calendar',
+          calendarLabel: 'macOS Calendar'
+        })
+      ]
+      await newService().debugPollNow()
+      const banner = shown()[0]
+      const before = banner.choices.items
+      const { setMainUiLanguage } = await import('../ui-locale')
+      const { translate } = await import('../../../shared/i18n')
+      try {
+        setMainUiLanguage('de')
+        const after = banner.localize().items
+        expect(after).toHaveLength(3)
+        // Same order as before: a calendar's own title stays; a provider name is the German one.
+        const expected: Record<string, string> = {
+          Work: 'Work',
+          'Google Calendar': translate('de', 'upcoming.googleCalendar'),
+          'macOS Calendar': translate('de', 'calendar.providerMacos')
+        }
+        before.forEach((item: { label: string; title: string }, index: number) => {
+          expect(after[index].label).toBe(expected[item.label])
+          if (item.title !== item.title.match(/\d.*/)?.[0])
+            expect(after[index].title).toBe(item.title)
+        })
+        const untitled = after.find(
+          (item: { provider: string }) => item.provider === 'macos-calendar'
+        )
+        expect(untitled.title).toBe(untitled.time)
+      } finally {
+        setMainUiLanguage('en')
+      }
+    })
+
     it('starts the recording for the meeting the user picks, marked as picked', async () => {
       const service = newService()
       await service.debugPollNow()

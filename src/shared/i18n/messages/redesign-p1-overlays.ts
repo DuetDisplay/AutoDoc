@@ -13,7 +13,7 @@ export const redesignP1Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
   el: { 'recording.noneOfTheseMeetingsHint': 'Συνέχεια εγγραφής χωρίς συνάντηση ημερολογίου' },
   es: { 'recording.noneOfTheseMeetingsHint': 'Seguir grabando sin una reunión del calendario' },
   et: { 'recording.noneOfTheseMeetingsHint': 'Jätka salvestamist ilma kalendrikoosolekuta' },
-  fi: { 'recording.noneOfTheseMeetingsHint': 'Jatka tallennusta ilman kalenterin kokousta' },
+  fi: { 'recording.noneOfTheseMeetingsHint': 'Jatka nauhoitusta ilman kalenterikokousta' },
   fr: {
     'recording.noneOfTheseMeetingsHint': 'Continuer l’enregistrement sans réunion du calendrier'
   },
