@@ -23,7 +23,7 @@ import {
   hideNotificationWindow,
   type NotificationKind
 } from '../notification-window'
-import { isAutoRecordEnabled } from './auto-record-store'
+import { isEventAutoRecordEnabled } from './auto-record-store'
 import { getActiveCaptureProcessIdsMac } from './mac-meeting-detector'
 import { getActiveCaptureProcessIdsWindows } from './windows-meeting-detector'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
@@ -1493,8 +1493,7 @@ export class DetectionService {
     return key
   }
 
-  private isAutoRecordMeeting = (event: CalendarEvent): boolean =>
-    isAutoRecordEnabled(event.id, event.recurringEventId)
+  private isAutoRecordMeeting = (event: CalendarEvent): boolean => isEventAutoRecordEnabled(event)
 
   /** Prompt mode: the meetings in progress. It decides when a prompt or an auto-record happens. */
   private selectPromptMode(events: CalendarEvent[], appId: string | null): CalendarSelection {

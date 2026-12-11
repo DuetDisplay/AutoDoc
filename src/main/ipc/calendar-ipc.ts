@@ -1,6 +1,10 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import type { CalendarManager } from '../services/calendar-manager'
-import { setAutoRecord, getAutoRecordMode } from '../services/auto-record-store'
+import {
+  getEventAutoRecordMode,
+  learnAutoRecordSeries,
+  setEventAutoRecord
+} from '../services/auto-record-store'
 import type {
   AutoRecordMode,
   CalendarAccount,
@@ -52,6 +56,8 @@ export function registerCalendarIpc(
 
   const rememberEvents = (events: CalendarEvent[]): CalendarEvent[] => {
     latestEvents = events
+    // Before resolving, so a series choice shows on every occurrence of the series.
+    learnAutoRecordSeries(events)
     return applyAutoRecordState(events)
   }
 
@@ -276,13 +282,22 @@ export function registerCalendarIpc(
   ipcMain.handle(
     'calendar:set-auto-record',
     (_event, eventId: string, recurringEventId: string | null, mode: AutoRecordMode) => {
-      // The event may stand in for duplicates that were removed. Write the choice to each of
-      // them as well, so it still holds if the source of the surviving copy is disconnected and
-      // a removed copy comes back, and so an "off" leaves nothing switched on. Read from the
-      // events main published, not from the renderer.
-      const absorbed = latestEvents.find((event) => event.id === eventId)?.mergedFrom
-      for (const copy of absorbed ?? []) setAutoRecord(copy.id, copy.recurringEventId, mode)
-      setAutoRecord(eventId, recurringEventId, mode)
+      // The event may stand in for duplicates that were removed, and the series may have other
+      // occurrences from other sources. The store writes the choice to each copy, and an "off"
+      // or "once" also ends the series choice for every occurrence that shares its UID, so
+      // nothing is left switched on. Read from the events main published, not from the
+      // renderer, which supplies neither the removed copies nor the UID.
+      const known = latestEvents.find((event) => event.id === eventId)
+      setEventAutoRecord(
+        {
+          id: eventId,
+          recurringEventId,
+          iCalUid: known?.iCalUid,
+          mergedFrom: known?.mergedFrom
+        },
+        mode,
+        latestEvents
+      )
       // Recompute all occurrences locally, including independent once preferences.
       publishEvents(latestEvents)
     }
@@ -292,14 +307,8 @@ export function registerCalendarIpc(
 }
 
 function applyAutoRecordState(events: CalendarEvent[]): CalendarEvent[] {
-  return events.map((e) => ({
-    ...e,
-    // A choice made on a duplicate that was removed still counts for the event that replaced it.
-    autoRecord:
-      [e, ...(e.mergedFrom ?? [])]
-        .map((copy) => getAutoRecordMode(copy.id, copy.recurringEventId))
-        .find((mode) => mode !== 'off') ?? 'off'
-  }))
+  // The same decision detection makes, so Upcoming and auto-record always agree.
+  return events.map((e) => ({ ...e, autoRecord: getEventAutoRecordMode(e) }))
 }
 
 function pushEventsToRenderer(events: CalendarEvent[]): void {

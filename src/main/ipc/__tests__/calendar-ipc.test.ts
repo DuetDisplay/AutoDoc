@@ -894,4 +894,171 @@ describe('calendar IPC', () => {
       expect(getAutoRecordMode('macos-calendar_other', 'other-series')).toBe('series')
     })
   })
+
+  describe('auto-record on a series that two sources both list', () => {
+    type Handler = (...args: unknown[]) => unknown
+    const handler = (channel: string): Handler =>
+      handle.mock.calls.find(([name]) => name === channel)![1] as Handler
+
+    const UID = 'Series-U@example.test'
+    const base: CalendarEvent = {
+      id: '',
+      externalId: '',
+      accountId: 'acct',
+      provider: 'google',
+      recurringEventId: null,
+      title: 'Weekly sync',
+      startTime: 1,
+      endTime: 2,
+      attendees: [],
+      meetingUrl: null,
+      autoRecord: 'off',
+      syncedAt: 1
+    }
+    // g1 absorbed its macOS twin; g2 to g4 have no twin because macOS reads only a week ahead.
+    const g1: CalendarEvent = {
+      ...base,
+      id: 'google_g1',
+      recurringEventId: 'google-series',
+      iCalUid: UID,
+      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+    }
+    const google = (n: number, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({
+      ...base,
+      id: `google_g${n}`,
+      recurringEventId: 'google-series',
+      iCalUid: UID.toLowerCase(),
+      ...extra
+    })
+    const g2 = google(2)
+    const g3 = google(3)
+    const g4 = google(4)
+    const modes = (events: CalendarEvent[]): AutoRecordMode[] => events.map((e) => e.autoRecord)
+
+    function register(): (events: CalendarEvent[]) => CalendarEvent[] {
+      return registerCalendarIpc({
+        ...managerStatusStubs(),
+        fetchAllUpcomingEvents: vi.fn(async () => []),
+        getAccountRevision: () => 0
+      } as unknown as CalendarManager)
+    }
+
+    it('shows a rule set on the macOS copy on every occurrence, now and in a Google-only view', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const publish = register()
+
+      expect(modes(publish([g1, g2, g3, g4]))).toEqual(['series', 'series', 'series', 'series'])
+      // Only Google is connected now: nothing links the later occurrences to the macOS key.
+      expect(modes(publish([g2, g3, g4]))).toEqual(['series', 'series', 'series'])
+      expect(modes(publish([g3, g4]))).toEqual(['series', 'series'])
+    })
+
+    it('shows a rule set on a Google copy on a macOS-only occurrence, matching the UID loosely', () => {
+      const publish = register()
+      publish([g1, g2])
+      handler('calendar:set-auto-record')({}, 'google_g2', 'google-series', 'series')
+
+      const macOnly: CalendarEvent = {
+        ...base,
+        id: 'macos-calendar_m9',
+        provider: 'macos-calendar',
+        recurringEventId: 'mac-series-9',
+        iCalUid: `  ${UID.toUpperCase()} `
+      }
+
+      expect(modes(publish([macOnly]))).toEqual(['series'])
+    })
+
+    it('does not spread to a one-off event that shares the UID', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const oneOff = google(5, { recurringEventId: null })
+      const publish = register()
+
+      expect(modes(publish([g1, g2, oneOff]))).toEqual(['series', 'series', 'off'])
+    })
+
+    it('does not spread to events with another or no UID', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const publish = register()
+
+      expect(
+        modes(
+          publish([
+            g1,
+            google(2, { iCalUid: 'other@example.test' }),
+            google(3, { iCalUid: null }),
+            google(4, { iCalUid: '  ' })
+          ])
+        )
+      ).toEqual(['series', 'off', 'off', 'off'])
+    })
+
+    it('takes the UID from the events main published, not from the renderer', () => {
+      const publish = register()
+      publish([g1, g2, g3])
+
+      // The renderer cannot name a UID: any extra argument it sends is ignored.
+      handler('calendar:set-auto-record')({}, 'google_g2', 'google-series', 'series', 'forged-uid')
+      const other = google(6, { id: 'google_x', recurringEventId: 'x', iCalUid: 'forged-uid' })
+
+      expect(modes(publish([g1, g2, g3, other]))).toEqual(['series', 'series', 'series', 'off'])
+    })
+
+    it('turns the whole series off from any occurrence, and it stays off', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const publish = register()
+      publish([g1, g2, g3, g4])
+
+      handler('calendar:set-auto-record')({}, 'google_g3', 'google-series', 'off')
+
+      expect(send).toHaveBeenLastCalledWith(
+        'calendar:events-updated',
+        [g1, g2, g3, g4].map((e) => expect.objectContaining({ id: e.id, autoRecord: 'off' }))
+      )
+      expect(getAutoRecordMode('macos-calendar_m1', 'mac-series')).toBe('off')
+      expect(modes(publish([g1, g2, g3, g4]))).toEqual(['off', 'off', 'off', 'off'])
+      expect(modes(publish([g2, g3, g4]))).toEqual(['off', 'off', 'off'])
+    })
+
+    it('stays off when the macOS copy comes back, after turning off in a Google-only view', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const publish = register()
+      publish([g1, g2, g3, g4])
+      publish([g2, g3, g4])
+
+      handler('calendar:set-auto-record')({}, 'google_g3', 'google-series', 'off')
+
+      const macCopy: CalendarEvent = {
+        ...base,
+        id: 'macos-calendar_m1',
+        provider: 'macos-calendar',
+        recurringEventId: 'mac-series',
+        iCalUid: UID
+      }
+      expect(modes(publish([macCopy]))).toEqual(['off'])
+      expect(modes(publish([g1, g2, g3, g4]))).toEqual(['off', 'off', 'off', 'off'])
+    })
+
+    it('makes Once on one occurrence apply to it alone and end the series', () => {
+      setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+      const publish = register()
+      publish([g1, g2, g3, g4])
+
+      handler('calendar:set-auto-record')({}, 'google_g2', 'google-series', 'once')
+
+      expect(modes(publish([g1, g2, g3, g4]))).toEqual(['off', 'once', 'off', 'off'])
+      expect(modes(publish([g2, g3, g4]))).toEqual(['once', 'off', 'off'])
+    })
+
+    it('leaves other series alone when one is turned off', () => {
+      setAutoRecord('macos-calendar_other', 'other-series', 'series')
+      const other = google(7, { id: 'google_o', recurringEventId: 'other-series', iCalUid: 'o@x' })
+      const publish = register()
+      publish([g1, g2, other])
+
+      handler('calendar:set-auto-record')({}, 'google_g2', 'google-series', 'off')
+
+      expect(modes(publish([g1, g2, other]))).toEqual(['off', 'off', 'series'])
+    })
+  })
 })
