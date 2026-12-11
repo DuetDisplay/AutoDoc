@@ -1278,11 +1278,8 @@ app.whenReady().then(async () => {
   // The quit was abandoned: bring back what the quit-time cleanup took down, and resume notes
   // jobs it left pending.
   restartOllamaIfStoppedForQuit = () => {
-    const resumePendingNotes = (): void => {
-      void segmentationService.scanAndEnqueuePending().catch(() => {})
-    }
     if (!managedOllamaManager.hasStoppedForQuit()) {
-      resumePendingNotes()
+      recoverPendingWork()
       return
     }
     logAutodocEvent({ area: 'ollama', message: 'quit abandoned; restarting ollama' })
@@ -1290,8 +1287,12 @@ app.whenReady().then(async () => {
     // would return that rejected promise and ignore force), then start fresh.
     void managedOllamaManager.stopForQuit().then(async () => {
       await ollamaRecoveryPromise?.catch(() => {})
-      ensureOllamaRunning({ force: true })
-      resumePendingNotes()
+      // Another quit began while the stop settled; do not bring Ollama back.
+      if (isQuitting) return
+      // Resume notes only once the restart has begun, so their readiness wait is not rejected.
+      void startOllama({ force: true })
+        .catch(() => {})
+        .finally(() => recoverPendingWork())
     })
   }
 

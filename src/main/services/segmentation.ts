@@ -341,6 +341,11 @@ export class SegmentationService {
     if (this.queue.includes(meetingId)) {
       return 'queued'
     }
+    return this.getStatusOnDisk(meetingId)
+  }
+
+  /** The status the meeting's files say, ignoring any job that is queued or running for it. */
+  private async getStatusOnDisk(meetingId: string): Promise<SegmentationStatus> {
     const meetingDir = join(this.recordingsBaseDir, meetingId)
     const segmentsPath = join(meetingDir, 'segments.json')
     const errorPath = join(meetingDir, 'segments.error')
@@ -492,8 +497,9 @@ export class SegmentationService {
           meetingId
         })
         // Not re-queued: waiting for readiness rejects at once while Ollama is stopped, so a
-        // retry here would spin. Tell the renderer it is waiting; the next scan resumes it.
-        if (!shuttingDown) this.broadcastStatus(meetingId, 'pending')
+        // retry here would spin. Show the status on disk (a regenerate keeps its existing notes);
+        // the next scan resumes the job.
+        if (!shuttingDown) this.broadcastStatus(meetingId, await this.getStatusOnDisk(meetingId))
       } else {
         await this.markFailed(meetingId, error, dirSnapshot)
       }

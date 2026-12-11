@@ -1874,7 +1874,10 @@ describe('SegmentationService', () => {
   })
 
   describe('a job interrupted by quit', () => {
-    afterEach(() => cancelShutdown())
+    afterEach(() => {
+      cancelShutdown()
+      fsMock.access.mockReset()
+    })
 
     async function runFailingJob(error: Error): Promise<ReturnType<typeof vi.spyOn>> {
       processJob = vi.spyOn(service as any, 'processJob').mockRejectedValue(error)
@@ -1908,6 +1911,7 @@ describe('SegmentationService', () => {
     })
 
     it('reports a start cancelled in a running app as pending, once, without spinning', async () => {
+      fsMock.access.mockRejectedValue(new Error('ENOENT'))
       const send = vi.fn()
       vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
       const markFailed = await runFailingJob(createOllamaStartCancelledError())
@@ -1918,6 +1922,17 @@ describe('SegmentationService', () => {
       expect(processJob).toHaveBeenCalledTimes(1)
       expect((service as any).queue).toEqual([])
       expect(service.hasActiveOrQueuedWork()).toBe(false)
+    })
+
+    it('keeps the existing notes status when a regenerate is cancelled', async () => {
+      fsMock.access.mockImplementation(async (path) => {
+        if (String(path).endsWith('segments.json')) return undefined
+        throw new Error('ENOENT')
+      })
+      const send = vi.fn()
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
+      await runFailingJob(createOllamaStartCancelledError())
+      expect(statusSends(send)).toEqual(['complete'])
     })
 
     it('still fails a real error when the app is running', async () => {
