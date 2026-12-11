@@ -3,29 +3,33 @@ import type { CalendarAccount, CalendarChoice, CalendarChoiceList } from '../../
 import { MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
 import { useT } from '../services/i18n'
 import { supportsCalendarChoice } from '../services/calendar-provider-labels'
+import { calendarMarkerColor } from '../services/calendar-account-display'
 import { OpenCalendarPrivacySettingsButton } from './OpenCalendarPrivacySettingsButton'
+import { Alert, LockIcon } from './ui/Alert'
+import { SECONDARY_BUTTON } from './ui/buttons'
+import { Spinner } from './ui/Spinner'
 
 /** How long toggles settle before the full selection is saved. */
 const CALENDAR_SAVE_DEBOUNCE_MS = 600
-
-const SECONDARY_BUTTON_CLASS =
-  'i18n-btn text-[12px] font-medium leading-snug text-ink-muted bg-bg-accent px-3 py-1.5 rounded-lg border border-border-subtle hover:border-ink-muted transition-colors'
+/** The search field only helps once a list is long. */
+const SEARCH_MIN_CALENDARS = 8
+/** How long the "one calendar has to stay on" bubble stays, and how much of it is the fade-out. */
+const KEEP_ONE_HINT_MS = 2000
+const KEEP_ONE_HINT_FADE_MS = 300
 
 interface CalendarPickerProps {
   account: CalendarAccount
   /** Starts the provider's connect flow again; the caller owns it so `onConnected` runs once. */
   onReconnect: () => void
-  expanded: boolean
-  onExpandedChange: (expanded: boolean) => void
   /** True once this account was (re)connected in this session; a still-missing scope then can't be fixed by reconnecting. */
   reconnected?: boolean
   /** A connect flow is running; the Reconnect button waits for it. */
   reconnecting?: boolean
   /** Why the last connect attempt failed, shown next to the Reconnect button. */
   reconnectError?: string | null
-  /** Indent under an account row (Settings); onboarding turns it off. */
-  indent?: boolean
-  /** Reports whether the picker is showing the "can't see your calendar list" line instead of choices. */
+  /** Show the "n of 25 shown" counter (the limit message always shows once reached). */
+  showCount?: boolean
+  /** Reports whether the picker is showing the "can't see your calendar list" notice instead of choices. */
   onUnavailableChange?: (unavailable: boolean) => void
   /** Reports whether the list is loaded and offers choices; false once it is known to be unusable. */
   onChoosableChange?: (choosable: boolean) => void
@@ -48,15 +52,49 @@ function groupBySource(
   return groups
 }
 
+/** Case- and accent-insensitive form used to match the search field. */
+function foldForSearch(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
+/** A dark or white tick, whichever reads on the marker's fill. */
+function tickColor(color: string): string {
+  if (!HEX_COLOR.test(color)) return '#1c1c18'
+  const channel = (offset: number): number => parseInt(color.slice(offset, offset + 2), 16) / 255
+  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+  return luminance > 0.55 ? '#1c1c18' : '#ffffff'
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+      focusable="false"
+      className="shrink-0"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  )
+}
+
+/** The calendars of one account as rows with a round colour marker; used in the sheet and inline in onboarding. */
 export function CalendarPicker({
   account,
   onReconnect,
-  expanded,
-  onExpandedChange,
   reconnected = false,
   reconnecting = false,
   reconnectError = null,
-  indent = true,
+  showCount = true,
   onUnavailableChange,
   onChoosableChange
 }: CalendarPickerProps) {
@@ -64,14 +102,17 @@ export function CalendarPicker({
   const panelId = useId()
   const [load, setLoad] = useState<LoadState>({ phase: 'idle' })
   const [selected, setSelected] = useState<string[]>([])
-  const [saveFailed, setSaveFailed] = useState(false)
+  const [failedSave, setFailedSave] = useState<string[] | null>(null)
   const [retry, setRetry] = useState(0)
-  const disclosureRef = useRef<HTMLButtonElement>(null)
+  const [query, setQuery] = useState('')
+  const [keepOneFor, setKeepOneFor] = useState<{ id: string; fading: boolean } | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const focusAfterLoadRef = useRef(false)
   const inFlightRef = useRef(0)
   const savedRef = useRef<string[]>([])
   const pendingRef = useRef<string[] | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hintTimersRef = useRef<ReturnType<typeof setTimeout>[]>([])
   const saveSeqRef = useRef(0)
   const savedSeqRef = useRef(0)
   const accountIdRef = useRef(account.id)
@@ -94,7 +135,7 @@ export function CalendarPicker({
       console.error('Failed to save calendar choice:', err)
       if (notify && seq === saveSeqRef.current && pendingRef.current === null) {
         setSelected(savedRef.current)
-        setSaveFailed(true)
+        setFailedSave(ids)
       }
     } finally {
       inFlightRef.current -= 1
@@ -102,7 +143,7 @@ export function CalendarPicker({
   }, [])
 
   useEffect(() => {
-    if (!supported || !expanded) return
+    if (!supported) return
     let cancelled = false
     window.electronAPI.invoke('calendar:list-calendars', account.id).then(
       (list) => {
@@ -119,7 +160,10 @@ export function CalendarPicker({
         setLoad({ phase: 'loaded', list })
         if (focusAfterLoadRef.current) {
           focusAfterLoadRef.current = false
-          disclosureRef.current?.focus()
+          // The Reconnect button is gone; hand focus to the first choice.
+          requestAnimationFrame(() =>
+            panelRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus()
+          )
         }
       },
       (err) => {
@@ -130,15 +174,16 @@ export function CalendarPicker({
     )
     return () => {
       cancelled = true
-      // Never show a list from an earlier expand or another account id.
+      // Never show a list from an earlier load or another account id.
       setLoad({ phase: 'idle' })
     }
-  }, [supported, expanded, account.id, retry, account.syncIssue])
+  }, [supported, account.id, retry, account.syncIssue])
 
-  // Leaving with a toggle still waiting must not lose it.
+  // Leaving (the sheet's Done, Esc, or a page change) with a toggle still waiting must not lose it.
   useEffect(
     () => () => {
       if (timerRef.current) clearTimeout(timerRef.current)
+      for (const timer of hintTimersRef.current) clearTimeout(timer)
       const ids = pendingRef.current
       if (ids) {
         pendingRef.current = null
@@ -164,7 +209,7 @@ export function CalendarPicker({
   const toggle = (id: string, checked: boolean): void => {
     const next = checked ? [...selected, id] : selected.filter((value) => value !== id)
     setSelected(next)
-    setSaveFailed(false)
+    setFailedSave(null)
     pendingRef.current = next
     if (timerRef.current) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(() => {
@@ -175,161 +220,276 @@ export function CalendarPicker({
     }, CALENDAR_SAVE_DEBOUNCE_MS)
   }
 
+  /** The last ticked row stays on: say so next to it, with a short shake unless motion is reduced. */
+  const explainKeepOne = (id: string, row: HTMLElement | null): void => {
+    for (const timer of hintTimersRef.current) clearTimeout(timer)
+    setKeepOneFor({ id, fading: false })
+    hintTimersRef.current = [
+      setTimeout(
+        () => setKeepOneFor((current) => (current ? { ...current, fading: true } : current)),
+        KEEP_ONE_HINT_MS - KEEP_ONE_HINT_FADE_MS
+      ),
+      setTimeout(() => setKeepOneFor(null), KEEP_ONE_HINT_MS)
+    ]
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    if (!reduceMotion && row && typeof row.animate === 'function') {
+      row.animate(
+        [
+          { transform: 'translateX(0)' },
+          { transform: 'translateX(-4px)' },
+          { transform: 'translateX(4px)' },
+          { transform: 'translateX(-3px)' },
+          { transform: 'translateX(0)' }
+        ],
+        { duration: 280, easing: 'ease-in-out' }
+      )
+    }
+  }
+
   // macOS Calendar: every saved calendar is gone, so nothing is read until one is chosen again.
   // Ticking one clears the notice; a failed save puts the empty choice (and the notice) back.
   const showChoiceGone =
     list?.status === 'ok' && list.savedChoiceGone === true && selected.length === 0
   const atLimit = selected.length >= MAX_SELECTED_CALENDARS
-  const keepOneId = `${panelId}-keep-one`
   const limitId = `${panelId}-limit`
+  const keepOneId = `${panelId}-keep-one`
   const handleReconnect = (): void => {
-    // The button disappears once the list reloads; hand focus to the disclosure button.
     focusAfterLoadRef.current = true
     onReconnect()
   }
+  const retryButton = (onClick: () => void) => (
+    <button type="button" onClick={onClick} className={SECONDARY_BUTTON}>
+      {t('common.tryAgain')}
+    </button>
+  )
+
+  const okList = list?.status === 'ok' ? list : null
+  const showSearch = okList !== null && okList.calendars.length > SEARCH_MIN_CALENDARS
+  const needle = foldForSearch(query.trim())
+  const visible =
+    okList === null
+      ? []
+      : needle
+        ? okList.calendars.filter((calendar) => foldForSearch(calendar.title).includes(needle))
+        : okList.calendars
+  const groups = groupBySource(visible)
 
   return (
-    <div className={`flex flex-col gap-1${indent ? ' ml-[26px]' : ''}`}>
-      <button
-        ref={disclosureRef}
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => onExpandedChange(!expanded)}
-        className="i18n-btn self-start text-[12px] font-medium text-ink-muted underline-offset-2 hover:text-ink hover:underline"
-      >
-        {t('settings.chooseCalendars')}
-      </button>
-      {expanded && (
-        <div id={panelId} className="flex flex-col gap-2">
-          {/* One live region for the loading line and the notice. It is mounted before the list
-              arrives, so the notice is announced when it appears. The negative margin cancels
-              the gap an empty region would add. */}
-          <div
+    <div ref={panelRef} className="flex flex-col gap-3">
+      {/* One live region for the loading line and the notice. It is mounted before the list
+          arrives, so the notice is announced when it appears. */}
+      <div role="status" className={load.phase === 'idle' || showChoiceGone ? undefined : '-mb-3'}>
+        {load.phase === 'idle' && (
+          <p className="flex items-center gap-2 text-[12px] text-ink-muted">
+            <Spinner />
+            {t('settings.calendarsLoading')}
+          </p>
+        )}
+        {showChoiceGone && (
+          <Alert
             role="status"
-            className={load.phase === 'idle' || showChoiceGone ? undefined : '-mb-2'}
-          >
-            {load.phase === 'idle' && (
-              <p className="text-[12px] text-ink-muted">{t('settings.calendarsLoading')}</p>
-            )}
-            {showChoiceGone && (
-              <p className="text-[12px] text-ink-muted text-pretty">
-                {t('settings.calendarsChoiceGone')}
-              </p>
-            )}
-          </div>
-          {load.phase === 'failed' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <p role="alert" className="min-w-0 flex-1 text-[11px] text-clay-dark text-pretty">
-                {t('settings.calendarsLoadFailed')}
-              </p>
-              <button
-                type="button"
-                onClick={() => setRetry((count) => count + 1)}
-                className={SECONDARY_BUTTON_CLASS}
-              >
-                {t('settings.calendarsRetry')}
-              </button>
-            </div>
-          )}
-          {list?.status === 'permission-denied' && account.provider === 'macos-calendar' && (
-            <div className="flex flex-col items-start gap-1">
-              <p role="alert" className="text-[12px] text-ink-muted text-pretty">
-                {t('settings.calendarsPermissionDenied')}
-              </p>
-              <OpenCalendarPrivacySettingsButton
-                className={`${SECONDARY_BUTTON_CLASS} self-start`}
-              />
-            </div>
-          )}
-          {list &&
-            list.status !== 'ok' &&
-            list.status !== 'needs-reconnect' &&
-            !(list.status === 'permission-denied' && account.provider === 'macos-calendar') && (
-              <p className="text-[12px] text-ink-muted text-pretty">
-                {t('settings.calendarsListUnavailable')}
-              </p>
-            )}
-          {list?.status === 'needs-reconnect' &&
-            (reconnected ? (
-              <p className="text-[12px] text-ink-muted text-pretty">
-                {t('settings.calendarsListUnavailable')}
-              </p>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="min-w-0 flex-1 text-[12px] text-ink-muted text-pretty">
-                  {t('settings.calendarsReconnectGoogle')}
-                </p>
+            tone="warn"
+            title={t('settings.alertChoiceGoneTitle')}
+            body={t('settings.alertChoiceGoneBody')}
+          />
+        )}
+      </div>
+      {load.phase === 'failed' && (
+        <Alert
+          tone="warn"
+          title={t('settings.alertLoadFailedTitle')}
+          action={retryButton(() => setRetry((count) => count + 1))}
+        />
+      )}
+      {list?.status === 'permission-denied' && account.provider === 'macos-calendar' && (
+        <Alert
+          tone="warn"
+          icon={<LockIcon />}
+          title={t('settings.alertNoCalendarAccessTitle')}
+          body={t('settings.alertNoCalendarAccessBody')}
+          action={<OpenCalendarPrivacySettingsButton className={SECONDARY_BUTTON} />}
+        />
+      )}
+      {list &&
+        list.status !== 'ok' &&
+        list.status !== 'needs-reconnect' &&
+        !(list.status === 'permission-denied' && account.provider === 'macos-calendar') && (
+          <Alert
+            role="status"
+            tone="info"
+            title={t('settings.alertListUnavailableTitle')}
+            body={t('settings.alertListUnavailableBody')}
+          />
+        )}
+      {list?.status === 'needs-reconnect' &&
+        (reconnected ? (
+          <Alert
+            role="status"
+            tone="info"
+            title={t('settings.alertListUnavailableTitle')}
+            body={t('settings.alertListUnavailableBody')}
+          />
+        ) : (
+          <>
+            <Alert
+              tone="warn"
+              icon={<LockIcon />}
+              title={t('settings.alertReconnectGoogleTitle')}
+              body={t('settings.alertReconnectGoogleBody')}
+              action={
                 <button
                   type="button"
                   onClick={handleReconnect}
                   disabled={reconnecting}
-                  className={`${SECONDARY_BUTTON_CLASS} disabled:opacity-50`}
+                  className={SECONDARY_BUTTON}
                 >
                   {reconnecting ? t('settings.connecting') : t('settings.reconnect')}
                 </button>
-                {reconnectError && (
-                  <p role="alert" className="basis-full text-[11px] text-clay-dark text-pretty">
-                    {reconnectError}
-                  </p>
-                )}
-              </div>
-            ))}
-          {list?.status === 'ok' &&
-            groupBySource(list.calendars).map((group) => (
-              <fieldset key={group.title ?? ''} className="flex flex-col gap-1 border-0 p-0 m-0">
-                <legend className="text-[11px] font-semibold text-ink-faint mb-1">
-                  {group.title || account.email || t('settings.macosCalendarAccount')}
-                </legend>
-                {group.items.map((calendar) => {
-                  const checked = selected.includes(calendar.id)
-                  const isLast = checked && selected.length === 1
-                  const blockedByLimit = !checked && atLimit
-                  const describedBy = isLast ? keepOneId : blockedByLimit ? limitId : undefined
-                  return (
-                    <label
-                      key={calendar.id}
-                      className="flex items-center gap-2 text-[12px] text-ink-muted"
+              }
+            />
+            {reconnectError && (
+              // TODO(P5): render through the shared connect-error helper once it is merged.
+              <p role="alert" className="text-[11px] text-clay-dark text-pretty">
+                {reconnectError}
+              </p>
+            )}
+          </>
+        ))}
+      {showSearch && (
+        <label className="flex h-9 items-center gap-2 rounded-[10px] border border-border-subtle bg-bg-accent px-3 text-ink-muted focus-within:border-sage">
+          <SearchIcon />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('settings.calendarsSearch')}
+            aria-label={t('settings.calendarsSearch')}
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-faint"
+          />
+        </label>
+      )}
+      {okList && visible.length === 0 && (
+        <p className="px-1 text-[12px] text-ink-muted text-pretty [overflow-wrap:anywhere]">
+          {t('settings.calendarsNoMatch', { query: query.trim() })}
+        </p>
+      )}
+      {groups.map((group) => (
+        <fieldset key={group.title ?? ''} className="m-0 min-w-0 border-0 p-0">
+          <legend
+            className={
+              groups.length > 1 ? 'mb-1.5 px-1 text-[11px] font-semibold text-ink-faint' : 'sr-only'
+            }
+          >
+            {group.title || account.email || t('settings.macosCalendarAccount')}
+          </legend>
+          <div className="overflow-hidden rounded-xl border border-border-subtle bg-bg-accent">
+            {group.items.map((calendar, index) => {
+              const checked = selected.includes(calendar.id)
+              const isLast = checked && selected.length === 1
+              const blockedByLimit = !checked && atLimit
+              const showHint = keepOneFor?.id === calendar.id
+              const describedBy = showHint ? keepOneId : blockedByLimit ? limitId : undefined
+              const color = calendarMarkerColor(calendar.color)
+              return (
+                <label
+                  key={calendar.id}
+                  className={`relative flex min-h-11 items-center gap-3 px-3.5 py-2 ${
+                    index > 0 ? 'border-t border-border-subtle' : ''
+                  } ${blockedByLimit ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-sage`}
+                >
+                  <input
+                    type="checkbox"
+                    className="peer sr-only"
+                    checked={checked}
+                    disabled={blockedByLimit}
+                    aria-describedby={describedBy}
+                    onChange={(event) => {
+                      if (isLast) {
+                        explainKeepOne(calendar.id, event.target.closest('label'))
+                        return
+                      }
+                      toggle(calendar.id, event.target.checked)
+                    }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    data-testid="calendar-marker"
+                    data-checked={checked}
+                    className="flex size-[18px] shrink-0 items-center justify-center rounded-full border-2"
+                    style={{
+                      borderColor: color,
+                      backgroundColor: checked ? color : undefined,
+                      color: tickColor(color)
+                    }}
+                  >
+                    {checked && (
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="m2.5 6.4 2.4 2.4 4.6-5.2" />
+                      </svg>
+                    )}
+                  </span>
+                  <span
+                    className="min-w-0 flex-1 truncate text-[13px] text-ink"
+                    title={calendar.title}
+                  >
+                    {calendar.title}
+                  </span>
+                  {showHint && (
+                    <span
+                      id={keepOneId}
+                      role="status"
+                      className={`max-w-[60%] shrink-0 rounded-lg border border-border bg-bg-card px-2.5 py-1 text-[12px] leading-snug text-ink shadow-md transition-opacity motion-reduce:transition-none ${
+                        keepOneFor?.fading ? 'opacity-0' : 'opacity-100'
+                      }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={isLast || blockedByLimit}
-                        aria-describedby={describedBy}
-                        onChange={(event) => toggle(calendar.id, event.target.checked)}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-ink-faint"
-                        style={calendar.color ? { backgroundColor: calendar.color } : undefined}
-                      />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{calendar.title}</span>
-                      {calendar.kind === 'primary' && (
-                        <span className="text-[11px] text-ink-faint">
-                          {t('settings.calendarMain')}
-                        </span>
-                      )}
-                    </label>
-                  )
-                })}
-              </fieldset>
-            ))}
-          {list?.status === 'ok' && selected.length === 1 && (
-            <p id={keepOneId} className="text-[11px] text-ink-faint text-pretty">
-              {t('settings.calendarsKeepOne')}
-            </p>
-          )}
-          {list?.status === 'ok' && atLimit && (
-            <p id={limitId} className="text-[11px] text-ink-faint text-pretty">
-              {t('settings.calendarsLimit', { count: MAX_SELECTED_CALENDARS })}
-            </p>
-          )}
-          {saveFailed && (
-            <p role="alert" className="text-[11px] text-clay-dark text-pretty">
-              {t('settings.calendarsSaveFailed')}
-            </p>
-          )}
-        </div>
+                      {t('settings.calendarsKeepOneHint')}
+                    </span>
+                  )}
+                  {calendar.kind === 'primary' && (
+                    <span className="shrink-0 rounded-full border border-border bg-bg-accent px-[7px] py-px text-[10.5px] text-ink-muted">
+                      {t('settings.calendarMainTag')}
+                    </span>
+                  )}
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
+      ))}
+      {okList && (showCount || atLimit) && (
+        <p
+          id={limitId}
+          data-testid="calendar-count"
+          className={`px-1 text-[11.5px] text-pretty ${atLimit ? 'text-clay-dark' : 'text-ink-faint'}`}
+        >
+          {atLimit
+            ? t('settings.calendarsLimit', { count: MAX_SELECTED_CALENDARS })
+            : t('settings.calendarsCount', {
+                selected: selected.length,
+                max: MAX_SELECTED_CALENDARS
+              })}
+        </p>
+      )}
+      {failedSave && (
+        <Alert
+          tone="warn"
+          title={t('settings.alertSaveFailedTitle')}
+          action={retryButton(() => {
+            const ids = failedSave
+            setFailedSave(null)
+            setSelected(ids)
+            void save(ids, account.id, true)
+          })}
+        />
       )}
     </div>
   )

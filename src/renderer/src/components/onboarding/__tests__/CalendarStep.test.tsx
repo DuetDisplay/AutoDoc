@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CalendarStep } from '../CalendarStep'
@@ -8,6 +8,8 @@ import {
   installMockElectronApi,
   resetRendererStores
 } from '../../../test/fixtures'
+
+const QUESTION = 'Which calendars should AutoDoc use?'
 
 const choices = {
   status: 'ok' as const,
@@ -46,11 +48,16 @@ describe('CalendarStep', () => {
     const user = userEvent.setup()
     render(<CalendarStep onNext={onNext} />)
 
-    expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: /connect google/i }))
 
-    expect(await screen.findByText('Choose your calendars')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: QUESTION })).toBeInTheDocument()
     expect(screen.getByText('You can change this later in Settings.')).toBeInTheDocument()
+    // One heading: the connect step's title, the old "Choose" headings and the disclosure are gone.
+    expect(screen.queryByText('Connect Calendar')).not.toBeInTheDocument()
+    expect(screen.queryByText(/choose calendars/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'team@example.com' })).toBeInTheDocument()
     expect(await screen.findByRole('checkbox', { name: /Team/ })).toBeChecked()
     expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-google')
 
@@ -74,7 +81,7 @@ describe('CalendarStep', () => {
     fireEvent.click(await screen.findByRole('button', { name: /connect microsoft/i }))
 
     expect(await screen.findByRole('button', { name: /continue/i })).toBeInTheDocument()
-    expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument()
     await waitFor(() =>
       expect(api.invoke).not.toHaveBeenCalledWith('calendar:list-calendars', expect.anything())
     )
@@ -87,9 +94,47 @@ describe('CalendarStep', () => {
     })
     render(<CalendarStep onNext={vi.fn()} />)
 
-    expect(await screen.findByText('Choose your calendars')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: QUESTION })).toBeInTheDocument()
     expect(await screen.findByRole('checkbox', { name: /Team/ })).toBeChecked()
     expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-google')
+  })
+
+  it('shows every connected account that lists calendars, each under its own header', async () => {
+    const google = createCalendarAccount()
+    const mac = createCalendarAccount({ id: 'acct-mac', provider: 'macos-calendar', email: '' })
+    installMockElectronApi({
+      'calendar:get-accounts': [google, mac],
+      'calendar:list-calendars': (id: string) =>
+        id === 'acct-mac'
+          ? {
+              status: 'ok',
+              calendars: [
+                {
+                  id: 'home',
+                  title: 'Home',
+                  color: '#d9a441',
+                  sourceTitle: 'iCloud',
+                  kind: 'owned',
+                  defaultSelected: true
+                }
+              ],
+              selectedIds: ['home']
+            }
+          : choices
+    })
+    render(<CalendarStep onNext={vi.fn()} />)
+
+    expect(await screen.findByRole('checkbox', { name: /Team/ })).toBeChecked()
+    expect(await screen.findByRole('checkbox', { name: /Home/ })).toBeChecked()
+    expect(screen.getAllByRole('heading', { name: QUESTION })).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'team@example.com' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'macOS Calendar' })).toBeInTheDocument()
+    // Rows sit inline in the centred column, not in a sheet, and Continue spans it.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /continue/i })).toHaveClass('w-full')
+    expect(screen.getByRole('heading', { name: QUESTION }).parentElement).toHaveClass(
+      'max-w-[440px]'
+    )
   })
 
   it('shows an error and a busy state when reconnecting from the picker fails', async () => {
@@ -111,11 +156,11 @@ describe('CalendarStep', () => {
 
     expect(screen.getByRole('button', { name: 'Connecting...' })).toBeDisabled()
     await act(async () => release())
-    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn.t connect/i)
+    expect(await screen.findByText(/couldn.t connect/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
   })
 
-  it('hides the heading and hint when a just-connected account cannot list calendars', async () => {
+  it('falls back to the connect heading when a just-connected account cannot list calendars', async () => {
     installMockElectronApi({
       'calendar:get-accounts': [],
       'calendar:connect': createCalendarAccount(),
@@ -125,12 +170,13 @@ describe('CalendarStep', () => {
     render(<CalendarStep onNext={vi.fn()} />)
     await user.click(await screen.findByRole('button', { name: /connect google/i }))
 
-    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
-    // The parent hides these one render after the picker reports the list is unavailable.
+    // The parent swaps the question for the connect heading once the picker reports the list is unavailable.
     await waitFor(() => {
-      expect(screen.queryByText('Choose your calendars')).not.toBeInTheDocument()
+      expect(screen.queryByText(QUESTION)).not.toBeInTheDocument()
       expect(screen.queryByText('You can change this later in Settings.')).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Connect Calendar' })).toBeInTheDocument()
     })
+    expect(screen.getByRole('button', { name: /continue/i })).toBeInTheDocument()
   })
 
   describe('macOS Calendar (local)', () => {
@@ -161,7 +207,7 @@ describe('CalendarStep', () => {
       })
       render(<CalendarStep onNext={vi.fn()} />)
 
-      await screen.findByRole('button', { name: 'Connect macOS Calendar (local)' })
+      await screen.findByRole('button', { name: 'Connect macOS Calendar' })
       const names = screen
         .getAllByRole('button')
         // Visible label only: the macOS date tile draws the day number, hidden from screen readers.
@@ -173,7 +219,7 @@ describe('CalendarStep', () => {
             .trim()
         )
         .filter((text) => text.startsWith('Connect'))
-      expect(names[0]).toBe('Connect macOS Calendar (local)')
+      expect(names[0]).toBe('Connect macOS Calendar')
       expect(names).toHaveLength(3)
     })
 
@@ -184,7 +230,7 @@ describe('CalendarStep', () => {
       })
       const { container } = render(<CalendarStep onNext={vi.fn()} />)
 
-      await screen.findByRole('button', { name: /connect local outlook/i })
+      await screen.findByRole('button', { name: 'Connect Outlook (classic)' })
       expect(screen.queryByRole('button', { name: /macos/i })).not.toBeInTheDocument()
       expect(container.textContent).not.toMatch(/macos/i)
     })
@@ -200,7 +246,7 @@ describe('CalendarStep', () => {
       render(<CalendarStep onNext={vi.fn()} />)
       await user.click(await screen.findByRole('button', { name: /connect macos calendar/i }))
 
-      expect(await screen.findByText('Choose your calendars')).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: QUESTION })).toBeInTheDocument()
       expect(await screen.findByRole('checkbox', { name: /Home/ })).toBeChecked()
       expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-mac')
     })
@@ -244,5 +290,54 @@ describe('CalendarStep', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /connect google/i })).toBeEnabled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  describe('connecting', () => {
+    const waiting: [string, string, string][] = [
+      ['google', 'Connect Google Calendar', 'Waiting for Google…'],
+      ['microsoft', 'Connect Microsoft Outlook', 'Waiting for Microsoft…'],
+      ['local-outlook', 'Connect Outlook (classic)', 'Connecting to Outlook (classic)…'],
+      ['macos-calendar', 'Connect macOS Calendar', 'Waiting for calendar access…']
+    ]
+
+    it.each(waiting)(
+      'only the pressed %s button shows the spinner and waiting text; the others dim but keep their labels',
+      async (provider, label, text) => {
+        installMockElectronApi({
+          'calendar:get-accounts': [],
+          'calendar:get-local-sources': { localOutlook: true, macosCalendar: true },
+          'calendar:connect': () => new Promise(() => undefined)
+        })
+        const user = userEvent.setup()
+        render(<CalendarStep onNext={vi.fn()} />)
+        await user.click(await screen.findByRole('button', { name: label }))
+
+        const pressed = screen.getByRole('button', { name: text })
+        expect(pressed).toHaveAttribute('aria-busy', 'true')
+        expect(within(pressed).getByTestId('spinner')).toBeInTheDocument()
+        expect(pressed).not.toHaveClass('disabled:opacity-40')
+        const others = waiting.filter(([p]) => p !== provider)
+        for (const [, otherLabel, otherText] of others) {
+          const other = screen.getByRole('button', { name: otherLabel })
+          expect(other).toBeDisabled()
+          expect(other).toHaveClass('disabled:opacity-40')
+          expect(screen.queryByText(otherText)).not.toBeInTheDocument()
+        }
+        expect(screen.getAllByTestId('spinner')).toHaveLength(1)
+      }
+    )
+
+    it('offers Cancel as a bordered button and keeps Skip for now', async () => {
+      installMockElectronApi({
+        'calendar:get-accounts': [],
+        'calendar:connect': () => new Promise(() => undefined)
+      })
+      const user = userEvent.setup()
+      render(<CalendarStep onNext={vi.fn()} />)
+      await user.click(await screen.findByRole('button', { name: /connect google/i }))
+
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('border')
+      expect(screen.getByRole('button', { name: 'Skip for now' })).toBeInTheDocument()
+    })
   })
 })

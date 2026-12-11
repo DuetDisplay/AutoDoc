@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarChoice, CalendarChoiceList } from '../../../shared/types'
 import { MAX_SELECTED_CALENDARS } from '../../../shared/calendar-limits'
@@ -29,13 +30,10 @@ function renderPicker(
 ) {
   const api = installMockElectronApi(handlers)
   const onReconnect = vi.fn()
-  const onExpandedChange = vi.fn()
   const element = (overrides: Partial<React.ComponentProps<typeof CalendarPicker>> = {}) => (
     <CalendarPicker
       account={createCalendarAccount()}
       onReconnect={onReconnect}
-      expanded
-      onExpandedChange={onExpandedChange}
       {...props}
       {...overrides}
     />
@@ -44,7 +42,6 @@ function renderPicker(
   return {
     api,
     onReconnect,
-    onExpandedChange,
     view,
     rerenderWith: (overrides: Partial<React.ComponentProps<typeof CalendarPicker>>) =>
       view.rerender(element(overrides))
@@ -74,35 +71,43 @@ describe('CalendarPicker', () => {
     choice('holidays', { title: 'Holidays', sourceTitle: 'Google', kind: 'holiday' })
   ]
 
-  it('lists calendars grouped by source with the main label and fieldset legends', async () => {
+  it('lists calendars grouped by source with the Main tag and fieldset legends', async () => {
     renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
 
     const team = await screen.findByRole('group', { name: 'team@example.com' })
     expect(within(team).getByRole('checkbox', { name: /Team/ })).toBeChecked()
-    expect(within(team).getByText('main')).toBeInTheDocument()
+    expect(within(team).getByText('Main')).toBeInTheDocument()
     expect(within(team).getByRole('checkbox', { name: /Work/ })).not.toBeChecked()
     const google = screen.getByRole('group', { name: 'Google' })
     expect(within(google).getByRole('checkbox', { name: /Holidays/ })).not.toBeChecked()
   })
 
-  it('exposes the disclosure state and toggles it through the callback', async () => {
-    const { onExpandedChange } = renderPicker(
-      { expanded: false },
-      { 'calendar:list-calendars': okList(calendars, ['primary']) }
-    )
-    const button = screen.getByRole('button', { name: 'Choose calendars' })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('group')).not.toBeInTheDocument()
-    fireEvent.click(button)
-    expect(onExpandedChange).toHaveBeenCalledWith(true)
+  it('draws a round marker in the calendar colour that fills with a tick when ticked', async () => {
+    renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+    const team = await screen.findByRole('checkbox', { name: /Team/ })
+    const marker = within(team.closest('label')!).getByTestId('calendar-marker')
+    expect(marker).toHaveAttribute('data-checked', 'true')
+    expect(marker).toHaveStyle({ backgroundColor: '#336699', borderColor: '#336699' })
+    expect(marker.querySelector('svg')).not.toBeNull()
+    const work = within(
+      screen.getByRole('checkbox', { name: /Work/ }).closest('label')!
+    ).getByTestId('calendar-marker')
+    expect(work).toHaveAttribute('data-checked', 'false')
+    expect(work.querySelector('svg')).toBeNull()
   })
 
-  it('only lists calendars once it is expanded', async () => {
-    const { api } = renderPicker(
-      { expanded: false },
-      { 'calendar:list-calendars': okList(calendars, ['primary']) }
-    )
-    expect(api.invoke).not.toHaveBeenCalledWith('calendar:list-calendars', expect.anything())
+  it('toggles a row with the Space key', async () => {
+    const { api } = renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+    const work = await screen.findByRole('checkbox', { name: /Work/ })
+    work.focus()
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).keyboard(' ')
+    expect(work).toBeChecked()
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    expect(saves(api)).toEqual([
+      ['calendar:set-selected-calendars', 'acct-google', ['primary', 'work']]
+    ])
   })
 
   it('saves the full set once after the debounce', async () => {
@@ -147,21 +152,134 @@ describe('CalendarPicker', () => {
       vi.advanceTimersByTime(600)
     })
     await waitFor(() => expect(work).not.toBeChecked())
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Couldn’t save your calendar choice. Try again.'
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Couldn’t save your choice')
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('Try again after a failed save puts the choice back and saves it again', async () => {
+    let attempts = 0
+    const { api } = renderPicker(
+      {},
+      {
+        'calendar:list-calendars': okList(calendars, ['primary']),
+        'calendar:set-selected-calendars': () =>
+          ++attempts === 1 ? Promise.reject(new Error('disk full')) : undefined
+      }
     )
+    const work = await screen.findByRole('checkbox', { name: /Work/ })
+    fireEvent.click(work)
+    await act(async () => {
+      vi.advanceTimersByTime(600)
+    })
+    await waitFor(() => expect(work).not.toBeChecked())
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(work).toBeChecked())
+    expect(saves(api)).toHaveLength(2)
+    expect(saves(api)[1]).toEqual([
+      'calendar:set-selected-calendars',
+      'acct-google',
+      ['primary', 'work']
+    ])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('disables the last ticked calendar so the choice is never empty', async () => {
+  it('shows no keep-one text at rest', async () => {
     renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
-    const primary = await screen.findByRole('checkbox', { name: /Team/ })
-    expect(primary).toBeDisabled()
-    const hint = screen.getByText('Keep at least one calendar selected.')
-    expect(primary).toHaveAttribute('aria-describedby', hint.id)
-    expect(screen.getByRole('checkbox', { name: /Work/ })).toBeEnabled()
+    await screen.findByRole('checkbox', { name: /Team/ })
+    expect(screen.queryByText(/Keep at least one calendar selected/)).not.toBeInTheDocument()
+    expect(screen.queryByText('One calendar has to stay on')).not.toBeInTheDocument()
   })
 
-  it('disables unticked calendars once the limit is reached', async () => {
+  describe('the last ticked calendar', () => {
+    it('cannot be unticked: a bubble says why, it shakes, then the bubble fades', async () => {
+      const animate = vi.fn()
+      const original = HTMLElement.prototype.animate
+      HTMLElement.prototype.animate = animate as never
+      try {
+        const { api } = renderPicker(
+          {},
+          { 'calendar:list-calendars': okList(calendars, ['primary']) }
+        )
+        const primary = await screen.findByRole('checkbox', { name: /Team/ })
+        fireEvent.click(primary)
+
+        expect(primary).toBeChecked()
+        const bubble = screen.getByText('One calendar has to stay on')
+        expect(bubble).toHaveAttribute('role', 'status')
+        expect(primary).toHaveAttribute('aria-describedby', bubble.id)
+        expect(animate).toHaveBeenCalledTimes(1)
+        await act(async () => {
+          vi.advanceTimersByTime(1750)
+        })
+        expect(screen.getByText('One calendar has to stay on')).toHaveClass('opacity-0')
+        await act(async () => {
+          vi.advanceTimersByTime(300)
+        })
+        expect(screen.queryByText('One calendar has to stay on')).not.toBeInTheDocument()
+        await act(async () => {
+          vi.advanceTimersByTime(1000)
+        })
+        expect(saves(api)).toHaveLength(0)
+      } finally {
+        HTMLElement.prototype.animate = original
+      }
+    })
+
+    it('does not shake under reduced motion but still shows the bubble', async () => {
+      const animate = vi.fn()
+      const original = HTMLElement.prototype.animate
+      HTMLElement.prototype.animate = animate as never
+      const matchMedia = window.matchMedia
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+        onchange: null
+      })) as never
+      try {
+        renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+        fireEvent.click(await screen.findByRole('checkbox', { name: /Team/ }))
+        expect(screen.getByText('One calendar has to stay on')).toBeInTheDocument()
+        expect(animate).not.toHaveBeenCalled()
+      } finally {
+        HTMLElement.prototype.animate = original
+        window.matchMedia = matchMedia
+      }
+    })
+
+    it('can be unticked again once another calendar is ticked', async () => {
+      renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+      const primary = await screen.findByRole('checkbox', { name: /Team/ })
+      fireEvent.click(screen.getByRole('checkbox', { name: /Work/ }))
+      fireEvent.click(primary)
+      expect(primary).not.toBeChecked()
+      expect(screen.queryByText('One calendar has to stay on')).not.toBeInTheDocument()
+    })
+  })
+
+  it('shows "n of 25 shown" under the list, and the limit message in clay once reached', async () => {
+    renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+    const count = await screen.findByTestId('calendar-count')
+    expect(count).toHaveTextContent(`1 of ${MAX_SELECTED_CALENDARS} shown`)
+    expect(count).not.toHaveClass('text-clay-dark')
+  })
+
+  it('hides the counter when asked, apart from the limit message', async () => {
+    renderPicker(
+      { showCount: false },
+      { 'calendar:list-calendars': okList(calendars, ['primary']) }
+    )
+    await screen.findByRole('checkbox', { name: /Team/ })
+    expect(screen.queryByTestId('calendar-count')).not.toBeInTheDocument()
+  })
+
+  it('disables unticked calendars once the limit is reached and turns the counter into the limit message', async () => {
     const many = Array.from({ length: MAX_SELECTED_CALENDARS + 1 }, (_, i) => choice(`c${i}`))
     const ids = many.slice(0, MAX_SELECTED_CALENDARS).map((c) => c.id)
     renderPicker({}, { 'calendar:list-calendars': okList(many, ids) })
@@ -170,8 +288,47 @@ describe('CalendarPicker', () => {
     })
     expect(extra).toBeDisabled()
     const hint = screen.getByText(`You can choose up to ${MAX_SELECTED_CALENDARS} calendars.`)
+    expect(hint).toHaveClass('text-clay-dark')
     expect(extra).toHaveAttribute('aria-describedby', hint.id)
     expect(screen.getByRole('checkbox', { name: 'Calendar c0' })).toBeEnabled()
+  })
+
+  describe('search', () => {
+    const nine = [
+      choice('c0', { title: 'Café Rota' }),
+      choice('c1', { title: 'Zürich Office' }),
+      ...Array.from({ length: 7 }, (_, i) => choice(`x${i}`, { title: `Team ${i}` }))
+    ]
+
+    it('is not offered for eight calendars or fewer', async () => {
+      renderPicker({}, { 'calendar:list-calendars': okList(nine.slice(0, 8), ['c0']) })
+      await screen.findByRole('checkbox', { name: /Café Rota/ })
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    })
+
+    it('appears above eight and filters case- and accent-insensitively', async () => {
+      renderPicker({}, { 'calendar:list-calendars': okList(nine, ['c0']) })
+      const search = await screen.findByRole('searchbox', { name: 'Search calendars' })
+      expect(search).toHaveAttribute('placeholder', 'Search calendars')
+
+      fireEvent.change(search, { target: { value: 'CAFE' } })
+      expect(screen.getByRole('checkbox', { name: /Café Rota/ })).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: /Team 0/ })).not.toBeInTheDocument()
+
+      fireEvent.change(search, { target: { value: 'zurich' } })
+      expect(screen.getByRole('checkbox', { name: /Zürich Office/ })).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: /Café Rota/ })).not.toBeInTheDocument()
+    })
+
+    it('says so when nothing matches, and keeps the selection count', async () => {
+      renderPicker({}, { 'calendar:list-calendars': okList(nine, ['c0']) })
+      fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'nope' } })
+      expect(screen.getByText('No calendars match “nope”.')).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(screen.getByTestId('calendar-count')).toHaveTextContent(
+        `1 of ${MAX_SELECTED_CALENDARS} shown`
+      )
+    })
   })
 
   it('asks to reconnect when the Google scope is missing', async () => {
@@ -179,9 +336,9 @@ describe('CalendarPicker', () => {
       {},
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
-    expect(
-      await screen.findByText(/reconnect Google Calendar and allow AutoDoc/)
-    ).toBeInTheDocument()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Reconnect to choose calendars')
+    expect(alert).toHaveTextContent('Allow AutoDoc to see your Google calendar list.')
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
     expect(onReconnect).toHaveBeenCalledTimes(1)
   })
@@ -191,9 +348,10 @@ describe('CalendarPicker', () => {
       { reconnected: true },
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
-    expect(
-      await screen.findByText(/can’t see your calendar list for this account/)
-    ).toBeInTheDocument()
+    const status = await screen.findByText('Only your main calendar')
+    expect(status.closest('[role="status"]')).toHaveTextContent(
+      'AutoDoc can’t see the calendar list for this account.'
+    )
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
   })
 
@@ -202,7 +360,7 @@ describe('CalendarPicker', () => {
       { account: createCalendarAccount({ provider: 'microsoft' }) },
       { 'calendar:list-calendars': { status: 'unsupported' } }
     )
-    expect(screen.queryByRole('button', { name: 'Choose calendars' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(api.invoke).not.toHaveBeenCalledWith('calendar:list-calendars', expect.anything())
   })
 
@@ -224,7 +382,7 @@ describe('CalendarPicker', () => {
           ++attempts === 1 ? Promise.reject(new Error('offline')) : okList(calendars, ['primary'])
       }
     )
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load your calendars.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load your calendars')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('checkbox', { name: /Team/ })).toBeChecked()
     expect(attempts).toBe(2)
@@ -238,7 +396,7 @@ describe('CalendarPicker', () => {
 
   it('shows a neutral line instead of an empty panel when a Google account has no list', async () => {
     renderPicker({}, { 'calendar:list-calendars': { status: 'permission-denied' } })
-    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+    expect(await screen.findByText('Only your main calendar')).toBeInTheDocument()
   })
 
   it('disables Reconnect while connecting and shows why a reconnect failed', async () => {
@@ -247,7 +405,8 @@ describe('CalendarPicker', () => {
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
     expect(await screen.findByRole('button', { name: 'Connecting...' })).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not connect Google Calendar.')
+    // TODO(P5): the connect error moves into an Alert once the shared helper is merged.
+    expect(screen.getByText('Could not connect Google Calendar.')).toHaveAttribute('role', 'alert')
   })
 
   it('sends a toggle that is still waiting when the picker unmounts', async () => {
@@ -297,17 +456,15 @@ describe('CalendarPicker', () => {
     })
   })
 
-  it('keeps a pending toggle when the list is refetched after re-expanding', async () => {
+  it('keeps a pending toggle when the list is refetched for the same account', async () => {
     const { api, rerenderWith } = renderPicker(
       {},
       { 'calendar:list-calendars': okList(calendars, ['primary']) }
     )
     const work = await screen.findByRole('checkbox', { name: /Work/ })
     fireEvent.click(work)
-    rerenderWith({ expanded: false })
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-    rerenderWith({ expanded: true })
-    // The refetch is stale (it does not know about the toggle) and must not undo it.
+    // A sync issue changing makes the picker read the list again; that reply is stale.
+    rerenderWith({ account: createCalendarAccount({ syncIssue: 'reconnect-required' }) })
     expect(await screen.findByRole('checkbox', { name: /Work/ })).toBeChecked()
     await act(async () => {
       vi.advanceTimersByTime(600)
@@ -328,13 +485,13 @@ describe('CalendarPicker', () => {
           ++call === 1 ? { status: 'needs-reconnect' } : pending.promise
       }
     )
-    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+    expect(await screen.findByText('Only your main calendar')).toBeInTheDocument()
     rerenderWith({ account: createCalendarAccount({ id: 'acct-new' }) })
-    expect(screen.queryByText(/can’t see your calendar list/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Only your main calendar')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
-  it('moves focus to the disclosure button once a reconnect has reloaded the list', async () => {
+  it('moves focus to the first calendar once a reconnect has reloaded the list', async () => {
     const { rerenderWith } = renderPicker(
       {},
       {
@@ -346,10 +503,8 @@ describe('CalendarPicker', () => {
     reconnect.focus()
     fireEvent.click(reconnect)
     rerenderWith({ account: createCalendarAccount({ id: 'acct-new' }) })
-    await screen.findByRole('checkbox', { name: /Team/ })
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveFocus()
-    )
+    const team = await screen.findByRole('checkbox', { name: /Team/ })
+    await waitFor(() => expect(team).toHaveFocus())
   })
 
   it('rolls back to the newest successful save when a later save fails', async () => {
@@ -382,7 +537,7 @@ describe('CalendarPicker', () => {
 
     await waitFor(() => expect(holidays).not.toBeChecked())
     expect(work).toBeChecked()
-    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save your choice')
   })
 
   it('reports when it shows the unavailable line instead of choices', async () => {
@@ -391,7 +546,7 @@ describe('CalendarPicker', () => {
       { reconnected: true, onUnavailableChange },
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
-    await screen.findByText(/can’t see your calendar list/)
+    await screen.findByText('Only your main calendar')
     expect(onUnavailableChange).toHaveBeenLastCalledWith(true)
   })
 
@@ -428,7 +583,8 @@ describe('CalendarPicker', () => {
         }
       )
 
-      expect(await screen.findByText('Your calendars changed. Choose again.')).toBeInTheDocument()
+      const notice = (await screen.findByText('Your calendars changed')).closest('[role="status"]')
+      expect(notice).toHaveTextContent('Choose again below.')
       expect(await screen.findByRole('checkbox', { name: /Home/ })).not.toBeChecked()
       expect(screen.getByRole('checkbox', { name: /Work/ })).not.toBeChecked()
     })
@@ -440,14 +596,14 @@ describe('CalendarPicker', () => {
           'calendar:list-calendars': { ...okList(macCalendars, []), savedChoiceGone: true }
         }
       )
-      await screen.findByText('Your calendars changed. Choose again.')
+      await screen.findByText('Your calendars changed')
 
       fireEvent.click(screen.getByRole('checkbox', { name: /Work/ }))
       await act(async () => {
         vi.advanceTimersByTime(600)
       })
 
-      expect(screen.queryByText('Your calendars changed. Choose again.')).not.toBeInTheDocument()
+      expect(screen.queryByText('Your calendars changed')).not.toBeInTheDocument()
       expect(saves(api)).toEqual([['calendar:set-selected-calendars', 'acct-mac', ['icloud-2']]])
     })
 
@@ -459,14 +615,14 @@ describe('CalendarPicker', () => {
           'calendar:set-selected-calendars': () => Promise.reject(new Error('disk full'))
         }
       )
-      await screen.findByText('Your calendars changed. Choose again.')
+      await screen.findByText('Your calendars changed')
 
       fireEvent.click(screen.getByRole('checkbox', { name: /Work/ }))
       await act(async () => {
         vi.advanceTimersByTime(600)
       })
 
-      await screen.findByText('Your calendars changed. Choose again.')
+      await screen.findByText('Your calendars changed')
     })
 
     it('announces the notice: its live region is there before the list arrives', async () => {
@@ -479,8 +635,8 @@ describe('CalendarPicker', () => {
 
       await act(async () => list.resolve({ ...okList(macCalendars, []), savedChoiceGone: true }))
 
-      await screen.findByText('Your calendars changed. Choose again.')
-      expect(region).toHaveTextContent('Your calendars changed. Choose again.')
+      await screen.findByText('Your calendars changed')
+      expect(region).toHaveTextContent('Your calendars changed')
       expect(region).toBeInTheDocument()
     })
 
@@ -517,7 +673,7 @@ describe('CalendarPicker', () => {
       )
 
       await screen.findByRole('group', { name: 'iCloud' })
-      expect(screen.queryByText('Your calendars changed. Choose again.')).not.toBeInTheDocument()
+      expect(screen.queryByText('Your calendars changed')).not.toBeInTheDocument()
     })
 
     it('explains denied access and opens the Calendars privacy pane', async () => {
@@ -526,11 +682,11 @@ describe('CalendarPicker', () => {
         { 'calendar:list-calendars': { status: 'permission-denied' } }
       )
 
-      expect(
-        await screen.findByText(
-          'AutoDoc can’t read your calendars. Allow it in System Settings › Privacy & Security › Calendars.'
-        )
-      ).toBeInTheDocument()
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('AutoDoc can’t read your calendars')
+      expect(alert).toHaveTextContent(
+        'Allow it in System Settings › Privacy & Security › Calendars.'
+      )
       fireEvent.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
       expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
     })
@@ -540,6 +696,6 @@ describe('CalendarPicker', () => {
     renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
 
     await screen.findByRole('group', { name: 'team@example.com' })
-    expect(screen.queryByText('Your calendars changed. Choose again.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Your calendars changed')).not.toBeInTheDocument()
   })
 })

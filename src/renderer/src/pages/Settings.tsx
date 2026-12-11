@@ -10,6 +10,12 @@ import { MeetingLanguagePicker } from '../components/MeetingLanguagePicker'
 import { UiLanguagePicker } from '../components/UiLanguagePicker'
 import { useCalendarStore } from '../stores/calendar'
 import { CalendarPicker } from '../components/CalendarPicker'
+import { CalendarAccountGroup } from '../components/CalendarAccountGroup'
+import { describeCalendarAccount } from '../services/calendar-account-display'
+import { Sheet } from '../components/ui/Sheet'
+import { Spinner } from '../components/ui/Spinner'
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/ui/buttons'
+import { useCalendarSheetRequest } from '../stores/calendar-sheet-request'
 import { calendarAccountKey } from '../services/calendar-account-key'
 import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
@@ -66,33 +72,6 @@ const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
     )
   : null
 
-function getCalendarAccountLabel(
-  account: CalendarAccount,
-  t: (
-    key:
-      | 'settings.googleAccount'
-      | 'settings.microsoftAccount'
-      | 'settings.localOutlookAccount'
-      | 'settings.macosCalendarAccount'
-  ) => string
-): string {
-  const email = account.email.trim()
-  if (email) {
-    return email
-  }
-
-  switch (account.provider) {
-    case 'google':
-      return t('settings.googleAccount')
-    case 'local-outlook':
-      return t('settings.localOutlookAccount')
-    case 'macos-calendar':
-      return t('settings.macosCalendarAccount')
-    case 'microsoft':
-      return t('settings.microsoftAccount')
-  }
-}
-
 function getCalendarSyncIssueMessage(
   account: CalendarAccount,
   t: (
@@ -121,6 +100,13 @@ function getCalendarSyncIssueMessage(
 
   return null
 }
+
+const CONNECTING_TEXT = {
+  google: 'settings.connectingGoogle',
+  microsoft: 'settings.connectingMicrosoft',
+  'local-outlook': 'settings.connectingLocalOutlook',
+  'macos-calendar': 'settings.connectingMacos'
+} as const satisfies Record<CalendarProviderType, MessageKey>
 
 export function Settings() {
   const [githubOpenFailed, setGithubOpenFailed] = useState(false)
@@ -162,12 +148,14 @@ export function Settings() {
     endSync
   } = useCalendarStore()
   useEffect(() => subscribeStatuses(), [subscribeStatuses])
-  // Keyed by provider + email, not account id: a reconnect returns a new id and must not collapse the picker.
-  const [expandedCalendarPickers, setExpandedCalendarPickers] = useState<Record<string, boolean>>(
-    {}
-  )
+  // The account whose "Calendars AutoDoc uses" sheet is open. Keyed by provider + email, not account id:
+  // a reconnect returns a new id and must not close the sheet.
+  const [sheetKey, setSheetKey] = useState<string | null>(null)
+  // Bumped when the sheet closes so each account's summary row re-reads the saved choice.
+  const [summaryRefresh, setSummaryRefresh] = useState(0)
+  const [accountsLoaded, setAccountsLoaded] = useState(false)
   // macOS Calendar can lose every calendar the user chose (the account was removed and added
-  // again). Open that account's picker once per occurrence, so the notice and the list are seen.
+  // again). Open that account's sheet once per occurrence, so the notice and the list are seen.
   const autoOpenedCalendarPickers = useRef(new Set<string>())
   useEffect(() => {
     const changed = new Set<string>()
@@ -187,14 +175,8 @@ export function Settings() {
     const fresh = [...changed].filter((key) => !autoOpenedCalendarPickers.current.has(key))
     if (fresh.length === 0) return
     for (const key of fresh) autoOpenedCalendarPickers.current.add(key)
-    setExpandedCalendarPickers((current) => {
-      const next = { ...current }
-      for (const key of fresh) next[key] = true
-      return next
-    })
+    setSheetKey((current) => current ?? fresh[0])
   }, [calendarStatuses, accounts])
-  // Accounts whose picker has loaded a list it cannot offer choices from.
-  const [pickerLocked, setPickerLocked] = useState<Record<string, boolean>>({})
   const [reconnectedCalendars, setReconnectedCalendars] = useState<Record<string, boolean>>({})
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
@@ -324,8 +306,23 @@ export function Settings() {
   }, [appVersion, updateStatus])
 
   useEffect(() => {
-    window.electronAPI.invoke('calendar:get-accounts').then(setAccounts)
+    window.electronAPI.invoke('calendar:get-accounts').then((list) => {
+      setAccounts(list)
+      setAccountsLoaded(true)
+    })
   }, [setAccounts])
+
+  // Another page (an Upcoming alert) asked to open one account's sheet: do it once the accounts are listed.
+  const requestedSheetAccountId = useCalendarSheetRequest((state) => state.accountId)
+  useEffect(() => {
+    if (requestedSheetAccountId === null || !accountsLoaded) return
+    const account = accounts.find((candidate) => candidate.id === requestedSheetAccountId)
+    // Whatever the outcome, the request is used up.
+    useCalendarSheetRequest.getState().consume()
+    if (account && supportsCalendarChoice(account.provider)) {
+      setSheetKey(calendarAccountKey(account))
+    }
+  }, [requestedSheetAccountId, accountsLoaded, accounts])
 
   const { localOutlook: localOutlookAvailable, macosCalendar: macosCalendarAvailable } =
     useLocalCalendarSources()
@@ -344,7 +341,7 @@ export function Settings() {
         // Show what was ticked by default straight away.
         const key = calendarAccountKey(account)
         setReconnectedCalendars((current) => ({ ...current, [key]: true }))
-        setExpandedCalendarPickers((current) => ({ ...current, [key]: true }))
+        setSheetKey(key)
       }
       // A reconnect replaces the old account (new id), so take the list from the main process.
       try {
@@ -381,6 +378,25 @@ export function Settings() {
     })
     void connect(provider)
   }
+
+  const sheetAccount = accounts.find((account) => calendarAccountKey(account) === sheetKey) ?? null
+  const closeCalendarSheet = (): void => {
+    setSheetKey(null)
+    setSummaryRefresh((count) => count + 1)
+  }
+  // The sheet gives focus back to the element that opened it. When it was opened from elsewhere
+  // (an Upcoming alert, or automatically) nothing was focused, so hand focus to the account's row.
+  const openSheetAccountId = useRef<string | null>(null)
+  useEffect(() => {
+    if (sheetAccount) {
+      openSheetAccountId.current = sheetAccount.id
+      return
+    }
+    const accountId = openSheetAccountId.current
+    openSheetAccountId.current = null
+    if (accountId === null || document.activeElement !== document.body) return
+    document.querySelector<HTMLElement>(`[data-calendar-row="${accountId}"]`)?.focus()
+  }, [sheetAccount])
 
   const handleDisconnect = async (accountId: string) => {
     recordDiagnosticAction({
@@ -589,130 +605,85 @@ export function Settings() {
             <h3 className="text-[13px] font-semibold text-ink mb-2">{t('settings.calendars')}</h3>
 
             {accounts.length > 0 && (
-              <div className="flex flex-col gap-2 mb-3">
+              <div className="flex flex-col gap-2.5 mb-3">
                 {accounts.map((account) => (
-                  <div key={calendarAccountKey(account)} className="flex flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-3 min-w-0">
-                      <CalendarProviderIcon provider={account.provider} />
-                      <span className="min-w-0 flex-1 text-[12px] text-ink-muted [overflow-wrap:anywhere]">
-                        {getCalendarAccountLabel(account, t)}
-                      </span>
-                      <button
-                        onClick={() => handleDisconnect(account.id)}
-                        className="i18n-btn text-[12px] font-medium leading-snug text-ink-muted bg-bg-accent px-3 py-1.5 rounded-lg border border-border-subtle hover:border-ink-muted transition-colors"
-                      >
-                        {t('settings.disconnect')}
-                      </button>
-                    </div>
-                    {getCalendarSyncIssueMessage(account, t) && (
-                      <p className="text-[11px] text-clay-dark ml-[26px] text-pretty">
-                        {getCalendarSyncIssueMessage(account, t)}
-                      </p>
-                    )}
-                    {account.provider === 'macos-calendar' &&
-                      account.syncIssue === 'reconnect-required' && (
-                        <div className="ml-[26px]">
-                          <OpenCalendarPrivacySettingsButton className="i18n-btn text-[12px] font-medium leading-snug text-ink-muted bg-bg-accent px-3 py-1.5 rounded-lg border border-border-subtle hover:border-ink-muted transition-colors" />
-                        </div>
-                      )}
-                    {account.provider === 'google' &&
+                  <CalendarAccountGroup
+                    key={calendarAccountKey(account)}
+                    account={account}
+                    syncIssueMessage={getCalendarSyncIssueMessage(account, t)}
+                    primaryMissing={
+                      account.provider === 'google' &&
                       calendarStatuses.some(
                         (status) =>
                           status.accountId === account.id && status.reason === 'primary-missing'
-                      ) && (
-                        <p
-                          className="text-[11px] text-clay-dark ml-[26px] text-pretty"
-                          data-testid="calendar-primary-missing"
-                        >
-                          {pickerLocked[account.id]
-                            ? t('settings.calendarPrimaryMissingCheck')
-                            : t('settings.calendarPrimaryMissing')}
-                        </p>
-                      )}
-                    {supportsCalendarChoice(account.provider) && (
-                      <CalendarPicker
-                        account={account}
-                        onReconnect={() => handleConnect(account.provider)}
-                        reconnecting={connectingProvider === account.provider}
-                        reconnectError={
-                          connectErrorProvider === account.provider ? connectError : null
-                        }
-                        expanded={expandedCalendarPickers[calendarAccountKey(account)] === true}
-                        onExpandedChange={(expanded) =>
-                          setExpandedCalendarPickers((current) => ({
-                            ...current,
-                            [calendarAccountKey(account)]: expanded
-                          }))
-                        }
-                        reconnected={reconnectedCalendars[calendarAccountKey(account)] === true}
-                        onChoosableChange={(choosable) =>
-                          setPickerLocked((current) =>
-                            (current[account.id] === true) === !choosable
-                              ? current
-                              : { ...current, [account.id]: !choosable }
-                          )
-                        }
-                      />
-                    )}
-                  </div>
+                      )
+                    }
+                    reconnected={reconnectedCalendars[calendarAccountKey(account)] === true}
+                    refreshKey={summaryRefresh}
+                    onDisconnect={() => handleDisconnect(account.id)}
+                    onOpenSheet={() => setSheetKey(calendarAccountKey(account))}
+                  />
                 ))}
               </div>
             )}
 
+            {connectingProvider !== null && (
+              <div
+                role="status"
+                className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border-subtle bg-bg-accent px-3.5 py-2.5"
+              >
+                <Spinner className="text-ink-muted" />
+                <span className="min-w-[170px] flex-1 text-[13px] text-ink [overflow-wrap:anywhere]">
+                  {t(CONNECTING_TEXT[connectingProvider])}
+                </span>
+                <button type="button" onClick={cancelConnect} className={SECONDARY_BUTTON}>
+                  {t('common.cancel')}
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => handleConnect('google')}
-                disabled={connectingProvider !== null}
-                className={CALENDAR_CONNECT_BUTTON_CLASS}
-              >
-                <CalendarProviderIcon provider="google" />
-                {connectingProvider === 'google'
-                  ? t('settings.connecting')
-                  : t('settings.addGoogle')}
-              </button>
-              <button
-                onClick={() => handleConnect('microsoft')}
-                disabled={connectingProvider !== null}
-                className={CALENDAR_CONNECT_BUTTON_CLASS}
-              >
-                <CalendarProviderIcon provider="microsoft" />
-                {connectingProvider === 'microsoft'
-                  ? t('settings.connecting')
-                  : t('settings.addMicrosoft')}
-              </button>
-              {localOutlookAvailable && (
+              {connectingProvider !== 'google' && (
+                <button
+                  onClick={() => handleConnect('google')}
+                  disabled={connectingProvider !== null}
+                  className={CALENDAR_CONNECT_BUTTON_CLASS}
+                >
+                  <CalendarProviderIcon provider="google" />
+                  {t('settings.addGoogle')}
+                </button>
+              )}
+              {connectingProvider !== 'microsoft' && (
+                <button
+                  onClick={() => handleConnect('microsoft')}
+                  disabled={connectingProvider !== null}
+                  className={CALENDAR_CONNECT_BUTTON_CLASS}
+                >
+                  <CalendarProviderIcon provider="microsoft" />
+                  {t('settings.addMicrosoft')}
+                </button>
+              )}
+              {localOutlookAvailable && connectingProvider !== 'local-outlook' && (
                 <button
                   onClick={() => handleConnect('local-outlook')}
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
                   <CalendarProviderIcon provider="local-outlook" />
-                  {connectingProvider === 'local-outlook'
-                    ? t('settings.connecting')
-                    : t('settings.addLocalOutlook')}
+                  {t('settings.addLocalOutlookClassic')}
                 </button>
               )}
-              {macosCalendarAvailable && (
+              {macosCalendarAvailable && connectingProvider !== 'macos-calendar' && (
                 <button
                   onClick={() => handleConnect('macos-calendar')}
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
                   <CalendarProviderIcon provider="macos-calendar" />
-                  {connectingProvider === 'macos-calendar'
-                    ? t('settings.connecting')
-                    : t('settings.addMacosCalendar')}
-                </button>
-              )}
-              {connectingProvider !== null && (
-                <button
-                  onClick={cancelConnect}
-                  className="i18n-btn inline-flex items-center text-[12px] font-medium leading-snug text-ink-muted border border-border px-4 py-2 rounded-lg hover:bg-mist-light/60 transition-colors"
-                >
-                  {t('common.cancel')}
+                  {t('settings.addMacosCalendarShort')}
                 </button>
               )}
             </div>
+            {/* TODO(P5): render connect errors through the shared connect-error helper (Alert) once it is merged. */}
             {connectErrorProvider === 'macos-calendar' && connectError && (
               <div
                 role="alert"
@@ -725,6 +696,39 @@ export function Settings() {
                   </div>
                 )}
               </div>
+            )}
+            {sheetAccount && (
+              <Sheet
+                open
+                onClose={closeCalendarSheet}
+                title={t('settings.calendarsInUse')}
+                subtitle={
+                  <span className="flex items-center gap-2 min-w-0">
+                    <CalendarProviderIcon provider={sheetAccount.provider} />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {describeCalendarAccount(sheetAccount, t).title}
+                    </span>
+                  </span>
+                }
+                action={
+                  <button type="button" onClick={closeCalendarSheet} className={PRIMARY_BUTTON}>
+                    {t('settings.done')}
+                  </button>
+                }
+              >
+                <p className="mb-3 text-[12px] leading-snug text-ink-muted text-pretty">
+                  {t('settings.calendarsInUseHint')}
+                </p>
+                <CalendarPicker
+                  account={sheetAccount}
+                  onReconnect={() => handleConnect(sheetAccount.provider)}
+                  reconnecting={connectingProvider === sheetAccount.provider}
+                  reconnectError={
+                    connectErrorProvider === sheetAccount.provider ? connectError : null
+                  }
+                  reconnected={reconnectedCalendars[calendarAccountKey(sheetAccount)] === true}
+                />
+              </Sheet>
             )}
           </div>
           <div

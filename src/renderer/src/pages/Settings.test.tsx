@@ -130,7 +130,8 @@ describe('Settings', () => {
     const view = render(<Settings />)
 
     await user.click(screen.getByRole('button', { name: /add google calendar/i }))
-    expect(await screen.findByText('team@example.com')).toBeInTheDocument()
+    // The sheet opens after a connect and repeats the address under its title.
+    expect((await screen.findAllByText('team@example.com')).length).toBeGreaterThan(0)
 
     const analyticsToggle = screen.getByRole('button', {
       name: /toggle analytics and crash reports/i
@@ -307,14 +308,18 @@ describe('Settings', () => {
     expect(await screen.findByText('existing@example.com')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /add google calendar/i }))
-    expect(screen.getByRole('button', { name: /connecting/i })).toBeDisabled()
+    // The pressed button turns into a status row; the other Add buttons wait, disabled.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Finish signing in to Google in your browser…'
+    )
+    expect(screen.getByRole('button', { name: /add microsoft outlook/i })).toBeDisabled()
 
-    // Handing off to the OAuth browser (window `blur`) must NOT flip the button back —
-    // doing so caused a click-time flash. It stays "Connecting".
+    // Handing off to the OAuth browser (window `blur`) must NOT flip the row back —
+    // doing so caused a click-time flash. It stays.
     act(() => {
       window.dispatchEvent(new Event('blur'))
     })
-    expect(screen.getByRole('button', { name: /connecting/i })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(/finish signing in to google/i)
 
     // Returning to the app (window `focus`) clears the disabled state so an abandoned
     // attempt can be retried.
@@ -325,7 +330,7 @@ describe('Settings', () => {
       expect(screen.getByRole('button', { name: /add google calendar/i })).toBeEnabled()
       expect(screen.getByRole('button', { name: /add microsoft outlook/i })).toBeEnabled()
     })
-    expect(screen.queryByRole('button', { name: /connecting/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
 
     // The user actually finished in the browser, so the awaited connection still
     // resolves and surfaces the account even though we cleared the display on return.
@@ -335,7 +340,7 @@ describe('Settings', () => {
       await connectPromise
     })
 
-    expect(await screen.findByText('new@example.com')).toBeInTheDocument()
+    expect((await screen.findAllByText('new@example.com')).length).toBeGreaterThan(0)
   })
 
   it('offers Cancel only while a calendar is connecting and returns to the add button', async () => {
@@ -515,15 +520,15 @@ describe('Settings', () => {
     render(<Settings />)
 
     expect(await screen.findByText('b@gmail.com')).toBeInTheDocument()
-    const notices = await screen.findAllByText(
-      'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.'
-    )
+    const notices = await screen.findAllByTestId('calendar-primary-missing')
     expect(notices).toHaveLength(1)
-    expect(screen.getByTestId('calendar-primary-missing')).toBe(notices[0])
+    expect(notices[0]).toHaveTextContent('Can’t find the main calendar')
+    expect(notices[0]).toHaveTextContent('choose other calendars')
+    expect(notices[0].closest('[data-testid="calendar-account"]')).toHaveTextContent('b@gmail.com')
     expect(screen.queryByText(/needs to be reconnected/)).not.toBeInTheDocument()
   })
 
-  it('drops the "choose other calendars" hint when the picker cannot list calendars', async () => {
+  it('keeps the main-calendar alert in the group and the reconnect alert in the sheet', async () => {
     installMockElectronApi({
       'app:get-version': '0.1.11',
       'updater:get-status': createUpdateStatus(),
@@ -550,18 +555,12 @@ describe('Settings', () => {
     render(<Settings />)
 
     expect(await screen.findByTestId('calendar-primary-missing')).toHaveTextContent(
-      'or choose other calendars'
+      'Check it in Google Calendar, or choose other calendars.'
     )
-    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
-    await screen.findByRole('button', { name: 'Reconnect' })
-    await waitFor(() =>
-      expect(screen.getByTestId('calendar-primary-missing')).toHaveTextContent(
-        'Can’t find this account’s main calendar. Check it in Google Calendar.'
-      )
-    )
-    expect(screen.getByTestId('calendar-primary-missing')).not.toHaveTextContent(
-      'choose other calendars'
-    )
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(await within(dialog).findByRole('button', { name: 'Reconnect' })).toBeEnabled()
+    expect(within(dialog).queryByTestId('calendar-primary-missing')).not.toBeInTheDocument()
   })
 
   it('reads the calendar status again after a disconnect', async () => {
@@ -1270,7 +1269,7 @@ describe('Settings Windows meeting languages', () => {
     })
   })
 
-  it('keeps the calendar picker expanded and refreshes the account list after a reconnect', async () => {
+  it('keeps the calendar sheet open and refreshes the account list after a reconnect', async () => {
     const oldAccount = createCalendarAccount({ id: 'old-id' })
     const newAccount = createCalendarAccount({ id: 'new-id' })
     const state = { accounts: [oldAccount] }
@@ -1306,24 +1305,19 @@ describe('Settings Windows meeting languages', () => {
 
     const user = userEvent.setup()
     render(<Settings />)
-    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
     expect(
-      await screen.findByText(/reconnect Google Calendar and allow AutoDoc/)
+      await screen.findByText('Allow AutoDoc to see your Google calendar list.')
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Reconnect' }))
 
-    expect(await screen.findByRole('checkbox', { name: /Team calendar/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    const team = await screen.findByRole('checkbox', { name: /Team calendar/ })
+    expect(screen.getByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeInTheDocument()
     expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'new-id')
     expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:connect')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Choose calendars' })).toHaveFocus()
-    )
+    await waitFor(() => expect(team).toHaveFocus())
   })
 
   it('never lists a reconnected account twice while the account list refreshes', async () => {
@@ -1370,10 +1364,13 @@ describe('Settings Windows meeting languages', () => {
 
     const user = userEvent.setup()
     render(<Settings />)
-    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
     await user.click(await screen.findByRole('button', { name: 'Reconnect' }))
 
-    expect(await screen.findByText(/can’t see your calendar list/)).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(
+      await within(dialog).findByText('AutoDoc can’t see the calendar list for this account.')
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
   })
 
@@ -1399,7 +1396,7 @@ describe('Settings Windows meeting languages', () => {
 
     const user = userEvent.setup()
     render(<Settings />)
-    await user.click(await screen.findByRole('button', { name: 'Choose calendars' }))
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
     await screen.findByRole('button', { name: 'Reconnect' })
 
     await user.click(screen.getByRole('button', { name: /add microsoft/i }))
@@ -1430,17 +1427,15 @@ describe('Settings Windows meeting languages', () => {
     const wrapped = (message: string): Error =>
       new Error(`Error invoking remote method 'calendar:connect': Error: ${message}`)
 
-    it('offers Add macOS Calendar (local) on a Mac and not on Windows', async () => {
+    it('offers Add macOS Calendar on a Mac and not on Windows', async () => {
       installMockElectronApi({
         ...base,
         'calendar:get-accounts': [],
         'calendar:get-local-sources': { localOutlook: false, macosCalendar: true }
       })
       const mac = render(<Settings />)
-      expect(
-        await screen.findByRole('button', { name: 'Add macOS Calendar (local)' })
-      ).toBeEnabled()
-      expect(screen.queryByRole('button', { name: /local outlook/i })).not.toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Add macOS Calendar' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: /outlook \(classic\)/i })).not.toBeInTheDocument()
       mac.unmount()
 
       installMockElectronApi({
@@ -1449,7 +1444,7 @@ describe('Settings Windows meeting languages', () => {
         'calendar:get-local-sources': { localOutlook: true, macosCalendar: false }
       })
       render(<Settings />)
-      await screen.findByRole('button', { name: /add local outlook/i })
+      await screen.findByRole('button', { name: 'Add Outlook (classic)' })
       expect(screen.queryByRole('button', { name: /macos/i })).not.toBeInTheDocument()
       expect(screen.queryByTestId('macos-calendar-icon')).not.toBeInTheDocument()
       // The whole Calendars section (other Settings text may name macOS for unrelated reasons).
@@ -1457,7 +1452,7 @@ describe('Settings Windows meeting languages', () => {
       expect(section.textContent).not.toMatch(/macos/i)
     })
 
-    it('labels an account without an email "macOS Calendar (local)" with a calendar icon, not "Microsoft account"', async () => {
+    it('labels an account without an email "macOS Calendar" on this Mac with the date tile, not "Microsoft account"', async () => {
       installMockElectronApi({
         ...base,
         'calendar:get-accounts': [macAccount()],
@@ -1466,12 +1461,15 @@ describe('Settings Windows meeting languages', () => {
       })
       render(<Settings />)
 
-      const row = (await screen.findByText('macOS Calendar (local)')).parentElement!
-      expect(within(row).getByTestId('macos-calendar-icon')).toBeInTheDocument()
+      const group = (await screen.findByText('on this Mac')).closest(
+        '[data-testid="calendar-account"]'
+      ) as HTMLElement
+      expect(within(group).getByText('macOS Calendar')).toBeInTheDocument()
+      expect(within(group).getByTestId('macos-calendar-icon')).toBeInTheDocument()
       expect(screen.queryByText('Microsoft account')).not.toBeInTheDocument()
     })
 
-    it('opens the picker by itself when every chosen calendar is gone, and leaves it closed otherwise', async () => {
+    it('opens the sheet by itself when every chosen calendar is gone, and leaves it closed otherwise', async () => {
       const changed = {
         accountId: 'acct-mac',
         provider: 'macos-calendar',
@@ -1494,20 +1492,20 @@ describe('Settings Windows meeting languages', () => {
       const user = userEvent.setup()
       render(<Settings />)
 
-      expect(await screen.findByText('Your calendars changed. Choose again.')).toBeInTheDocument()
-      const toggle = screen.getByRole('button', { name: 'Choose calendars' })
-      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      expect(await within(dialog).findByText('Your calendars changed')).toBeInTheDocument()
+      expect(within(dialog).getByText('Choose again below.')).toBeInTheDocument()
 
       // Closing it again is respected while the same notice stays.
-      await user.click(toggle)
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       await act(async () => {
         api.emit('calendar:status-updated', [changed])
       })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    it('does not reopen a closed picker when a failed sync interrupts the notice, but does for a new occurrence', async () => {
+    it('does not reopen a closed sheet when a failed sync interrupts the notice, but does for a new occurrence', async () => {
       const statusFor = (reason: string) => ({
         accountId: 'acct-mac',
         provider: 'macos-calendar',
@@ -1529,10 +1527,9 @@ describe('Settings Windows meeting languages', () => {
       })
       const user = userEvent.setup()
       render(<Settings />)
-      const toggle = await screen.findByRole('button', { name: 'Choose calendars' })
-      await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
-      await user.click(toggle)
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
       // A temporary failure replaces the notice, then the notice comes back: same occurrence.
       await act(async () => {
@@ -1541,7 +1538,7 @@ describe('Settings Windows meeting languages', () => {
       await act(async () => {
         api.emit('calendar:status-updated', [statusFor('calendars-changed')])
       })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
       // The notice really ended (a good read), and later happens again: a new occurrence.
       await act(async () => {
@@ -1550,10 +1547,10 @@ describe('Settings Windows meeting languages', () => {
       await act(async () => {
         api.emit('calendar:status-updated', [statusFor('calendars-changed')])
       })
-      await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+      expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
     })
 
-    it('keeps the picker closed for a macOS account with no notice', async () => {
+    it('keeps the sheet closed for a macOS account with no notice', async () => {
       installMockElectronApi({
         ...base,
         'calendar:get-accounts': [macAccount()],
@@ -1562,8 +1559,8 @@ describe('Settings Windows meeting languages', () => {
       })
       render(<Settings />)
 
-      const toggle = await screen.findByRole('button', { name: 'Choose calendars' })
-      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(await screen.findByRole('button', { name: /calendars autodoc uses/i })).toBeVisible()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
     it('shows access-off guidance with an Open Privacy Settings button, and clears it when the account resumes', async () => {
@@ -1595,7 +1592,7 @@ describe('Settings Windows meeting languages', () => {
       ).not.toBeInTheDocument()
     })
 
-    it('opens the calendar picker straight after the first connect', async () => {
+    it('opens the calendar sheet straight after the first connect', async () => {
       const connected = macAccount()
       const state = { accounts: [] as (typeof connected)[] }
       installMockElectronApi({
@@ -1626,6 +1623,7 @@ describe('Settings Windows meeting languages', () => {
 
       await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
 
+      expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
       expect(await screen.findByRole('checkbox', { name: /Work/ })).toBeChecked()
     })
 

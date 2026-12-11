@@ -6,16 +6,32 @@ import { supportsCalendarChoice } from '../../services/calendar-provider-labels'
 import { CalendarProviderIcon } from '../CalendarProviderIcon'
 import { OpenCalendarPrivacySettingsButton } from '../OpenCalendarPrivacySettingsButton'
 import { CalendarPicker } from '../CalendarPicker'
-import type { CalendarAccount } from '../../../../shared/types'
+import { describeCalendarAccount } from '../../services/calendar-account-display'
+import { SECONDARY_BUTTON } from '../ui/buttons'
+import { Spinner } from '../ui/Spinner'
+import type { CalendarAccount, CalendarProviderType } from '../../../../shared/types'
+
+const CONNECT_BUTTON =
+  'i18n-btn flex h-11 w-full items-center justify-center gap-2.5 rounded-[10px] bg-ink px-4 text-[14px] font-semibold text-on-ink transition-colors hover:bg-ink-secondary'
+
+/** Replaces an account that was connected again (same provider and address), else adds it. */
+function withAccount(accounts: CalendarAccount[], account: CalendarAccount): CalendarAccount[] {
+  const rest = accounts.filter(
+    (candidate) =>
+      candidate.id !== account.id &&
+      !(candidate.provider === account.provider && candidate.email === account.email)
+  )
+  return [...rest, account]
+}
 
 export function CalendarStep({ onNext }: { onNext: () => void }) {
   const t = useT()
+  // Every connected account that lists calendars gets its rows on the choose step.
+  const [accounts, setAccounts] = useState<CalendarAccount[]>([])
   const [connected, setConnected] = useState(false)
-  // The Google or macOS Calendar account just connected here (or already connected); the picker keeps its defaults unless changed.
-  const [pickerAccount, setPickerAccount] = useState<CalendarAccount | null>(null)
-  const [pickerExpanded, setPickerExpanded] = useState(true)
-  const [reconnected, setReconnected] = useState(false)
-  const [pickerUnavailable, setPickerUnavailable] = useState(false)
+  // Accounts connected again in this step: a still-missing scope then can't be fixed by reconnecting.
+  const [reconnectedIds, setReconnectedIds] = useState<Record<string, boolean>>({})
+  const [unavailableIds, setUnavailableIds] = useState<Record<string, boolean>>({})
   const { localOutlook: localOutlookAvailable, macosCalendar: macosCalendarAvailable } =
     useLocalCalendarSources()
 
@@ -29,21 +45,114 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     onConnected: (account) => {
       setConnected(true)
       if (supportsCalendarChoice(account.provider)) {
-        setPickerAccount(account)
-        setReconnected(true)
-        setPickerExpanded(true)
+        setAccounts((current) => withAccount(current, account))
+        setReconnectedIds((current) => ({ ...current, [account.id]: true }))
       }
     }
   })
   const connecting = connectingProvider !== null
 
   useEffect(() => {
-    window.electronAPI.invoke('calendar:get-accounts').then((accounts) => {
-      if (accounts.length > 0) setConnected(true)
-      const choosable = accounts.find((account) => supportsCalendarChoice(account.provider))
-      if (choosable) setPickerAccount((current) => current ?? choosable)
+    window.electronAPI.invoke('calendar:get-accounts').then((list) => {
+      if (list.length > 0) setConnected(true)
+      const choosable = list.filter((account) => supportsCalendarChoice(account.provider))
+      setAccounts((current) =>
+        choosable.reduce((merged, account) => {
+          const already = merged.some(
+            (candidate) =>
+              candidate.id === account.id ||
+              (candidate.provider === account.provider && candidate.email === account.email)
+          )
+          return already ? merged : [...merged, account]
+        }, current)
+      )
     })
   }, [])
+
+  const choosableAccounts = accounts.filter((account) => supportsCalendarChoice(account.provider))
+  // The question only makes sense while at least one account still offers choices.
+  const askQuestion =
+    choosableAccounts.length > 0 && choosableAccounts.some((account) => !unavailableIds[account.id])
+
+  const connectButtons: {
+    provider: CalendarProviderType
+    label: string
+    waiting: string
+    show: boolean
+  }[] = [
+    {
+      provider: 'macos-calendar',
+      label: t('upcoming.connectMacosCalendarShort'),
+      waiting: t('settings.connectingMacos'),
+      // First on a Mac: it needs no sign-in.
+      show: macosCalendarAvailable
+    },
+    {
+      provider: 'google',
+      label: t('upcoming.connectGoogle'),
+      waiting: t('onboarding.waitingGoogle'),
+      show: true
+    },
+    {
+      provider: 'microsoft',
+      label: t('upcoming.connectMicrosoft'),
+      waiting: t('onboarding.waitingMicrosoft'),
+      show: true
+    },
+    {
+      provider: 'local-outlook',
+      label: t('upcoming.connectLocalOutlookClassic'),
+      waiting: t('settings.connectingLocalOutlook'),
+      show: localOutlookAvailable
+    }
+  ]
+
+  if (connected && askQuestion) {
+    return (
+      <div className="mx-auto w-full max-w-[440px] text-center">
+        <h2 className="mb-1.5 text-[20px] font-bold tracking-[-0.02em] text-ink text-balance">
+          {t('onboarding.calendarsQuestion')}
+        </h2>
+        <p className="mb-5 text-[13px] text-ink-muted text-pretty">
+          {t('onboarding.chooseCalendarsHint')}
+        </p>
+        <div className="mb-5 flex flex-col gap-4 text-left">
+          {choosableAccounts.map((account) => {
+            const { title } = describeCalendarAccount(account, t)
+            return (
+              <section key={account.id} className="flex flex-col gap-2">
+                <h3 className="flex min-w-0 items-center gap-2 px-1 text-[12px] font-medium text-ink-muted">
+                  <CalendarProviderIcon provider={account.provider} />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+                </h3>
+                <CalendarPicker
+                  account={account}
+                  onReconnect={() => handleConnect(account.provider)}
+                  reconnected={reconnectedIds[account.id] === true}
+                  reconnecting={connecting}
+                  reconnectError={connectError}
+                  showCount={false}
+                  onUnavailableChange={(unavailable) =>
+                    setUnavailableIds((current) =>
+                      (current[account.id] === true) === unavailable
+                        ? current
+                        : { ...current, [account.id]: unavailable }
+                    )
+                  }
+                />
+              </section>
+            )
+          })}
+        </div>
+        <button
+          onClick={onNext}
+          className="i18n-btn h-11 w-full rounded-[10px] bg-sage px-8 text-[14px] font-semibold text-on-brand transition-opacity hover:opacity-90"
+        >
+          {t('onboarding.continue')}
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="text-center">
@@ -61,88 +170,48 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
       </p>
 
       {connected ? (
-        <>
-          {pickerAccount && (
-            <div className="max-w-[360px] mx-auto mb-6 text-left">
-              {!pickerUnavailable && (
-                <>
-                  <h3 className="text-[13px] font-semibold text-ink mb-1">
-                    {t('onboarding.chooseCalendarsTitle')}
-                  </h3>
-                  <p className="text-[12px] text-ink-muted mb-2">
-                    {t('onboarding.chooseCalendarsHint')}
-                  </p>
-                </>
-              )}
-              <CalendarPicker
-                account={pickerAccount}
-                onReconnect={() => handleConnect(pickerAccount.provider)}
-                expanded={pickerExpanded}
-                onExpandedChange={setPickerExpanded}
-                reconnected={reconnected}
-                reconnecting={connecting}
-                reconnectError={connectError}
-                indent={false}
-                onUnavailableChange={setPickerUnavailable}
-              />
-            </div>
-          )}
-          <button
-            onClick={onNext}
-            className="i18n-btn px-8 py-3 bg-sage text-on-brand rounded-[10px] text-[14px] font-semibold hover:opacity-90 transition-opacity"
-          >
-            {t('onboarding.continue')}
-          </button>
-        </>
+        <button
+          onClick={onNext}
+          className="i18n-btn px-8 py-3 bg-sage text-on-brand rounded-[10px] text-[14px] font-semibold hover:opacity-90 transition-opacity"
+        >
+          {t('onboarding.continue')}
+        </button>
       ) : (
         <>
-          <div className="flex flex-col gap-2 items-center">
-            {macosCalendarAvailable && (
-              // First on a Mac: it needs no sign-in.
-              <button
-                onClick={() => handleConnect('macos-calendar')}
-                disabled={connecting}
-                className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
-              >
-                <CalendarProviderIcon provider="macos-calendar" size={18} />
-                {connecting ? t('settings.connecting') : t('upcoming.connectMacosCalendar')}
-              </button>
-            )}
-            <button
-              onClick={() => handleConnect('google')}
-              disabled={connecting}
-              className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
-            >
-              <CalendarProviderIcon provider="google" size={18} />
-              {connecting ? t('settings.connecting') : t('upcoming.connectGoogle')}
-            </button>
-            <button
-              onClick={() => handleConnect('microsoft')}
-              disabled={connecting}
-              className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
-            >
-              <CalendarProviderIcon provider="microsoft" size={18} />
-              {connecting ? t('settings.connecting') : t('upcoming.connectMicrosoft')}
-            </button>
-            {localOutlookAvailable && (
-              <button
-                onClick={() => handleConnect('local-outlook')}
-                disabled={connecting}
-                className="i18n-btn flex items-center justify-center gap-2.5 px-8 py-3 bg-ink text-on-ink rounded-[10px] text-[14px] font-semibold hover:bg-ink-secondary transition-colors disabled:opacity-50 w-full max-w-72"
-              >
-                <CalendarProviderIcon provider="local-outlook" size={18} />
-                {connecting ? t('settings.connecting') : t('upcoming.connectLocalOutlook')}
-              </button>
-            )}
+          <div className="mx-auto flex w-full max-w-[440px] flex-col items-center gap-2">
+            {connectButtons
+              .filter((button) => button.show)
+              .map((button) => {
+                const pressed = connectingProvider === button.provider
+                return (
+                  <button
+                    key={button.provider}
+                    onClick={() => handleConnect(button.provider)}
+                    disabled={connecting}
+                    aria-busy={pressed}
+                    className={`${CONNECT_BUTTON} ${pressed ? '' : 'disabled:opacity-40'}`}
+                  >
+                    {pressed ? (
+                      <>
+                        <Spinner />
+                        {button.waiting}
+                      </>
+                    ) : (
+                      <>
+                        <CalendarProviderIcon provider={button.provider} size={18} />
+                        {button.label}
+                      </>
+                    )}
+                  </button>
+                )
+              })}
             {connecting && (
-              <button
-                onClick={cancelConnect}
-                className="i18n-btn px-4 py-2 text-[13px] font-medium text-ink-muted hover:text-ink transition-colors"
-              >
+              <button onClick={cancelConnect} className={`${SECONDARY_BUTTON} mt-1`}>
                 {t('common.cancel')}
               </button>
             )}
           </div>
+          {/* TODO(P5): render connect errors through the shared connect-error helper (Alert) once it is merged. */}
           {connectError && (
             <div
               role="alert"
