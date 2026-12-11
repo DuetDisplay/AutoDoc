@@ -15,6 +15,11 @@ export interface MeetingRowProps {
   disabled?: boolean
   /** When given the row renders as a `<button>`. */
   onClick?: () => void
+  /** For a roving tab stop in a group of rows. */
+  tabIndex?: number
+  onFocus?: () => void
+  /** Dimmed and announced as disabled, but still focusable (a pick is in flight). */
+  ariaDisabled?: boolean
   className?: string
 }
 
@@ -28,11 +33,14 @@ export function MeetingRow({
   selected = false,
   disabled = false,
   onClick,
+  tabIndex,
+  onFocus,
+  ariaDisabled = false,
   className = ''
 }: MeetingRowProps): ReactElement {
   const classes = `flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border px-2.5 py-[9px] text-left ${
     selected ? 'border-sage bg-sage-light' : 'border-border-subtle bg-bg-accent'
-  } ${disabled ? 'opacity-50' : ''} ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
+  } ${disabled || ariaDisabled ? 'opacity-50' : ''} ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
   const content = (
     <>
       <span
@@ -60,7 +68,15 @@ export function MeetingRow({
   )
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} disabled={disabled} className={classes}>
+      <button
+        type="button"
+        onClick={onClick}
+        onFocus={onFocus}
+        tabIndex={tabIndex}
+        aria-disabled={ariaDisabled || undefined}
+        disabled={disabled}
+        className={classes}
+      >
         {content}
       </button>
     )
@@ -92,6 +108,9 @@ export interface NoneMeetingRowProps {
   title: string
   hint: string
   onClick?: () => void
+  tabIndex?: number
+  onFocus?: () => void
+  ariaDisabled?: boolean
   disabled?: boolean
   className?: string
 }
@@ -101,11 +120,14 @@ export function NoneMeetingRow({
   title,
   hint,
   onClick,
+  tabIndex,
+  onFocus,
+  ariaDisabled = false,
   disabled = false,
   className = ''
 }: NoneMeetingRowProps): ReactElement {
   const classes = `flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-border-strong bg-transparent px-2.5 py-[9px] text-left ${
-    disabled ? 'opacity-50' : ''
+    disabled || ariaDisabled ? 'opacity-50' : ''
   } ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
   const content = (
     <>
@@ -124,7 +146,15 @@ export function NoneMeetingRow({
     </>
   )
   return onClick ? (
-    <button type="button" onClick={onClick} disabled={disabled} className={classes}>
+    <button
+      type="button"
+      onClick={onClick}
+      onFocus={onFocus}
+      tabIndex={tabIndex}
+      aria-disabled={ariaDisabled || undefined}
+      disabled={disabled}
+      className={classes}
+    >
       {content}
     </button>
   ) : (

@@ -100,9 +100,11 @@ const {
   hideNotificationWindow,
   onNotificationActivationSuppressionChange,
   resetNotificationActivationSuppressionForTests,
+  safeChoiceColor,
   shouldSuppressNotificationActivation,
   showNotificationWindow
 } = await import('../notification-window')
+const { ACCOUNT_COLOR_TOKENS } = await import('../../shared/calendar-labels')
 const { beginShutdown, cancelShutdown } = await import('../services/shutdown-state')
 const { setMainUiLanguage } = await import('../services/ui-locale')
 const { translate } = await import('../../shared/i18n')
@@ -619,6 +621,7 @@ describe('notification window meeting chooser', () => {
       provider: 'google' as const
     })),
     noneLabel: 'None of these',
+    noneHint: 'Keep recording without a calendar meeting',
     groupLabel: 'Meetings in progress'
   })
   const pageOf = (index = 0): string =>
@@ -675,55 +678,118 @@ describe('notification window meeting chooser', () => {
     expect(page).not.toContain('id="primary-action"')
   })
 
-  it('draws the title of each rich item, adding the time only to identical titles', () => {
-    const item = (title: string, time: string) => ({
+  it('draws each meeting as a row: colour bar, title, time range, provider icon and calendar', () => {
+    const item = (title: string, time: string, label: string, color: string | null) => ({
       title,
       time,
-      label: 'Work',
-      color: '#336699',
-      provider: 'google' as const
-    })
-    showTestNotification({
-      kind: 'meeting-detection',
-      choices: {
-        items: [item('Sync', '2:00 – 2:30 PM'), item('Sync', '2:15 – 3:00 PM'), item('Solo', '')],
-        noneLabel: 'None of these',
-        groupLabel: 'Meetings in progress'
-      },
-      onChoice: vi.fn()
-    })
-    const page = pageOf()
-    expect(page).toContain('<span class="choice-label">Sync · 2:00 – 2:30 PM</span>')
-    expect(page).toContain('<span class="choice-label">Sync · 2:15 – 3:00 PM</span>')
-    expect(page).toContain('<span class="choice-label">Solo</span>')
-  })
-
-  it('compares titles without case, and never repeats the time for an untitled meeting', () => {
-    const item = (title: string, time: string) => ({
-      title,
-      time,
-      label: '',
-      color: null,
+      label,
+      color,
       provider: 'google' as const
     })
     showTestNotification({
       kind: 'meeting-detection',
       choices: {
         items: [
-          item('Sync', '1:00 PM'),
-          item('sync', '2:00 PM'),
-          item('3:00 PM', '3:00 PM'),
-          item('3:00 PM', '3:00 PM')
+          item('Sync', '2:00 – 2:30 PM', 'Work', '#336699'),
+          item('Sync', '2:15 – 3:00 PM', 'Home', 'var(--color-clay)'),
+          item('Solo', '', '', null)
         ],
         noneLabel: 'None of these',
+        noneHint: 'Keep recording without a calendar meeting',
+        groupLabel: 'Meetings in progress'
+      },
+      onChoice: vi.fn()
+    })
+    const page = pageOf()
+    // Two meetings with the same title are told apart by their own time line.
+    expect(page).toContain('<span class="ctime">2:00 – 2:30 PM</span>')
+    expect(page).toContain('<span class="ctime">2:15 – 3:00 PM</span>')
+    expect(page).toContain('<span class="clabel">Work</span>')
+    expect(page).toContain('<span class="clabel">Home</span>')
+    expect(page).toContain('style="background:#336699"')
+    expect(page).toContain('style="background:var(--color-clay)"')
+    expect(page).toContain('<svg width="13" height="13" viewBox="0 0 24 24" fill="none"')
+    // No calendar or time known: no source and no time line, a neutral bar.
+    const solo = page.slice(page.indexOf('>Solo<'), page.indexOf('data-index="-1"'))
+    expect(solo).not.toContain('csrc')
+    expect(solo).not.toContain('class="ctime"')
+    expect(page).toContain('cbar cbar-none')
+    // The dashed None row: mic tile, title and hint.
+    expect(page).toContain('class="btn-choice btn-choice-none"')
+    expect(page).toContain('<span class="mic"')
+    expect(page).toContain('id="choice-none-hint">Keep recording without a calendar meeting</span>')
+  })
+
+  it('draws a colour only when it is a validated hex colour or an app colour token', () => {
+    const hostile = [
+      'red; background: url(x)',
+      '#12345',
+      '#12345g',
+      '" onmouseover="alert(1)',
+      'var(--color-evil)',
+      'var(--color-sage); x:y'
+    ]
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: {
+        items: [
+          ...hostile.map((color) => ({
+            title: 'T',
+            time: '',
+            label: '',
+            color,
+            provider: 'google' as const
+          })),
+          { title: 'Upper', time: '', label: '', color: '#ABCDEF', provider: 'google' as const }
+        ],
+        noneLabel: 'None of these',
+        noneHint: 'Keep recording without a calendar meeting',
         groupLabel: 'Meetings'
       },
       onChoice: vi.fn()
     })
     const page = pageOf()
-    expect(page).toContain('<span class="choice-label">Sync · 1:00 PM</span>')
-    expect(page).toContain('<span class="choice-label">sync · 2:00 PM</span>')
-    expect(page).not.toContain('3:00 PM · 3:00 PM')
+    // Only the first three rows are drawn; none of them has a style attribute.
+    const body = page.slice(page.indexOf('<body>'))
+    expect(body).not.toContain('style=')
+    expect(safeChoiceColor('#ABCDEF')).toBe('#abcdef')
+    for (const token of ACCOUNT_COLOR_TOKENS) expect(safeChoiceColor(token)).toBe(token)
+    for (const color of [...hostile, null, undefined, 5]) expect(safeChoiceColor(color)).toBeNull()
+  })
+
+  it('defines the six app colour tokens for the light and the dark banner', () => {
+    showTestNotification({ choices: choices(['a']), onChoice: vi.fn() })
+    const page = pageOf()
+    const dark = page.slice(page.indexOf('.toast.dark {\n    --color-sage'))
+    expect(page).toContain('--color-sage: #4a6b4e;')
+    expect(dark).toContain('--color-sage: #8fb392;')
+    for (const name of ['clay', 'dusk', 'mist', 'beta-blue', 'beta-orange']) {
+      expect(page.match(new RegExp(`--color-${name}:`, 'g'))).toHaveLength(2)
+    }
+  })
+
+  it('escapes the calendar label and shows the macOS tile with the day of the month', () => {
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: {
+        items: [
+          {
+            title: 'A',
+            time: '1:00 PM',
+            label: '<b>x</b>"',
+            color: null,
+            provider: 'macos-calendar'
+          }
+        ],
+        noneLabel: 'None of these',
+        noneHint: 'Keep recording without a calendar meeting',
+        groupLabel: 'Meetings'
+      },
+      onChoice: vi.fn()
+    })
+    const page = pageOf()
+    expect(page).toContain('<span class="clabel">&lt;b&gt;x&lt;/b&gt;&quot;</span>')
+    expect(page).toContain(`>${new Date().getDate()}</text>`)
   })
 
   it('offers at most three meetings', () => {
@@ -838,6 +904,7 @@ describe('notification window meeting chooser', () => {
         body: 'Wähle eines aus.',
         primaryActionLabel: '',
         noneLabel: 'Keines davon',
+        noneHint: 'Aufnahme ohne Kalendertermin fortsetzen',
         groupLabel: 'Laufende Meetings'
       })
     })
@@ -849,6 +916,7 @@ describe('notification window meeting chooser', () => {
         title: 'Welches Meeting ist das?',
         body: 'Wähle eines aus.',
         noneLabel: 'Keines davon',
+        noneHint: 'Aufnahme ohne Kalendertermin fortsetzen',
         groupLabel: 'Laufende Meetings'
       })
     )

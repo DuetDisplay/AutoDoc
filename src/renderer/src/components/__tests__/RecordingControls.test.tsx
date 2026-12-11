@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RecordingControls } from '../RecordingControls'
 import { useRecordingPickerStore } from '../../stores/recording-picker'
@@ -460,12 +460,18 @@ describe('RecordingControls: which meeting is this?', () => {
       id: 'a',
       title: 'Synthetic alpha',
       startTime: Date.UTC(2026, 2, 26, 15, 0),
+      endTime: Date.UTC(2026, 2, 26, 15, 30),
+      provider: 'google' as const,
+      calendarLabel: 'Synthetic work',
+      calendarColor: '#336699',
       meetingUrl: null
     },
     {
       id: 'b',
       title: 'Synthetic beta',
       startTime: Date.UTC(2026, 2, 26, 15, 30),
+      endTime: Date.UTC(2026, 2, 26, 16, 0),
+      provider: 'macos-calendar' as const,
       meetingUrl: 'https://us02web.zoom.us/j/1'
     }
   ]
@@ -515,7 +521,7 @@ describe('RecordingControls: which meeting is this?', () => {
     expect(buttons.map((button) => button.textContent)).toEqual([
       expect.stringContaining('Synthetic alpha'),
       expect.stringContaining('Synthetic beta'),
-      'None of these',
+      'None of theseKeep recording without a calendar meeting',
       'Cancel'
     ])
     expect(dialog).toHaveAttribute('aria-modal', 'true')
@@ -523,6 +529,28 @@ describe('RecordingControls: which meeting is this?', () => {
     // The window list comes after the answer.
     expect(screen.queryByText('Zoom Meeting')).not.toBeInTheDocument()
     expect(onStart).not.toHaveBeenCalled()
+  })
+
+  it('draws rows with the time range, calendar label and colour bar, and the None hint', async () => {
+    main({ current: () => answer() })
+    renderControls()
+    await record()
+    await chooser()
+    const dialog = screen.getByRole('dialog', { name: 'Which meeting is this?' })
+    const [alpha, beta, none] = within(dialog)
+      .getAllByRole('button')
+      .filter((button) => button.textContent !== 'Cancel')
+    // One range ("3:00 – 3:30 PM" in some form), not a lone start time, and never a date.
+    expect(alpha.textContent).toMatch(/\d{1,2}:\d{2}.*–.*\d{1,2}:\d{2}/)
+    expect(alpha).toHaveTextContent('Synthetic work')
+    expect(within(alpha).getByTestId('meeting-row-bar')).toHaveStyle({
+      backgroundColor: '#336699'
+    })
+    // No stamped label: no source, and the neutral bar.
+    expect(beta.textContent).toMatch(/\d{1,2}:\d{2}.*–.*\d{1,2}:\d{2}/)
+    expect(within(beta).getByTestId('meeting-row-bar')).toHaveClass('bg-ink-faint')
+    expect(none).toHaveTextContent('Keep recording without a calendar meeting')
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   })
 
   it('asks main and lists windows in parallel, never one after the other', async () => {
@@ -656,7 +684,7 @@ describe('RecordingControls: which meeting is this?', () => {
     main({ current: () => answer(), picked: () => ({ accepted: true }) })
     const onStart = renderControls()
     await record()
-    await userEvent.click(await screen.findByRole('button', { name: 'None of these' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^None of these/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Notes' }))
     expect(calls('detection:meeting-picked')).toEqual([
       ['detection:meeting-picked', { key: 'ambiguous:a|b', eventId: null }]
@@ -941,7 +969,7 @@ describe('RecordingControls: which meeting is this?', () => {
           />
         )
         await record()
-        await userEvent.click(await screen.findByRole('button', { name: 'None of these' }))
+        await userEvent.click(await screen.findByRole('button', { name: /^None of these/ }))
         await userEvent.click(await screen.findByRole('button', { name: /Zoom Meeting/ }))
         expect(onStart).toHaveBeenCalledWith(
           'window:1',

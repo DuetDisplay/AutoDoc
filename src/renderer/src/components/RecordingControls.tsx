@@ -16,6 +16,10 @@ import type {
   RecordingTrackingContext
 } from '../../../shared/types'
 import { dateLocaleForUiLanguage } from '../../../shared/ui-language'
+import { formatTimeRange } from '../../../shared/time-range'
+import { CalendarProviderIcon } from './CalendarProviderIcon'
+import { MeetingRow, NoneMeetingRow } from './ui/MeetingRow'
+import { SECONDARY_BUTTON } from './ui/buttons'
 import { useCalendarStore } from '../stores/calendar'
 import {
   useRecordingPickerStore,
@@ -156,9 +160,6 @@ function MeetingStep({ choice, disabled, onPick }: MeetingStepProps): ReactEleme
     buttons[next]?.focus()
   }
 
-  const itemClass =
-    'flex items-center gap-3 p-2 rounded-lg hover:bg-bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage transition-colors text-left aria-disabled:opacity-50'
-
   return (
     <div
       ref={groupRef}
@@ -167,40 +168,39 @@ function MeetingStep({ choice, disabled, onPick }: MeetingStepProps): ReactEleme
       onKeyDown={move}
       className="flex flex-col gap-1.5"
     >
-      {choice.candidates.map((candidate, index) => (
-        <button
-          key={candidate.id}
-          type="button"
-          aria-disabled={disabled || undefined}
-          tabIndex={index === activeIndex ? 0 : -1}
-          onFocus={() => setActiveIndex(index)}
-          onClick={() => {
-            if (!disabled) onPick(candidate)
-          }}
-          className={itemClass}
-        >
-          <span className="flex flex-col flex-1 min-w-0">
-            <span className="i18n-ellipsis text-[12px] text-ink" title={candidate.title}>
-              {candidate.title}
-            </span>
-            <span className="text-[10px] text-ink-faint">
-              {timeFormat.format(new Date(candidate.startTime))}
-            </span>
-          </span>
-        </button>
-      ))}
-      <button
-        type="button"
-        aria-disabled={disabled || undefined}
+      {choice.candidates.map((candidate, index) => {
+        const time = formatTimeRange(timeFormat, candidate.startTime, candidate.endTime)
+        return (
+          <MeetingRow
+            key={candidate.id}
+            title={candidate.title.trim() || time}
+            time={time}
+            color={candidate.calendarColor ?? null}
+            sourceIcon={
+              candidate.calendarLabel ? (
+                <CalendarProviderIcon provider={candidate.provider} size={13} />
+              ) : undefined
+            }
+            sourceLabel={candidate.calendarLabel}
+            ariaDisabled={disabled}
+            tabIndex={index === activeIndex ? 0 : -1}
+            onFocus={() => setActiveIndex(index)}
+            onClick={() => {
+              if (!disabled) onPick(candidate)
+            }}
+          />
+        )
+      })}
+      <NoneMeetingRow
+        title={t('recording.noneOfTheseMeetings')}
+        hint={t('recording.noneOfTheseMeetingsHint')}
+        ariaDisabled={disabled}
         tabIndex={activeIndex === count - 1 ? 0 : -1}
         onFocus={() => setActiveIndex(count - 1)}
         onClick={() => {
           if (!disabled) onPick(null)
         }}
-        className={itemClass}
-      >
-        <span className="text-[12px] text-ink">{t('recording.noneOfTheseMeetings')}</span>
-      </button>
+      />
     </div>
   )
 }
@@ -257,7 +257,7 @@ export function RecordingControls({
     closePicker
   } = useRecordingPickerStore()
   const generation = useRecordingPickerStore((state) => state.generation)
-  const placement = useAnchoredPopover(showPicker, triggerRef, 320, 384)
+  const placement = useAnchoredPopover(showPicker, triggerRef, step === 'meeting' ? 400 : 320, 384)
   useEffect(() => {
     mountedRef.current = true
     return () => {
@@ -593,20 +593,30 @@ export function RecordingControls({
               aria-labelledby={pickerTitleId}
               aria-describedby={step === 'meeting' && subtitleKey ? pickerBodyId : undefined}
               style={placement}
-              className="fixed z-50 bg-bg-card border border-border rounded-xl shadow-lg p-3 overflow-y-auto"
+              className={`fixed z-50 bg-bg-card border border-border rounded-xl shadow-lg overflow-y-auto ${
+                step === 'meeting' ? 'p-4' : 'p-3'
+              }`}
             >
               <p
                 ref={headingRef}
                 id={pickerTitleId}
                 tabIndex={-1}
-                className="text-[11px] font-medium text-ink-muted mb-1 text-pretty [overflow-wrap:anywhere] focus:outline-none"
+                className={`text-pretty [overflow-wrap:anywhere] focus:outline-none ${
+                  step === 'meeting'
+                    ? 'text-[15px] font-semibold text-ink mb-0.5'
+                    : 'text-[11px] font-medium text-ink-muted mb-1'
+                }`}
               >
                 {t(titleKey)}
               </p>
               {subtitleKey && (
                 <p
                   id={pickerBodyId}
-                  className="text-[10px] text-ink-faint mb-2 text-pretty [overflow-wrap:anywhere]"
+                  className={`text-pretty [overflow-wrap:anywhere] ${
+                    step === 'meeting'
+                      ? 'text-[12px] text-ink-muted mb-3'
+                      : 'text-[10px] text-ink-faint mb-2'
+                  }`}
                 >
                   {t(subtitleKey)}
                 </p>
@@ -619,12 +629,8 @@ export function RecordingControls({
                     disabled={pickInFlight === generation}
                     onPick={(candidate) => void handleMeetingPick(candidate)}
                   />
-                  <div className="flex justify-end mt-2">
-                    <button
-                      type="button"
-                      onClick={handleCancelButton}
-                      className="text-[11px] text-ink-muted px-2 py-1 rounded-md hover:bg-bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage transition-colors"
-                    >
+                  <div className="flex justify-end mt-3">
+                    <button type="button" onClick={handleCancelButton} className={SECONDARY_BUTTON}>
                       {t('common.cancel')}
                     </button>
                   </div>

@@ -57,4 +57,26 @@ describe('NoneMeetingRow', () => {
     await user.click(btn)
     expect(onClick).toHaveBeenCalledTimes(1)
   })
+
+  it('supports a roving tab stop and a focusable aria-disabled state', async () => {
+    const onFocus = vi.fn()
+    render(
+      <>
+        <MeetingRow title="A" time="1:00 PM" onClick={() => {}} tabIndex={-1} ariaDisabled />
+        <NoneMeetingRow
+          title="None"
+          hint="Keep recording"
+          onClick={() => {}}
+          tabIndex={0}
+          onFocus={onFocus}
+        />
+      </>
+    )
+    const row = screen.getByRole('button', { name: /^A/ })
+    expect(row).toHaveAttribute('tabindex', '-1')
+    expect(row).toHaveAttribute('aria-disabled', 'true')
+    expect(row).not.toBeDisabled()
+    screen.getByRole('button', { name: /^None/ }).focus()
+    expect(onFocus).toHaveBeenCalledTimes(1)
+  })
 })

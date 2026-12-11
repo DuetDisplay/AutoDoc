@@ -230,6 +230,7 @@ export const en = {
   'calendar.providerMacos': 'macOS Calendar',
   'calendar.onThisPc': 'on this PC',
   'calendar.onThisMac': 'on this Mac',
+  'recording.noneOfTheseMeetingsHint': 'Keep recording without a calendar meeting',
   'upcoming.recurring': 'Recurring',
   'upcoming.autoRecording': 'Auto-recording',
   'upcoming.autoRecordingSeries': 'Auto-recording series',

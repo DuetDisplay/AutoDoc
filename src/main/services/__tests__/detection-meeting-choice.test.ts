@@ -154,7 +154,10 @@ describe('DetectionService meeting choice', () => {
       expect(shown()[0]).toMatchObject({
         kind: 'meeting-detection',
         suppressAppActivationWhileVisible: true,
-        choices: { items: expect.any(Array) }
+        choices: {
+          items: expect.any(Array),
+          noneHint: 'Keep recording without a calendar meeting'
+        }
       })
       expect(shown()[0].choices.items).toHaveLength(2)
       // Mouse-only like every banner: it never asks for key focus.
