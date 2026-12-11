@@ -351,7 +351,8 @@ export class CalendarManager {
       // the account. This is the last point where cancelling is safe: nothing below awaits before
       // the replace starts, and once an old account is disconnected the replace is committed
       // (a cancel then would leave neither the old account nor the new one).
-      if (this.cancelledAttemptId === attemptId) {
+      // A cancel covers every attempt up to the current one, including superseded ones.
+      if (attemptId <= this.cancelledAttemptId) {
         // Drop what the provider stored for the new account, unless that id is a saved account.
         if (!this.accounts.some((existing) => existing.id === account.id)) {
           await provider.disconnect(account.id).catch((err) => {

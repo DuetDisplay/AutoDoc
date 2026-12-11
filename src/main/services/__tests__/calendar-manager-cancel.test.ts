@@ -99,4 +99,43 @@ describe('CalendarManager cancelling a connection', () => {
     finish()
     await expect(connecting).resolves.toMatchObject({ id: 'new' })
   })
+
+  it('saves nothing from a superseded attempt when its replacement is then cancelled', async () => {
+    store.set('accounts', [])
+    const cm = new CalendarManager({
+      savedEvents: new FakeSavedEvents() as unknown as SavedCalendarEventsStore
+    })
+    const finishers: Array<() => void> = []
+    const accounts = [google('first', 'a@example.test'), google('second', 'b@example.test')]
+    let call = 0
+    const provider = {
+      providerType: 'google',
+      connect: vi.fn(async () => {
+        const account = accounts[call++]
+        await new Promise<void>((resolve) => finishers.push(resolve))
+        return account
+      }),
+      disconnect: vi.fn(async () => undefined),
+      cancelConnect: vi.fn(),
+      fetchUpcomingEvents: vi.fn(async () => []),
+      fetchRecentEvents: vi.fn(async () => [])
+    }
+    ;(cm as unknown as { providers: Map<string, unknown> }).providers.set('google', provider)
+    await cm.initialize()
+
+    const first = cm.connect('google')
+    const firstOutcome = expect(first).rejects.toThrow(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+    await vi.waitFor(() => expect(finishers).toHaveLength(1))
+    const second = cm.connect('google')
+    const secondOutcome = expect(second).rejects.toThrow(CALENDAR_CONNECTION_CANCELLED_MESSAGE)
+    await vi.waitFor(() => expect(finishers).toHaveLength(2))
+    await cm.cancelConnect()
+    finishers[0]()
+    finishers[1]()
+    await firstOutcome
+    await secondOutcome
+
+    expect(store.get('accounts')).toEqual([])
+    expect(provider.disconnect).toHaveBeenCalledWith('first')
+  })
 })
