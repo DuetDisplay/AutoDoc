@@ -41,6 +41,13 @@ vi.mock('./hooks/useRecording', () => ({
   })
 }))
 
+const analyticsMocks = vi.hoisted(() => ({ trackEvent: vi.fn(), trackFirstEventOnce: vi.fn() }))
+vi.mock('./services/analytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/analytics')>()),
+  trackEvent: analyticsMocks.trackEvent,
+  trackFirstEventOnce: analyticsMocks.trackFirstEventOnce
+}))
+
 vi.mock('./components/Sidebar', () => ({
   Sidebar: () => <div>Sidebar</div>
 }))
@@ -992,6 +999,52 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(window.location.hash).toBe('#/settings')
+    })
+  })
+
+  describe('notes analytics', () => {
+    async function renderApp() {
+      const api = installMockElectronApi({
+        'prefs:get-onboarding-complete': true,
+        'prefs:get-analytics-consent': false,
+        'calendar:get-accounts': [],
+        'calendar:get-events': [],
+        'recording:list': []
+      })
+      render(<App />)
+      expect(await screen.findByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
+      analyticsMocks.trackEvent.mockClear()
+      analyticsMocks.trackFirstEventOnce.mockClear()
+      return api
+    }
+
+    it('reports a generated meeting once its notes are complete', async () => {
+      const api = await renderApp()
+      act(() => {
+        api.emit('segmentation:status-changed', { meetingId: 'm1', status: 'segmenting' })
+        api.emit('segmentation:status-changed', { meetingId: 'm1', status: 'complete' })
+      })
+      const events = analyticsMocks.trackEvent.mock.calls.map((call) => call[0])
+      expect(events).toContain('notes_generated')
+    })
+
+    it('does not report generation or failure for an interrupted status restatement', async () => {
+      const api = await renderApp()
+      act(() => {
+        api.emit('segmentation:status-changed', {
+          meetingId: 'm2',
+          status: 'complete',
+          interrupted: true
+        })
+        api.emit('segmentation:status-changed', {
+          meetingId: 'm3',
+          status: 'failed',
+          errorCode: 'llm-empty-output',
+          interrupted: true
+        })
+      })
+      expect(analyticsMocks.trackEvent).not.toHaveBeenCalled()
+      expect(analyticsMocks.trackFirstEventOnce).not.toHaveBeenCalled()
     })
   })
 })

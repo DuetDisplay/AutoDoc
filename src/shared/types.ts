@@ -616,6 +616,8 @@ export interface SegmentationStatusPayload {
   userReason?: string
   notesLayout?: 'v1' | 'v2'
   groupingFallback?: boolean
+  /** Only restates the status on disk after a job was interrupted; no notes work happened. */
+  interrupted?: true
 }
 
 export type SegmentationActivity = 'waiting-for-local-ai'

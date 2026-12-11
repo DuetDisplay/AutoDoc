@@ -497,9 +497,11 @@ export class SegmentationService {
           meetingId
         })
         // Not re-queued: waiting for readiness rejects at once while Ollama is stopped, so a
-        // retry here would spin. Show the status on disk (a regenerate keeps its existing notes);
-        // the next scan resumes the job.
-        if (!shuttingDown) this.broadcastStatus(meetingId, await this.getStatusOnDisk(meetingId))
+        // retry here would spin. Show the status on disk (a regenerate keeps its existing
+        // notes). The next pending scan resumes the job only if the files say it is pending; if
+        // they say complete, or failed beyond its retries, the request is dropped and the user
+        // must ask again.
+        if (!shuttingDown) await this.broadcastInterruptedStatus(meetingId)
       } else {
         await this.markFailed(meetingId, error, dirSnapshot)
       }
@@ -1545,6 +1547,20 @@ export class SegmentationService {
     })
   }
 
+  /** Restates the on-disk status without implying that any notes work ran. */
+  private async broadcastInterruptedStatus(meetingId: string): Promise<void> {
+    const status = await this.getStatusOnDisk(meetingId)
+    const error =
+      status === 'failed' || status === 'no-notes'
+        ? await this.readErrorFile(join(this.recordingsBaseDir, meetingId, 'segments.error'))
+        : null
+    this.broadcastStatus(meetingId, status, undefined, error?.errorCode, {
+      userReason: error?.userReason,
+      memoryFailure: error ? memoryFailureFromError(error.error) : undefined,
+      interrupted: true
+    })
+  }
+
   private async readErrorFile(errorPath: string): Promise<PersistedSegmentationError | null> {
     try {
       const raw = await readFile(errorPath, 'utf-8')
@@ -1662,6 +1678,7 @@ export class SegmentationService {
       memoryFailure?: MemoryFailure
       notesLayout?: 'v1' | 'v2'
       groupingFallback?: boolean
+      interrupted?: true
     }
   ): void {
     if (status !== 'segmenting' && this.activeJobId === meetingId) {
@@ -1684,7 +1701,8 @@ export class SegmentationService {
       userReason: extras?.userReason,
       memoryFailure: status === 'failed' ? extras?.memoryFailure : undefined,
       notesLayout: extras?.notesLayout,
-      groupingFallback: extras?.groupingFallback
+      groupingFallback: extras?.groupingFallback,
+      interrupted: extras?.interrupted
     }
     for (const win of windows) {
       win.webContents.send('segmentation:status-changed', payload)

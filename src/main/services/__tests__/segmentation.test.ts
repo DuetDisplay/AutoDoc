@@ -1877,6 +1877,8 @@ describe('SegmentationService', () => {
     afterEach(() => {
       cancelShutdown()
       fsMock.access.mockReset()
+      fsMock.readFile.mockReset()
+      fsMock.stat.mockReset()
     })
 
     async function runFailingJob(error: Error): Promise<ReturnType<typeof vi.spyOn>> {
@@ -1933,6 +1935,48 @@ describe('SegmentationService', () => {
       vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
       await runFailingJob(createOllamaStartCancelledError())
       expect(statusSends(send)).toEqual(['complete'])
+    })
+
+    it('marks the restated status interrupted and carries the persisted failure', async () => {
+      const persisted = JSON.stringify({
+        error: 'Notes generation produced no accepted items',
+        errorCode: 'llm-empty-output',
+        retries: 1,
+        status: 'failed',
+        userReason: 'No notes were generated.'
+      })
+      fsMock.access.mockResolvedValue(undefined)
+      fsMock.readFile.mockImplementation(async (path) => {
+        if (String(path).endsWith('segments.error')) return persisted
+        throw new Error('ENOENT')
+      })
+      fsMock.stat.mockImplementation((async (path: unknown) => ({
+        mtimeMs: String(path).endsWith('segments.error') ? 200 : 100
+      })) as any)
+      const send = vi.fn()
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
+      await runFailingJob(createOllamaStartCancelledError())
+      expect(send).toHaveBeenCalledWith(
+        'segmentation:status-changed',
+        expect.objectContaining({
+          meetingId: 'm1',
+          status: 'failed',
+          errorCode: 'llm-empty-output',
+          userReason: 'No notes were generated.',
+          interrupted: true
+        })
+      )
+    })
+
+    it('marks every other restated status interrupted too', async () => {
+      fsMock.access.mockRejectedValue(new Error('ENOENT'))
+      const send = vi.fn()
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
+      await runFailingJob(createOllamaStartCancelledError())
+      expect(send).toHaveBeenCalledWith(
+        'segmentation:status-changed',
+        expect.objectContaining({ status: 'pending', interrupted: true })
+      )
     })
 
     it('still fails a real error when the app is running', async () => {

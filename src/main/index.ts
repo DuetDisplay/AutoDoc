@@ -1289,7 +1289,8 @@ app.whenReady().then(async () => {
       await ollamaRecoveryPromise?.catch(() => {})
       // Another quit began while the stop settled; do not bring Ollama back.
       if (isQuitting) return
-      // Resume notes only once the restart has begun, so their readiness wait is not rejected.
+      // Recover pending work after the start settles, so the notes jobs it enqueues find a
+      // started (or failed) Ollama rather than a stopped one.
       void startOllama({ force: true })
         .catch(() => {})
         .finally(() => recoverPendingWork())

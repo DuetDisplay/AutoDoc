@@ -591,6 +591,11 @@ export default function App() {
     })
 
     const unsubSegmentation = window.electronAPI.on('segmentation:status-changed', (payload) => {
+      // An interrupted job only restates the status on disk; no notes were generated or failed.
+      if (payload.interrupted) {
+        delete notesGenerationStarted.current[payload.meetingId]
+        return
+      }
       if (payload.status !== 'failed') {
         delete segmentationFailures.current[payload.meetingId]
       }
