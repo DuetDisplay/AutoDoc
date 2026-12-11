@@ -225,7 +225,10 @@ export function setEventAutoRecord(
     // The event may carry no UID of its own (an event with a removed copy from a source that
     // has one), or a copy merged by time slot may have a different UID. Either way, a UID entry
     // that holds any recurring ID being cleared belongs to the same series: drop it too and
-    // clear what it holds, until nothing more is found.
+    // clear what it holds, until nothing more is found. This deliberately also ends a different
+    // series whose copy was merged with this one by time slot (identical start, end and title
+    // across sources): that errs towards not recording, and it is the intended result when the
+    // two are really the same meeting under mismatched UIDs.
     for (let grew = true; grew; ) {
       grew = false
       // A listed event that holds a cleared ID belongs to the series: so do all its IDs, which

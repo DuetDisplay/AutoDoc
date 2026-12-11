@@ -457,7 +457,7 @@ describe('dedupeCalendarEvents across macOS Calendar and other sources', () => {
       expect(events).toHaveLength(1)
       expect(events[0]).toMatchObject({ id: mac.id, selfResponse: 'accepted' })
       expect(events[0].mergedFrom).toEqual([
-        expect.objectContaining({ id: 'google_g1', recurringEventId: null })
+        { id: 'google_g1', recurringEventId: null, iCalUid: 'uid-1@example.com' }
       ])
     })
 
@@ -509,12 +509,17 @@ describe('dedupeCalendarEvents across macOS Calendar and other sources', () => {
       expect([survivorId, ...ids].sort()).toEqual(
         ['google_g1', 'macos-calendar_own', 'macos-calendar_shared'].sort()
       )
-      expect(merged).toContainEqual(
-        expect.objectContaining({
-          id: 'macos-calendar_shared',
-          recurringEventId: 'mac-series-shared'
-        })
-      )
+      expect(merged).toContainEqual({
+        id: 'macos-calendar_shared',
+        recurringEventId: 'mac-series-shared',
+        iCalUid: 'uid-1@example.com'
+      })
+      // The Google loser's UID is carried too.
+      expect(merged).toContainEqual({
+        id: 'google_g1',
+        recurringEventId: 'google-series',
+        iCalUid: 'uid-1@example.com'
+      })
     })
 
     it('keeps the events sorted by start time', () => {
