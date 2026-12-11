@@ -482,13 +482,18 @@ export class SegmentationService {
         // Preempted by an interactive request; it is re-queued below.
       } else if (isShuttingDown() || isOllamaStartCancelledError(error)) {
         // Quit (or a stop) killed Ollama under this job. That is not a notes failure: write no
-        // segments.error, so the transcript without notes is picked up again by the next
-        // launch's pending scan.
+        // segments.error, so the transcript without notes is picked up again by a pending scan.
+        const shuttingDown = isShuttingDown()
         logAutodocEvent({
           area: 'segmentation',
-          message: 'notes job interrupted by shutdown; left pending',
+          message: shuttingDown
+            ? 'notes job interrupted by shutdown; left pending'
+            : 'notes job interrupted by ollama stop; left pending',
           meetingId
         })
+        // Not re-queued: waiting for readiness rejects at once while Ollama is stopped, so a
+        // retry here would spin. Tell the renderer it is waiting; the next scan resumes it.
+        if (!shuttingDown) this.broadcastStatus(meetingId, 'pending')
       } else {
         await this.markFailed(meetingId, error, dirSnapshot)
       }

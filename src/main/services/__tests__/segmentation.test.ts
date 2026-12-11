@@ -1877,12 +1877,17 @@ describe('SegmentationService', () => {
     afterEach(() => cancelShutdown())
 
     async function runFailingJob(error: Error): Promise<ReturnType<typeof vi.spyOn>> {
-      vi.spyOn(service as any, 'processJob').mockRejectedValue(error)
+      processJob = vi.spyOn(service as any, 'processJob').mockRejectedValue(error)
       const markFailed = vi.spyOn(service as any, 'markFailed').mockResolvedValue(undefined)
       ;(service as any).queue = ['m1']
       await (service as any).processNext()
       return markFailed
     }
+    let processJob: ReturnType<typeof vi.spyOn>
+    const statusSends = (send: ReturnType<typeof vi.fn>): unknown[] =>
+      send.mock.calls
+        .filter(([channel]) => channel === 'segmentation:status-changed')
+        .map(([, payload]) => (payload as { status: string }).status)
 
     it('is left pending while the app shuts down', async () => {
       beginShutdown()
@@ -1894,9 +1899,25 @@ describe('SegmentationService', () => {
       )
     })
 
-    it('is left pending when Ollama start was cancelled', async () => {
+    it('does not tell the renderer anything extra while the app shuts down', async () => {
+      const send = vi.fn()
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
+      beginShutdown()
+      await runFailingJob(new Error('fetch failed'))
+      expect(statusSends(send)).not.toContain('pending')
+    })
+
+    it('reports a start cancelled in a running app as pending, once, without spinning', async () => {
+      const send = vi.fn()
+      vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([{ webContents: { send } }] as any)
       const markFailed = await runFailingJob(createOllamaStartCancelledError())
       expect(markFailed).not.toHaveBeenCalled()
+      expect(mocks.logAutodocFailure).not.toHaveBeenCalled()
+      expect(statusSends(send)).toEqual(['pending'])
+      // Not re-queued: readiness rejects at once while Ollama is stopped, so that would loop.
+      expect(processJob).toHaveBeenCalledTimes(1)
+      expect((service as any).queue).toEqual([])
+      expect(service.hasActiveOrQueuedWork()).toBe(false)
     })
 
     it('still fails a real error when the app is running', async () => {
