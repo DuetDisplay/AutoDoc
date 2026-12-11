@@ -112,7 +112,9 @@ describe('DetectionService auto-record of a series seen through several sources'
     setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
     const survivor = liveEvent({
       iCalUid: 'U-1@example.test',
-      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      mergedFrom: [
+        { id: 'macos-calendar_m1', recurringEventId: 'mac-series', iCalUid: 'u-1@example.test' }
+      ]
     })
     learnAutoRecordSeries([survivor])
 
@@ -125,7 +127,9 @@ describe('DetectionService auto-record of a series seen through several sources'
     setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
     const survivor = liveEvent({
       iCalUid: 'u-1@example.test',
-      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      mergedFrom: [
+        { id: 'macos-calendar_m1', recurringEventId: 'mac-series', iCalUid: 'U-1@example.test' }
+      ]
     })
     learnAutoRecordSeries([survivor])
 

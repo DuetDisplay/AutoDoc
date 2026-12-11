@@ -76,6 +76,24 @@ function recurringIdsOf(event: AutoRecordEvent): string[] {
   return copiesOf(event).flatMap((copy) => (copy.recurringEventId ? [copy.recurringEventId] : []))
 }
 
+/**
+ * The recurring event IDs that belong to the event's own series, for filing under its UID: its
+ * own, and those of removed copies that carried the same UID. A copy removed because it fell in
+ * the same time slot may belong to another series (another UID, or none known): it still counts
+ * for that one occurrence, but must not tie the two series together.
+ */
+function seriesIdsOf(event: AutoRecordEvent): string[] {
+  const uid = seriesUid(event)
+  if (!uid) return []
+  const ids = event.recurringEventId ? [event.recurringEventId] : []
+  for (const copy of event.mergedFrom ?? []) {
+    if (copy.recurringEventId && normalizeICalUid(copy.iCalUid) === uid) {
+      ids.push(copy.recurringEventId)
+    }
+  }
+  return ids
+}
+
 export function setAutoRecord(
   eventId: string,
   recurringEventId: string | null,
@@ -140,7 +158,7 @@ export function isEventAutoRecordEnabled(event: AutoRecordEvent): boolean {
 
 /**
  * Saves the series that `events` show under their UID: any recurring event whose own or
- * removed-copy key holds a series choice, or whose UID is already known, brings its recurring
+ * same-UID removed-copy key holds a series choice, or whose UID is already known, brings its recurring
  * event IDs into that UID's entry. Call this before resolving a list, so occurrences that
  * only one source lists, and views without the source the choice was made through, still
  * resolve to the series.
@@ -152,7 +170,7 @@ export function learnAutoRecordSeries(events: readonly AutoRecordEvent[]): void 
   for (const event of events) {
     const uid = seriesUid(event)
     if (!uid) continue
-    const ids = recurringIdsOf(event)
+    const ids = seriesIdsOf(event)
     if (!uidMap.has(uid) && !ids.some((id) => seriesSet.has(id))) continue
     const known = uidMap.get(uid) ?? new Set<string>()
     for (const id of ids) {
@@ -193,9 +211,8 @@ export function setEventAutoRecord(
   for (const copy of copies) onceSet.delete(copy.id)
 
   if (mode === 'series') {
-    const ids = recurringIdsOf(event)
-    for (const id of ids) seriesSet.add(id)
-    if (uid) uidMap.set(uid, new Set([...(uidMap.get(uid) ?? []), ...ids]))
+    for (const id of recurringIdsOf(event)) seriesSet.add(id)
+    if (uid) uidMap.set(uid, new Set([...(uidMap.get(uid) ?? []), ...seriesIdsOf(event)]))
   } else {
     const cleared = new Set(recurringIdsOf(event))
     if (uid) {
@@ -211,6 +228,17 @@ export function setEventAutoRecord(
     // clear what it holds, until nothing more is found.
     for (let grew = true; grew; ) {
       grew = false
+      // A listed event that holds a cleared ID belongs to the series: so do all its IDs, which
+      // may include a removed copy's even when the event has no UID of its own.
+      for (const other of knownEvents) {
+        const ids = recurringIdsOf(other)
+        if (!ids.some((id) => cleared.has(id))) continue
+        for (const id of ids) {
+          if (cleared.has(id)) continue
+          cleared.add(id)
+          grew = true
+        }
+      }
       for (const [entryUid, ids] of uidMap) {
         if (![...ids].some((id) => cleared.has(id))) continue
         for (const id of ids) cleared.add(id)

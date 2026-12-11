@@ -79,7 +79,9 @@ describe('auto-record store', () => {
   it('learns the series from a merged event so a later view without the twin resolves', () => {
     setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
     const survivor = google(1, {
-      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      mergedFrom: [
+        { id: 'macos-calendar_m1', recurringEventId: 'mac-series', iCalUid: 'U-1@example.test' }
+      ]
     })
     // Before learning, only the survivor resolves.
     expect(getEventAutoRecordMode(survivor)).toBe('series')
@@ -200,5 +202,57 @@ describe('auto-record store', () => {
 
       expect(getEventAutoRecordMode(mac(2))).toBe('off')
     })
+  })
+  describe('series linked by a time-slot merge', () => {
+    it('does not file a removed copy of another series under the survivor UID', () => {
+      setAutoRecord('macos-calendar_b9', 'series-b', 'series')
+      const a1: Ev = {
+        id: 'google_a1',
+        recurringEventId: 'series-a',
+        iCalUid: 'uid-a',
+        mergedFrom: [{ id: 'macos-calendar_b9', recurringEventId: 'series-b', iCalUid: 'uid-b' }]
+      }
+      const a2: Ev = { id: 'google_a2', recurringEventId: 'series-a', iCalUid: 'uid-a' }
+
+      learnAutoRecordSeries([a1, a2])
+
+      expect(getEventAutoRecordMode(a1)).toBe('series') // the merged row keeps B's choice
+      expect(getEventAutoRecordMode(a2)).toBe('off')
+    })
+
+    it('ignores a removed copy whose UID is unknown', () => {
+      setAutoRecord('macos-calendar_b9', 'series-b', 'series')
+      const a1: Ev = {
+        id: 'google_a1',
+        recurringEventId: 'series-a',
+        iCalUid: 'uid-a',
+        mergedFrom: [{ id: 'macos-calendar_b9', recurringEventId: 'series-b' }]
+      }
+
+      learnAutoRecordSeries([a1])
+
+      expect(getEventAutoRecordMode({ id: 'x', recurringEventId: 'z', iCalUid: 'uid-a' })).toBe(
+        'off'
+      )
+    })
+  })
+
+  it('ends the series on every listed event when Off is chosen on one with no UID and no copy', () => {
+    const s1: Ev = {
+      id: 'microsoft_s1',
+      recurringEventId: 'ms-series',
+      iCalUid: null,
+      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+    }
+    const s2: Ev = { id: 'microsoft_s2', recurringEventId: 'ms-series', iCalUid: null }
+    const m3 = mac(3)
+    setEventAutoRecord(s1, 'series', [s1, s2, m3])
+    learnAutoRecordSeries([s1, s2, m3])
+    setAutoRecord('macos-calendar_m3', 'mac-series', 'series')
+
+    setEventAutoRecord(s2, 'off', [s1, s2, m3])
+    learnAutoRecordSeries([s1, s2, m3])
+
+    expect([s1, s2, m3].map(getEventAutoRecordMode)).toEqual(['off', 'off', 'off'])
   })
 })

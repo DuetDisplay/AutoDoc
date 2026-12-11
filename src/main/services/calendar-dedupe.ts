@@ -147,7 +147,11 @@ function absorb(winner: CalendarEvent, loser: CalendarEvent): CalendarEvent {
     ...winner,
     mergedFrom: [
       ...(winner.mergedFrom ?? []),
-      { id: loser.id, recurringEventId: loser.recurringEventId },
+      {
+        id: loser.id,
+        recurringEventId: loser.recurringEventId,
+        ...(loser.iCalUid ? { iCalUid: loser.iCalUid } : {})
+      },
       ...(loser.mergedFrom ?? [])
     ]
   }

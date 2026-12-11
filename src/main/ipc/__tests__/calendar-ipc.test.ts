@@ -921,7 +921,7 @@ describe('calendar IPC', () => {
       id: 'google_g1',
       recurringEventId: 'google-series',
       iCalUid: UID,
-      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series', iCalUid: UID }]
     }
     const google = (n: number, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({
       ...base,
@@ -1060,6 +1060,66 @@ describe('calendar IPC', () => {
 
       expect(modes(publish([g1, g2, other]))).toEqual(['off', 'off', 'series'])
     })
+    it('ends the series everywhere when Off is chosen on an occurrence with no UID and no merged copy', () => {
+      // Series was chosen through the Microsoft-like survivor that absorbed a macOS copy.
+      const ms1: CalendarEvent = {
+        ...base,
+        id: 'microsoft_s1',
+        provider: 'microsoft',
+        recurringEventId: 'ms-series',
+        iCalUid: null,
+        mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      }
+      const ms2: CalendarEvent = { ...ms1, id: 'microsoft_s2', mergedFrom: undefined }
+      const mac3: CalendarEvent = {
+        ...base,
+        id: 'macos-calendar_m3',
+        provider: 'macos-calendar',
+        recurringEventId: 'mac-series',
+        iCalUid: UID
+      }
+      const publish = register()
+      publish([ms1, ms2, mac3])
+      handler('calendar:set-auto-record')({}, 'microsoft_s1', 'ms-series', 'series')
+      expect(modes(publish([ms1, ms2, mac3]))).toEqual(['series', 'series', 'series'])
+
+      handler('calendar:set-auto-record')({}, 'microsoft_s2', 'ms-series', 'off')
+
+      expect(modes(publish([ms1, ms2, mac3]))).toEqual(['off', 'off', 'off'])
+      expect(modes(publish([ms1, ms2, mac3]))).toEqual(['off', 'off', 'off'])
+    })
+
+    it('does not tie two series together when a time-slot merge joins their occurrences', () => {
+      // Series B is on. An occurrence of series A absorbed an occurrence of B by time slot.
+      const b1: CalendarEvent = {
+        ...base,
+        id: 'google_b1',
+        recurringEventId: 'series-b',
+        iCalUid: 'uid-b@example.test'
+      }
+      const a1: CalendarEvent = {
+        ...base,
+        id: 'google_a1',
+        recurringEventId: 'series-a',
+        iCalUid: 'uid-a@example.test',
+        mergedFrom: [
+          {
+            id: 'macos-calendar_b9',
+            recurringEventId: 'series-b',
+            iCalUid: 'uid-b@example.test'
+          }
+        ]
+      }
+      const a2: CalendarEvent = { ...a1, id: 'google_a2', mergedFrom: undefined }
+      const a3: CalendarEvent = { ...a2, id: 'google_a3' }
+      setAutoRecord('macos-calendar_b9', 'series-b', 'series')
+      const publish = register()
+
+      // The merged row shows the B choice, as before; other A occurrences stay off.
+      expect(modes(publish([a1, a2, a3, b1]))).toEqual(['series', 'off', 'off', 'series'])
+      expect(modes(publish([a2, a3]))).toEqual(['off', 'off'])
+    })
+
     describe('when the surviving event has no UID', () => {
       // A survivor from a source that exposes no UID, holding the macOS copy it replaced.
       const survivor: CalendarEvent = {

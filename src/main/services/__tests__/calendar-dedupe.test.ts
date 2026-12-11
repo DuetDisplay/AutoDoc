@@ -269,7 +269,11 @@ describe('dedupeCalendarEvents across macOS Calendar and other sources', () => {
       const survivor = events[0].id
       const other = survivor === own.id ? delegate : own
       expect(events[0].mergedFrom).toEqual([
-        { id: other.id, recurringEventId: other.recurringEventId }
+        {
+          id: other.id,
+          recurringEventId: other.recurringEventId,
+          iCalUid: other.iCalUid
+        }
       ])
     })
 
@@ -352,7 +356,9 @@ describe('dedupeCalendarEvents across macOS Calendar and other sources', () => {
 
       expect(events).toHaveLength(1)
       expect(events[0]).toMatchObject({ id: 'google_g1', provider: 'google' })
-      expect(events[0].mergedFrom).toEqual([{ id: mac.id, recurringEventId: null }])
+      expect(events[0].mergedFrom).toEqual([
+        { id: mac.id, recurringEventId: null, iCalUid: mac.iCalUid }
+      ])
     })
 
     it('drops it on matching start, end and title when the UIDs differ (Microsoft series)', () => {
@@ -450,7 +456,9 @@ describe('dedupeCalendarEvents across macOS Calendar and other sources', () => {
 
       expect(events).toHaveLength(1)
       expect(events[0]).toMatchObject({ id: mac.id, selfResponse: 'accepted' })
-      expect(events[0].mergedFrom).toEqual([{ id: 'google_g1', recurringEventId: null }])
+      expect(events[0].mergedFrom).toEqual([
+        expect.objectContaining({ id: 'google_g1', recurringEventId: null })
+      ])
     })
 
     it('carries the meeting link over from the dropped copy', () => {
@@ -501,10 +509,12 @@ describe('dedupeCalendarEvents across macOS Calendar and other sources', () => {
       expect([survivorId, ...ids].sort()).toEqual(
         ['google_g1', 'macos-calendar_own', 'macos-calendar_shared'].sort()
       )
-      expect(merged).toContainEqual({
-        id: 'macos-calendar_shared',
-        recurringEventId: 'mac-series-shared'
-      })
+      expect(merged).toContainEqual(
+        expect.objectContaining({
+          id: 'macos-calendar_shared',
+          recurringEventId: 'mac-series-shared'
+        })
+      )
     })
 
     it('keeps the events sorted by start time', () => {

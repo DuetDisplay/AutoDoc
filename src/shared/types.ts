@@ -196,6 +196,8 @@ export interface CalendarEvent {
 export interface CalendarMergedEvent {
   id: string
   recurringEventId: string | null
+  /** The removed copy's iCalendar UID, when it had one. Absent in older shapes. */
+  iCalUid?: string | null
 }
 
 export type CalendarSelfResponse =
