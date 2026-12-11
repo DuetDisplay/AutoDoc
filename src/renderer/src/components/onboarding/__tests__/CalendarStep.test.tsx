@@ -164,8 +164,15 @@ describe('CalendarStep', () => {
       await screen.findByRole('button', { name: 'Connect macOS Calendar (local)' })
       const names = screen
         .getAllByRole('button')
-        .map((button) => button.textContent)
-        .filter((text) => text?.startsWith('Connect'))
+        // Visible label only: the macOS date tile draws the day number, hidden from screen readers.
+        .map((button) =>
+          Array.from(button.childNodes)
+            .filter((node) => !(node instanceof Element && node.getAttribute('aria-hidden')))
+            .map((node) => node.textContent ?? '')
+            .join('')
+            .trim()
+        )
+        .filter((text) => text.startsWith('Connect'))
       expect(names[0]).toBe('Connect macOS Calendar (local)')
       expect(names).toHaveLength(3)
     })
