@@ -482,8 +482,12 @@ describe('Upcoming', () => {
     await user.click(await screen.findByTestId('event-preferred-pin'))
     await user.click(screen.getByRole('menuitem', { name: 'Stop picking automatically' }))
     await waitFor(() =>
-      expect(useToastStore.getState().activeToast?.message).toContain('Could not save')
+      expect(useToastStore.getState().activeToast?.message).toBe(
+        'Couldn’t update this meeting. Try again.'
+      )
     )
+    // Not the auto-record text, and the pin stays.
+    expect(useToastStore.getState().activeToast?.message).not.toContain('auto-record')
     expect(screen.getByTestId('event-preferred-pin')).toBeInTheDocument()
   })
 

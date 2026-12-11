@@ -9,7 +9,8 @@ export const REDESIGN_P2_KEYS = [
   'upcoming.pickedAutoTipTitle',
   'upcoming.pickedAutoTipBody',
   'upcoming.pickedAutoLabel',
-  'upcoming.stopPickingAutomatically'
+  'upcoming.stopPickingAutomatically',
+  'upcoming.stopPickingFailed'
 ] as const
 
 type RedesignP2Overlay = Record<(typeof REDESIGN_P2_KEYS)[number], string>
@@ -25,7 +26,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Когато тази среща се припокрива с друга, AutoDoc я избира, без да пита.',
     'upcoming.pickedAutoLabel': 'Избира се автоматично при припокриващи се срещи',
-    'upcoming.stopPickingAutomatically': 'Спри автоматичния избор'
+    'upcoming.stopPickingAutomatically': 'Спри автоматичния избор',
+    'upcoming.stopPickingFailed': 'Срещата не можа да се обнови. Опитайте отново.'
   },
   cs: {
     'recording.alwaysPickTitle': 'Nahrávání „{title}“',
@@ -37,7 +39,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Když se tato schůzka překrývá s jinou, AutoDoc ji vybere bez ptaní.',
     'upcoming.pickedAutoLabel': 'Při překrytí schůzek se vybírá automaticky',
-    'upcoming.stopPickingAutomatically': 'Přestat vybírat automaticky'
+    'upcoming.stopPickingAutomatically': 'Přestat vybírat automaticky',
+    'upcoming.stopPickingFailed': 'Tuto schůzku se nepodařilo upravit. Zkuste to znovu.'
   },
   da: {
     'recording.alwaysPickTitle': 'Optager „{title}“',
@@ -49,7 +52,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Når dette møde overlapper et andet, vælger AutoDoc det uden at spørge.',
     'upcoming.pickedAutoLabel': 'Vælges automatisk, når møder overlapper',
-    'upcoming.stopPickingAutomatically': 'Stop automatisk valg'
+    'upcoming.stopPickingAutomatically': 'Stop automatisk valg',
+    'upcoming.stopPickingFailed': 'Mødet kunne ikke opdateres. Prøv igen.'
   },
   de: {
     'recording.alwaysPickTitle': '„{title}“ wird aufgenommen',
@@ -61,7 +65,9 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Wenn sich dieser Termin mit einem anderen überschneidet, wählt AutoDoc ihn ohne Nachfrage aus.',
     'upcoming.pickedAutoLabel': 'Wird bei überschneidenden Terminen automatisch ausgewählt',
-    'upcoming.stopPickingAutomatically': 'Automatische Auswahl beenden'
+    'upcoming.stopPickingAutomatically': 'Automatische Auswahl beenden',
+    'upcoming.stopPickingFailed':
+      'Dieser Termin konnte nicht aktualisiert werden. Bitte versuche es erneut.'
   },
   el: {
     'recording.alwaysPickTitle': 'Εγγραφή «{title}»',
@@ -73,7 +79,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Όταν αυτή η συνάντηση επικαλύπτεται με άλλη, το AutoDoc την επιλέγει χωρίς να ρωτήσει.',
     'upcoming.pickedAutoLabel': 'Επιλέγεται αυτόματα όταν οι συναντήσεις επικαλύπτονται',
-    'upcoming.stopPickingAutomatically': 'Διακοπή αυτόματης επιλογής'
+    'upcoming.stopPickingAutomatically': 'Διακοπή αυτόματης επιλογής',
+    'upcoming.stopPickingFailed': 'Δεν ήταν δυνατή η ενημέρωση αυτής της σύσκεψης. Δοκιμάστε ξανά.'
   },
   es: {
     'recording.alwaysPickTitle': 'Grabando “{title}”',
@@ -85,7 +92,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Cuando esta reunión coincide con otra, AutoDoc la elige sin preguntar.',
     'upcoming.pickedAutoLabel': 'Se elige automáticamente cuando las reuniones coinciden',
-    'upcoming.stopPickingAutomatically': 'Dejar de elegir automáticamente'
+    'upcoming.stopPickingAutomatically': 'Dejar de elegir automáticamente',
+    'upcoming.stopPickingFailed': 'No se pudo actualizar esta reunión. Inténtalo de nuevo.'
   },
   et: {
     'recording.alwaysPickTitle': 'Salvestan „{title}“',
@@ -97,7 +105,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Kui see kohtumine kattub mõnega teisega, valib AutoDoc selle küsimata.',
     'upcoming.pickedAutoLabel': 'Valitakse automaatselt, kui kohtumised kattuvad',
-    'upcoming.stopPickingAutomatically': 'Lõpeta automaatne valimine'
+    'upcoming.stopPickingAutomatically': 'Lõpeta automaatne valimine',
+    'upcoming.stopPickingFailed': 'Selle koosoleku värskendamine ebaõnnestus. Proovige uuesti.'
   },
   fi: {
     'recording.alwaysPickTitle': 'Nauhoitetaan ”{title}”',
@@ -109,7 +118,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Kun tämä kokous menee päällekkäin toisen kanssa, AutoDoc valitsee sen kysymättä.',
     'upcoming.pickedAutoLabel': 'Valitaan automaattisesti, kun kokoukset menevät päällekkäin',
-    'upcoming.stopPickingAutomatically': 'Lopeta automaattinen valinta'
+    'upcoming.stopPickingAutomatically': 'Lopeta automaattinen valinta',
+    'upcoming.stopPickingFailed': 'Tämän kokouksen päivittäminen epäonnistui. Yritä uudelleen.'
   },
   fr: {
     'recording.alwaysPickTitle': 'Enregistrement de « {title} »',
@@ -121,10 +131,11 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Quand cette réunion chevauche une autre, AutoDoc la choisit sans demander.',
     'upcoming.pickedAutoLabel': 'Choisie automatiquement quand des réunions se chevauchent',
-    'upcoming.stopPickingAutomatically': 'Arrêter le choix automatique'
+    'upcoming.stopPickingAutomatically': 'Arrêter le choix automatique',
+    'upcoming.stopPickingFailed': 'Impossible de mettre à jour cette réunion. Réessayez.'
   },
   hr: {
-    'recording.alwaysPickTitle': 'Snimanje „{title}“',
+    'recording.alwaysPickTitle': 'Snimanje „{title}”',
     'recording.alwaysPickBody':
       'Sastanak se ponavlja. Odabrati ga automatski kad se preklapa s drugim sastankom?',
     'recording.alwaysPickYes': 'Uvijek ga odaberi',
@@ -133,7 +144,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Kad se ovaj sastanak preklapa s drugim, AutoDoc ga odabire bez pitanja.',
     'upcoming.pickedAutoLabel': 'Automatski se odabire kad se sastanci preklapaju',
-    'upcoming.stopPickingAutomatically': 'Prestani automatski birati'
+    'upcoming.stopPickingAutomatically': 'Prestani automatski birati',
+    'upcoming.stopPickingFailed': 'Ovaj sastanak nije moguće ažurirati. Pokušajte ponovno.'
   },
   hu: {
     'recording.alwaysPickTitle': '„{title}” felvétele',
@@ -145,7 +157,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Ha ez az értekezlet ütközik egy másikkal, az AutoDoc kérdés nélkül ezt választja.',
     'upcoming.pickedAutoLabel': 'Ütköző értekezleteknél automatikusan kiválasztva',
-    'upcoming.stopPickingAutomatically': 'Automatikus választás leállítása'
+    'upcoming.stopPickingAutomatically': 'Automatikus választás leállítása',
+    'upcoming.stopPickingFailed': 'Nem sikerült frissíteni ezt az értekezletet. Próbálja újra.'
   },
   it: {
     'recording.alwaysPickTitle': 'Registrazione di “{title}”',
@@ -157,7 +170,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Quando questa riunione si sovrappone a un’altra, AutoDoc la sceglie senza chiedere.',
     'upcoming.pickedAutoLabel': 'Scelta automaticamente quando le riunioni si sovrappongono',
-    'upcoming.stopPickingAutomatically': 'Smetti di scegliere automaticamente'
+    'upcoming.stopPickingAutomatically': 'Smetti di scegliere automaticamente',
+    'upcoming.stopPickingFailed': 'Impossibile aggiornare questa riunione. Riprova.'
   },
   ja: {
     'recording.alwaysPickTitle': '「{title}」を録音中',
@@ -169,7 +183,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'この会議がほかの会議と重なると、AutoDoc は確認なしでこちらを選びます。',
     'upcoming.pickedAutoLabel': '会議が重なったとき自動で選択',
-    'upcoming.stopPickingAutomatically': '自動選択を停止'
+    'upcoming.stopPickingAutomatically': '自動選択を停止',
+    'upcoming.stopPickingFailed': 'この会議を更新できませんでした。もう一度お試しください。'
   },
   ko: {
     'recording.alwaysPickTitle': '“{title}” 녹음 중',
@@ -179,7 +194,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipTitle': '자동 선택됨',
     'upcoming.pickedAutoTipBody': '이 회의가 다른 회의와 겹치면 AutoDoc이 묻지 않고 선택합니다.',
     'upcoming.pickedAutoLabel': '회의가 겹칠 때 자동 선택됨',
-    'upcoming.stopPickingAutomatically': '자동 선택 중지'
+    'upcoming.stopPickingAutomatically': '자동 선택 중지',
+    'upcoming.stopPickingFailed': '이 회의를 업데이트하지 못했습니다. 다시 시도하세요.'
   },
   lt: {
     'recording.alwaysPickTitle': 'Įrašomas „{title}“',
@@ -191,10 +207,11 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Kai šis susitikimas sutampa su kitu, AutoDoc jį pasirenka be klausimų.',
     'upcoming.pickedAutoLabel': 'Pasirenkama automatiškai, kai susitikimai sutampa',
-    'upcoming.stopPickingAutomatically': 'Nebesirinkti automatiškai'
+    'upcoming.stopPickingAutomatically': 'Nebesirinkti automatiškai',
+    'upcoming.stopPickingFailed': 'Nepavyko atnaujinti šio susitikimo. Bandykite dar kartą.'
   },
   lv: {
-    'recording.alwaysPickTitle': 'Tiek ierakstīta „{title}“',
+    'recording.alwaysPickTitle': 'Tiek ierakstīta “{title}”',
     'recording.alwaysPickBody':
       'Sapulce atkārtojas. Vai izvēlēties to automātiski, kad tā pārklājas ar citu sapulci?',
     'recording.alwaysPickYes': 'Vienmēr izvēlēties',
@@ -203,7 +220,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Kad šī sapulce pārklājas ar citu, AutoDoc to izvēlas bez jautāšanas.',
     'upcoming.pickedAutoLabel': 'Tiek izvēlēta automātiski, kad sapulces pārklājas',
-    'upcoming.stopPickingAutomatically': 'Pārtraukt automātisko izvēli'
+    'upcoming.stopPickingAutomatically': 'Pārtraukt automātisko izvēli',
+    'upcoming.stopPickingFailed': 'Neizdevās atjaunināt šo sanāksmi. Mēģiniet vēlreiz.'
   },
   nl: {
     'recording.alwaysPickTitle': '“{title}” wordt opgenomen',
@@ -215,7 +233,9 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Als deze afspraak overlapt met een andere, kiest AutoDoc die zonder te vragen.',
     'upcoming.pickedAutoLabel': 'Automatisch gekozen bij overlappende afspraken',
-    'upcoming.stopPickingAutomatically': 'Niet meer automatisch kiezen'
+    'upcoming.stopPickingAutomatically': 'Niet meer automatisch kiezen',
+    'upcoming.stopPickingFailed':
+      'Deze vergadering kon niet worden bijgewerkt. Probeer het opnieuw.'
   },
   pl: {
     'recording.alwaysPickTitle': 'Nagrywanie „{title}”',
@@ -227,7 +247,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Gdy to spotkanie nakłada się na inne, AutoDoc wybiera je bez pytania.',
     'upcoming.pickedAutoLabel': 'Wybierane automatycznie, gdy spotkania się nakładają',
-    'upcoming.stopPickingAutomatically': 'Przestań wybierać automatycznie'
+    'upcoming.stopPickingAutomatically': 'Przestań wybierać automatycznie',
+    'upcoming.stopPickingFailed': 'Nie udało się zaktualizować tego spotkania. Spróbuj ponownie.'
   },
   pt: {
     'recording.alwaysPickTitle': 'A gravar “{title}”',
@@ -239,7 +260,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Quando esta reunião se sobrepõe a outra, o AutoDoc escolhe-a sem perguntar.',
     'upcoming.pickedAutoLabel': 'Escolhida automaticamente quando as reuniões se sobrepõem',
-    'upcoming.stopPickingAutomatically': 'Parar de escolher automaticamente'
+    'upcoming.stopPickingAutomatically': 'Parar de escolher automaticamente',
+    'upcoming.stopPickingFailed': 'Não foi possível atualizar esta reunião. Tente novamente.'
   },
   ro: {
     'recording.alwaysPickTitle': 'Se înregistrează „{title}”',
@@ -251,7 +273,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Când această întâlnire se suprapune cu alta, AutoDoc o alege fără să întrebe.',
     'upcoming.pickedAutoLabel': 'Aleasă automat când întâlnirile se suprapun',
-    'upcoming.stopPickingAutomatically': 'Oprește alegerea automată'
+    'upcoming.stopPickingAutomatically': 'Oprește alegerea automată',
+    'upcoming.stopPickingFailed': 'Nu am putut actualiza această întâlnire. Încearcă din nou.'
   },
   ru: {
     'recording.alwaysPickTitle': 'Идёт запись «{title}»',
@@ -263,7 +286,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Когда эта встреча пересекается с другой, AutoDoc выбирает её без вопросов.',
     'upcoming.pickedAutoLabel': 'Выбирается автоматически при пересечении встреч',
-    'upcoming.stopPickingAutomatically': 'Больше не выбирать автоматически'
+    'upcoming.stopPickingAutomatically': 'Больше не выбирать автоматически',
+    'upcoming.stopPickingFailed': 'Не удалось обновить эту встречу. Повторите попытку.'
   },
   sk: {
     'recording.alwaysPickTitle': 'Nahrávanie „{title}“',
@@ -275,7 +299,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Keď sa toto stretnutie prekrýva s iným, AutoDoc ho vyberie bez pýtania.',
     'upcoming.pickedAutoLabel': 'Pri prekrývaní stretnutí sa vyberá automaticky',
-    'upcoming.stopPickingAutomatically': 'Prestať vyberať automaticky'
+    'upcoming.stopPickingAutomatically': 'Prestať vyberať automaticky',
+    'upcoming.stopPickingFailed': 'Túto schôdzu sa nepodarilo aktualizovať. Skúste to znova.'
   },
   sl: {
     'recording.alwaysPickTitle': 'Snemanje „{title}“',
@@ -287,7 +312,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Ko se ta sestanek prekriva z drugim, ga AutoDoc izbere brez spraševanja.',
     'upcoming.pickedAutoLabel': 'Samodejno izbrano, ko se sestanki prekrivajo',
-    'upcoming.stopPickingAutomatically': 'Ustavi samodejno izbiranje'
+    'upcoming.stopPickingAutomatically': 'Ustavi samodejno izbiranje',
+    'upcoming.stopPickingFailed': 'Tega sestanka ni bilo mogoče posodobiti. Poskusite znova.'
   },
   sv: {
     'recording.alwaysPickTitle': 'Spelar in ”{title}”',
@@ -299,7 +325,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'När det här mötet överlappar ett annat väljer AutoDoc det utan att fråga.',
     'upcoming.pickedAutoLabel': 'Väljs automatiskt när möten överlappar',
-    'upcoming.stopPickingAutomatically': 'Sluta välja automatiskt'
+    'upcoming.stopPickingAutomatically': 'Sluta välja automatiskt',
+    'upcoming.stopPickingFailed': 'Det gick inte att uppdatera mötet. Försök igen.'
   },
   uk: {
     'recording.alwaysPickTitle': 'Триває запис «{title}»',
@@ -311,7 +338,8 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipBody':
       'Коли ця зустріч перетинається з іншою, AutoDoc вибирає її без запитань.',
     'upcoming.pickedAutoLabel': 'Вибирається автоматично, коли зустрічі перетинаються',
-    'upcoming.stopPickingAutomatically': 'Більше не вибирати автоматично'
+    'upcoming.stopPickingAutomatically': 'Більше не вибирати автоматично',
+    'upcoming.stopPickingFailed': 'Не вдалося оновити цю зустріч. Спробуйте ще раз.'
   },
   'zh-Hans': {
     'recording.alwaysPickTitle': '正在录制“{title}”',
@@ -321,6 +349,7 @@ export const redesignP2Overlays: Record<Exclude<UiLanguageCode, 'en'>, RedesignP
     'upcoming.pickedAutoTipTitle': '已自动选择',
     'upcoming.pickedAutoTipBody': '当此会议与其他会议重叠时，AutoDoc 会直接选择它，不再询问。',
     'upcoming.pickedAutoLabel': '会议重叠时自动选择',
-    'upcoming.stopPickingAutomatically': '停止自动选择'
+    'upcoming.stopPickingAutomatically': '停止自动选择',
+    'upcoming.stopPickingFailed': '无法更新此会议。请重试。'
   }
 }

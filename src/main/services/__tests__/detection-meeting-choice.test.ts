@@ -32,6 +32,9 @@ vi.mock('../auto-record-store', () => ({
   isEventAutoRecordEnabled: (event: { id: string; recurringEventId: string | null }) =>
     mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined),
   getEventSeriesPick: (event: { id: string }) => mocks.seriesPick(event),
+  readSeriesPicks: () => ({}),
+  getEventSeriesPickFrom: (_picks: unknown, event: { id: string }) => mocks.seriesPick(event),
+  isSeriesEvent: (event: { recurringEventId: string | null }) => event.recurringEventId != null,
   setEventSeriesPick: mocks.setSeriesPick
 }))
 vi.mock('../calendar-label-refresh', () => ({

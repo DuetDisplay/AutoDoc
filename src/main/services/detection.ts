@@ -28,7 +28,10 @@ import {
 } from '../notification-window'
 import {
   getEventSeriesPick,
+  getEventSeriesPickFrom,
   isEventAutoRecordEnabled,
+  isSeriesEvent,
+  readSeriesPicks,
   setEventSeriesPick,
   type SeriesPick
 } from './auto-record-store'
@@ -63,6 +66,9 @@ const MAX_OFFERED_KEYS = 8
 // the chooser has closed; it then goes away on its own, which counts as no decision.
 const SERIES_OFFER_DELAY_MS = 400
 const SERIES_OFFER_TIMEOUT_MS = 20_000
+// How long a pick made in the app waits for its recording to really start (the window picker
+// may be open) before the question is dropped.
+const SERIES_OFFER_START_WAIT_MS = 120_000
 const isE2E = process.env.AUTODOC_E2E === '1'
 
 type BannerKind = 'start_prompt' | 'select_window' | 'recording_started' | 'meeting_choice'
@@ -360,6 +366,11 @@ export class DetectionService {
   private offeredByKey = new Map<string, Set<string>>()
   // The pending or visible "Always pick it" question, if any.
   private seriesOfferTimer: ReturnType<typeof setTimeout> | null = null
+  // The meeting that question is about, and a pick made in the app that waits for its recording.
+  private seriesOfferEventId: string | null = null
+  private seriesOfferAwaiting: { eventId: string; until: number } | null = null
+  // How an earlier preferred-series pick of a tie was reached, so a later Record keeps the label.
+  private pickedChoiceByKey = new Map<string, CalendarEventChoice>()
   private autoRecordPendingUntil = 0
   private autoRecordRequestId = 0
   private pendingAutoRecord: {
@@ -562,10 +573,12 @@ export class DetectionService {
       const pickedId = this.pickedEventIdByKey.get(selection.key) ?? null
       const picked = selection.candidates.find((event) => event.id === pickedId)
       if (picked) {
+        const choice = this.pickedChoiceByKey.get(selection.key)
         return {
           kind: 'chosen',
           key: selection.key,
           eventId: picked.id,
+          ...(choice ? { eventChoice: choice } : {}),
           candidates: [],
           calendarLink: 'event',
           needsWindowHint: false
@@ -640,7 +653,11 @@ export class DetectionService {
     if (!isOffered) return { accepted: false }
 
     this.pickedEventIdByKey.set(key, eventId)
-    if (promptKey) this.pickedEventIdByKey.set(promptKey, eventId)
+    this.pickedChoiceByKey.delete(key)
+    if (promptKey) {
+      this.pickedEventIdByKey.set(promptKey, eventId)
+      this.pickedChoiceByKey.delete(promptKey)
+    }
     this.setPrompted(promptKey ? [promptKey] : [], eventId ? [`event:${eventId}`] : [])
     // Only the chooser on screen is answered here; a start or select-window prompt stays.
     if (this.chooserShownKey !== null) this.hideBanner('meeting-detection', 'meeting_picked')
@@ -649,7 +666,9 @@ export class DetectionService {
       message: 'Meeting picked in the recording controls',
       context: { choice: eventId === null ? 'none' : 'meeting' }
     })
-    if (eventId !== null) this.scheduleSeriesOffer(eventId)
+    // The recording starts after the window picker, so the question waits until it really runs.
+    if (eventId !== null) this.scheduleSeriesOffer(eventId, true)
+    else this.cancelSeriesOffer('none_picked')
     return { accepted: true }
   }
 
@@ -854,9 +873,10 @@ export class DetectionService {
     const generation = this.stopGeneration
     const stopped = (): boolean => generation !== this.stopGeneration
     try {
+      this.checkAwaitedSeriesOffer()
       if (this.recordingService.getState().isRecording) {
         this.wasRecording = true
-        this.clearAutoRecordPending()
+        this.clearAutoRecordPending(true)
         this.logDecision('skip', 'recording_in_progress')
         if (!this.shouldUseMeetingAutoStop()) {
           this.resetAutoStopState()
@@ -929,7 +949,11 @@ export class DetectionService {
       this.resetAutoStopState()
       this.hideRecordingStartedNotice()
       // Recording ended before the renderer reported its start, so there is nothing to announce.
-      if (this.wasRecording) this.unconfirmedAutoRecord = null
+      if (this.wasRecording) {
+        this.unconfirmedAutoRecord = null
+        // The question was about a recording that is over.
+        this.cancelSeriesOffer('recording_stopped')
+      }
 
       if (this.sourceSelectionPending) {
         const observation = await this.getActiveProvider()
@@ -1583,6 +1607,7 @@ export class DetectionService {
   /** What the user decided about this call's choosers ends with the call. */
   private clearCallSelectionState(): void {
     this.pickedEventIdByKey.clear()
+    this.pickedChoiceByKey.clear()
     this.dismissedCandidateIds.clear()
   }
 
@@ -1621,6 +1646,7 @@ export class DetectionService {
         this.broadcast('detection:mic-inactive', {})
         this.lastProviderSignalKey = ''
         this.clearCallSelectionState()
+        this.cancelSeriesOffer('call_ended')
       }
       this.hideBanner('meeting-detection', 'call_ended')
       return
@@ -1939,6 +1965,7 @@ export class DetectionService {
       return
     }
     this.pickedEventIdByKey.set(selection.key, event?.id ?? null)
+    this.pickedChoiceByKey.delete(selection.key)
     // The pick is this tie's answer: a cancelled start does not bring the chooser back.
     this.setPrompted([selection.key], event ? [`event:${event.id}`] : [])
     focusMainWindow()
@@ -1950,7 +1977,7 @@ export class DetectionService {
         true,
         { calendarLink: 'event', eventChoice: 'user_picked' }
       )
-      this.scheduleSeriesOffer(event.id)
+      this.scheduleSeriesOffer(event.id, false)
       return
     }
     this.requestAutoRecord(getMeetingProviderById(providerId)?.name ?? '', providerId, null, true, {
@@ -1961,7 +1988,8 @@ export class DetectionService {
 
   /** The tied meetings whose series the user asked to pick automatically. */
   private preferredCandidates(candidates: CalendarEvent[]): CalendarEvent[] {
-    return candidates.filter((event) => getEventSeriesPick(event) === 'preferred')
+    const picks = readSeriesPicks()
+    return candidates.filter((event) => getEventSeriesPickFrom(picks, event) === 'preferred')
   }
 
   /**
@@ -1979,6 +2007,7 @@ export class DetectionService {
       candidateCount: selection.candidates.length
     })
     this.pickedEventIdByKey.set(selection.key, event.id)
+    this.pickedChoiceByKey.set(selection.key, 'preferred_series')
     this.setPrompted([selection.key], [`event:${event.id}`])
     this.promptForCalendarEvent(event, providerId, {
       autoRecord: this.isAutoRecordMeeting(event),
@@ -1988,18 +2017,65 @@ export class DetectionService {
 
   /**
    * After the user picked a meeting that repeats and nothing is remembered for its series, asks
-   * once whether to pick it automatically. Runs after the recording was requested.
+   * once whether to pick it automatically. It is only asked about a recording that really starts:
+   * a banner pick has its start pending, so the question follows a moment later; a pick made in
+   * the app (`awaitStart`) waits until the recording runs, because the window picker may still
+   * be cancelled.
    */
-  private scheduleSeriesOffer(eventId: string): void {
+  private scheduleSeriesOffer(eventId: string, awaitStart: boolean): void {
     const event = this.getCalendarEvents().find((candidate) => candidate.id === eventId)
-    if (!event || event.recurringEventId === null || getEventSeriesPick(event) !== 'none') return
+    if (!event || !isSeriesEvent(event) || getEventSeriesPick(event) !== 'none') return
     this.cancelSeriesOffer('replaced')
+    this.seriesOfferEventId = eventId
+    if (awaitStart) {
+      this.seriesOfferAwaiting = { eventId, until: this.getNow() + SERIES_OFFER_START_WAIT_MS }
+      return
+    }
+    this.startSeriesOfferTimer(eventId)
+  }
+
+  private startSeriesOfferTimer(eventId: string): void {
     const generation = this.stopGeneration
     this.seriesOfferTimer = setTimeout(() => {
       this.seriesOfferTimer = null
       if (generation !== this.stopGeneration) return
+      // The start may have been cancelled or failed meanwhile: then nothing is asked.
+      if (!this.isRecordingOrStarting(eventId)) {
+        this.seriesOfferEventId = null
+        logAutodocEvent({
+          area: 'detection',
+          message: 'Series pick question skipped',
+          context: { shown: false, reason: 'no_start' }
+        })
+        return
+      }
       this.offerSeriesPreference(eventId)
     }, SERIES_OFFER_DELAY_MS)
+  }
+
+  /** A recording of this meeting is running, or its start was requested and is still in flight. */
+  private isRecordingOrStarting(eventId: string): boolean {
+    const state = this.recordingService.getState()
+    if (state.isRecording) return state.calendarEventId === eventId
+    return this.pendingAutoRecord?.payload.eventId === eventId && this.isAutoRecordPending()
+  }
+
+  /** Polled: a pick made in the app is asked about once its recording runs, or dropped. */
+  private checkAwaitedSeriesOffer(): void {
+    const awaiting = this.seriesOfferAwaiting
+    if (!awaiting) return
+    if (this.getNow() > awaiting.until) {
+      this.cancelSeriesOffer('start_expired')
+      return
+    }
+    const state = this.recordingService.getState()
+    if (!state.isRecording) return
+    if (state.calendarEventId !== awaiting.eventId) {
+      this.cancelSeriesOffer('other_recording')
+      return
+    }
+    this.seriesOfferAwaiting = null
+    this.startSeriesOfferTimer(awaiting.eventId)
   }
 
   private cancelSeriesOffer(reason: string): void {
@@ -2007,13 +2083,15 @@ export class DetectionService {
       clearTimeout(this.seriesOfferTimer)
       this.seriesOfferTimer = null
     }
+    this.seriesOfferAwaiting = null
+    this.seriesOfferEventId = null
     this.hideBanner('series-preference', reason)
   }
 
   private offerSeriesPreference(eventId: string): void {
     // Read again: the choice may have been made elsewhere (the Upcoming card) in the meantime.
     const event = this.getCalendarEvents().find((candidate) => candidate.id === eventId)
-    if (!event || event.recurringEventId === null || getEventSeriesPick(event) !== 'none') return
+    if (!event || !isSeriesEvent(event) || getEventSeriesPick(event) !== 'none') return
     const title = truncateNoticeTitle(this.choiceItems([event])[0].title, 80)
     const copy = (): {
       title: string
@@ -2027,6 +2105,16 @@ export class DetectionService {
       secondaryActionLabel: tMain('recording.alwaysPickNo')
     })
     const save = (pick: Exclude<SeriesPick, 'none'>): void => {
+      this.seriesOfferEventId = null
+      // Never remember a preference for a start that did not happen.
+      if (!this.isRecordingOrStarting(eventId)) {
+        logAutodocEvent({
+          area: 'detection',
+          message: 'Series pick preference not saved',
+          context: { reason: 'no_start' }
+        })
+        return
+      }
       const known = this.getCalendarEvents()
       setEventSeriesPick(known.find((candidate) => candidate.id === eventId) ?? event, pick, known)
       // Upcoming shows the pin right away.
@@ -2049,6 +2137,7 @@ export class DetectionService {
       onPrimaryAction: () => save('preferred'),
       onSecondaryAction: () => save('declined'),
       onDismiss: (reason) => {
+        this.seriesOfferEventId = null
         logAutodocEvent({
           area: 'detection',
           message: 'Series pick question left unanswered',
@@ -2056,10 +2145,11 @@ export class DetectionService {
         })
       }
     })
+    if (!shown) this.seriesOfferEventId = null
     logAutodocEvent({
       area: 'detection',
       message: shown ? 'Series pick question shown' : 'Series pick question skipped',
-      context: { eventChoice: 'preferred_series', shown }
+      context: { shown }
     })
   }
 
@@ -2184,16 +2274,32 @@ export class DetectionService {
     this.autoRecordPendingUntil = this.getNow() + AUTO_RECORD_START_GRACE_MS
   }
 
-  private clearAutoRecordPending(): void {
+  private clearAutoRecordPending(startedRecording = false): void {
+    const request = this.pendingAutoRecord
     this.autoRecordPendingUntil = 0
     this.pendingAutoRecord = null
     this.sourceSelectionPending = false
+    // A pending start that ends without a recording leaves nothing to ask a preference about.
+    if (
+      !startedRecording &&
+      request !== null &&
+      request.payload.eventId !== null &&
+      request.payload.eventId === this.seriesOfferEventId &&
+      !this.isRecordingOrStarting(request.payload.eventId)
+    ) {
+      this.cancelSeriesOffer('start_cleared')
+    }
   }
 
   private isAutoRecordPending(): boolean {
     if (this.autoRecordPendingUntil === 0) return false
     if (this.getNow() < this.autoRecordPendingUntil) return true
     this.autoRecordPendingUntil = 0
+    // The start never showed up (it failed, or its window picker was cancelled).
+    const eventId = this.pendingAutoRecord?.payload.eventId ?? null
+    if (eventId !== null && eventId === this.seriesOfferEventId) {
+      this.cancelSeriesOffer('start_expired')
+    }
     return false
   }
 

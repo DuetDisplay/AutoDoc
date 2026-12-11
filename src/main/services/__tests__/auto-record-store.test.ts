@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarEvent } from '../../../shared/types'
 
 const saved = vi.hoisted(() => new Map<string, unknown>())
+const reads = vi.hoisted(() => ({ count: 0 }))
 
 vi.mock('electron-store', () => ({
   default: class {
     get(key: string, fallback: unknown) {
+      reads.count += 1
       return saved.get(key) ?? fallback
     }
     set(key: string, value: unknown) {
@@ -18,6 +20,9 @@ import {
   getAutoRecordMode,
   getEventAutoRecordMode,
   getEventSeriesPick,
+  getEventSeriesPickFrom,
+  isSeriesEvent,
+  readSeriesPicks,
   learnAutoRecordSeries,
   learnSeriesPicks,
   normalizeICalUid,
@@ -294,6 +299,36 @@ describe('series picked automatically when meetings overlap', () => {
     setEventSeriesPick(google(1), 'declined')
     setEventSeriesPick(google(1), 'none')
     expect(getEventSeriesPick(google(1))).toBe('none')
+  })
+
+  it('reads the store a fixed number of times for any number of events', () => {
+    setEventSeriesPick(google(1), 'preferred')
+    const events = Array.from({ length: 50 }, (_, i) => google(i + 2))
+    reads.count = 0
+    const picks = readSeriesPicks()
+    const results = events.map((event) => getEventSeriesPickFrom(picks, event))
+    expect(results.every((pick) => pick === 'preferred')).toBe(true)
+    expect(reads.count).toBe(4)
+    // With nothing saved the answer needs no scan of the lists at all.
+    saved.clear()
+    const empty = readSeriesPicks()
+    expect(empty.empty).toBe(true)
+    expect(getEventSeriesPickFrom(empty, google(1))).toBe('none')
+  })
+
+  it('has one rule for "belongs to a series", counting a recurring ID carried by a removed copy', () => {
+    expect(isSeriesEvent({ id: 'a', recurringEventId: null })).toBe(false)
+    expect(isSeriesEvent({ id: 'a', recurringEventId: 's' })).toBe(true)
+    const merged = {
+      id: 'a',
+      recurringEventId: null,
+      mergedFrom: [{ id: 'b', recurringEventId: 'mac-series' }]
+    }
+    expect(isSeriesEvent(merged)).toBe(true)
+    setEventSeriesPick(merged, 'preferred')
+    expect(getEventSeriesPick(merged)).toBe('preferred')
+    setEventSeriesPick(merged, 'none')
+    expect(getEventSeriesPick(merged)).toBe('none')
   })
 
   it('does not touch the auto-record choice, and is not changed by it', () => {

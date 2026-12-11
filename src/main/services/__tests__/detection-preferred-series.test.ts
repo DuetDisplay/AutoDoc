@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   autoRecordIds: new Set<string>(),
   seriesPick: vi.fn((_event: { id: string }): 'preferred' | 'declined' | 'none' => 'none'),
   setSeriesPick: vi.fn(),
+  readPicks: vi.fn(() => ({})),
   republishLabels: vi.fn(),
   getActiveCaptureProcessIdsWindows: vi.fn(async () => [] as string[]),
   focusMainWindow: vi.fn(() => true)
@@ -28,6 +29,12 @@ vi.mock('../../notification-window', () => ({
 vi.mock('../auto-record-store', () => ({
   isEventAutoRecordEnabled: (event: { id: string }) => mocks.autoRecordIds.has(event.id),
   getEventSeriesPick: (event: { id: string }) => mocks.seriesPick(event),
+  readSeriesPicks: () => mocks.readPicks(),
+  getEventSeriesPickFrom: (_picks: unknown, event: { id: string }) => mocks.seriesPick(event),
+  isSeriesEvent: (event: {
+    recurringEventId: string | null
+    mergedFrom?: Array<{ recurringEventId: string | null }>
+  }) => event.recurringEventId != null || (event.mergedFrom ?? []).some((c) => c.recurringEventId),
   setEventSeriesPick: mocks.setSeriesPick
 }))
 vi.mock('../calendar-label-refresh', () => ({ republishCalendarLabels: mocks.republishLabels }))
@@ -70,13 +77,20 @@ describe('DetectionService preferred series ("Always pick it")', () => {
   const originalPlatform = process.platform
   const send = vi.fn()
   let isRecording = false
+  let recordingEventId: string | null = null
   let events: CalendarEvent[] = []
   // Series choices by event id.
   let picks: Record<string, 'preferred' | 'declined'> = {}
 
   const newService = (): DetectionService =>
     new DetectionService(
-      { getState: () => ({ isRecording, recordingIntent: 'general' }) } as never,
+      {
+        getState: () => ({
+          isRecording,
+          recordingIntent: 'general',
+          calendarEventId: recordingEventId
+        })
+      } as never,
       () => events
     )
   const banners = (): Array<Record<string, any>> =>
@@ -113,6 +127,8 @@ describe('DetectionService preferred series ("Always pick it")', () => {
     mocks.seriesPick.mockImplementation((event) => picks[event.id] ?? 'none')
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
     isRecording = false
+    recordingEventId = null
+    mocks.readPicks.mockClear()
     events = tie()
   })
 
@@ -147,6 +163,12 @@ describe('DetectionService preferred series ("Always pick it")', () => {
           providerId: 'slack'
         })
       ])
+      // A later in-app Record for the same tie keeps the label of how the meeting was settled.
+      expect(await service.getCurrentMeetingSelection('slack')).toMatchObject({
+        kind: 'chosen',
+        eventId: 'b',
+        eventChoice: 'preferred_series'
+      })
       // Not asked again for the same tie, and no follow-up for a series that is already chosen.
       await service.debugPollNow()
       vi.advanceTimersByTime(5_000)
@@ -327,17 +349,154 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       expect(sent('detection:auto-record').at(-1)).toMatchObject({ calendarLink: 'none' })
     })
 
-    it('is offered after a pick in the in-app chooser too', async () => {
+    it('is offered after a pick in the in-app chooser too, once that recording really runs', async () => {
       const service = newService()
       const offered = await service.getCurrentMeetingSelection('zoom')
       expect(offered.kind).toBe('ambiguous')
       expect(service.handleMeetingPicked({ key: offered.key, eventId: 'a' })).toEqual({
         accepted: true
       })
+      // The window picker may still be cancelled: nothing is asked while no recording runs.
+      vi.advanceTimersByTime(500)
+      await service.debugPollNow()
+      expect(offers()).toHaveLength(0)
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
       expect(offers()).toHaveLength(0)
       vi.advanceTimersByTime(500)
       expect(offers()).toHaveLength(1)
       expect(offers()[0].title).toBe('Recording “Planning”')
+    })
+
+    it('is never offered when the in-app pick ends without a recording (picker cancelled)', async () => {
+      const service = newService()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      service.handleMeetingPicked({ key: offered.key, eventId: 'a' })
+      for (let i = 0; i < 5; i += 1) {
+        vi.advanceTimersByTime(30_000)
+        await service.debugPollNow()
+      }
+      expect(offers()).toHaveLength(0)
+      // A recording of something else later does not bring it back.
+      isRecording = true
+      recordingEventId = 'b'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+    })
+
+    it('is dropped when the in-app pick is replaced by "None of these"', async () => {
+      const service = newService()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      service.handleMeetingPicked({ key: offered.key, eventId: 'a' })
+      service.handleMeetingPicked({ key: offered.key, eventId: null })
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+    })
+
+    it('asks nothing when the banner pick start is cleared before the question is due', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      // The start was dismissed or failed.
+      service.dismissPrompt()
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+      expect(mocks.hideNotificationWindow).toHaveBeenCalledWith(
+        'series-preference',
+        'start_cleared'
+      )
+    })
+
+    it('asks nothing when the pending start expires without a recording', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(399)
+      vi.setSystemTime(Date.now() + 20_000)
+      vi.advanceTimersByTime(2)
+      expect(offers()).toHaveLength(0)
+    })
+
+    it('hides the question when its start fails or is cancelled after it was shown', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(1)
+      service.dismissPrompt()
+      expect(mocks.hideNotificationWindow).toHaveBeenCalledWith(
+        'series-preference',
+        'start_cleared'
+      )
+    })
+
+    it('stays up while the recording runs and is hidden when it stops', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(1)
+      mocks.hideNotificationWindow.mockClear()
+      isRecording = true
+      recordingEventId = 'b'
+      await service.debugPollNow()
+      await service.debugPollNow()
+      expect(mocks.hideNotificationWindow).not.toHaveBeenCalledWith(
+        'series-preference',
+        expect.anything()
+      )
+      expect(offers()).toHaveLength(1)
+      isRecording = false
+      recordingEventId = null
+      await service.debugPollNow()
+      expect(mocks.hideNotificationWindow).toHaveBeenCalledWith(
+        'series-preference',
+        'recording_stopped'
+      )
+    })
+
+    it('is hidden when the call ends', async () => {
+      const service = newService()
+      await service.debugPollNow()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      service.handleMeetingPicked({ key: offered.key, eventId: 'a' })
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      await service.debugPollNow()
+      expect(mocks.hideNotificationWindow).toHaveBeenCalledWith('series-preference', 'call_ended')
+      // The recording that starts afterwards is not asked about.
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+    })
+
+    it('never saves "Always pick it" for a start that no longer exists', async () => {
+      const service = newService()
+      await service.debugPollNow()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      service.handleMeetingPicked({ key: offered.key, eventId: 'a' })
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(1)
+      // The recording ended between polls, then the button was pressed.
+      isRecording = false
+      recordingEventId = null
+      offers()[0].onPrimaryAction()
+      expect(mocks.setSeriesPick).not.toHaveBeenCalled()
+    })
+
+    it('logs only whether the question was shown', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      const shown = mocks.logAutodocEvent.mock.calls
+        .map((call) => call[0] as { message: string; context?: Record<string, unknown> })
+        .find((entry) => entry.message === 'Series pick question shown')
+      expect(shown?.context).toEqual({ shown: true })
     })
 
     it('is not offered when the choice was made meanwhile, or when the service stops', async () => {

@@ -309,6 +309,7 @@ export const en = {
     'When this meeting overlaps another, AutoDoc picks it without asking.',
   'upcoming.pickedAutoLabel': 'Picked automatically when meetings overlap',
   'upcoming.stopPickingAutomatically': 'Stop picking automatically',
+  'upcoming.stopPickingFailed': 'Couldn’t update this meeting. Try again.',
   'upcoming.recurring': 'Recurring',
   'upcoming.autoRecording': 'Auto-recording',
   'upcoming.autoRecordingSeries': 'Auto-recording series',

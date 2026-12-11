@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { EventCard } from './EventCard'
@@ -142,7 +142,7 @@ describe('EventCard', () => {
   describe('pin for a series picked automatically', () => {
     const preferred = { ...mockEvent, recurringEventId: 'series-1', preferredSeries: true }
 
-    it('is absent unless the series is preferred, and for meetings that do not repeat', () => {
+    it('follows the preferred stamp alone, also for a repeating meeting known only through a removed copy', () => {
       const { rerender } = render(
         <EventCard
           event={{ ...mockEvent, recurringEventId: 'series-1' }}
@@ -150,11 +150,12 @@ describe('EventCard', () => {
         />
       )
       expect(screen.queryByTestId('event-preferred-pin')).not.toBeInTheDocument()
+      rerender(<EventCard event={preferred} onSetAutoRecord={vi.fn()} />)
+      expect(screen.getByTestId('event-preferred-pin')).toBeInTheDocument()
+      // The recurring ID of a deduped event may come only from a merged copy: main stamps it.
       rerender(
         <EventCard event={{ ...mockEvent, preferredSeries: true }} onSetAutoRecord={vi.fn()} />
       )
-      expect(screen.queryByTestId('event-preferred-pin')).not.toBeInTheDocument()
-      rerender(<EventCard event={preferred} onSetAutoRecord={vi.fn()} />)
       expect(screen.getByTestId('event-preferred-pin')).toBeInTheDocument()
     })
 
@@ -195,6 +196,32 @@ describe('EventCard', () => {
       await user.click(item)
       expect(onStop).toHaveBeenCalledWith('evt-1')
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+
+    it('moves focus to the auto-record pill only after the stop was saved', async () => {
+      const user = userEvent.setup()
+      const onStop = vi.fn().mockResolvedValue(true)
+      render(
+        <EventCard event={preferred} onSetAutoRecord={vi.fn()} onStopPreferredSeries={onStop} />
+      )
+      await user.click(screen.getByTestId('event-preferred-pin'))
+      await user.click(await screen.findByRole('menuitem', { name: 'Stop picking automatically' }))
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Auto-record: Off' })).toHaveFocus()
+      )
+    })
+
+    it('keeps focus off the auto-record pill when the stop could not be saved', async () => {
+      const user = userEvent.setup()
+      const onStop = vi.fn().mockResolvedValue(false)
+      render(
+        <EventCard event={preferred} onSetAutoRecord={vi.fn()} onStopPreferredSeries={onStop} />
+      )
+      await user.click(screen.getByTestId('event-preferred-pin'))
+      await user.click(await screen.findByRole('menuitem', { name: 'Stop picking automatically' }))
+      await waitFor(() => expect(onStop).toHaveBeenCalled())
+      await Promise.resolve()
+      expect(screen.getByRole('button', { name: 'Auto-record: Off' })).not.toHaveFocus()
     })
 
     it('closes the menu on Escape and returns focus to the pin without stopping', async () => {

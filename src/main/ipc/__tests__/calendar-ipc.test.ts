@@ -12,8 +12,10 @@ import {
   OutlookNotRunningError
 } from '../../services/calendar-error-classification'
 
-const { handle, send, logAutodocFailure, saved } = vi.hoisted(() => ({
+const { handle, send, logAutodocFailure, saved, pickReads } = vi.hoisted(() => ({
   saved: new Map<string, unknown>(),
+  // How often the series-pick lists were read from the store.
+  pickReads: { count: 0 },
   handle: vi.fn(),
   send: vi.fn(),
   logAutodocFailure: vi.fn()
@@ -22,6 +24,7 @@ const { handle, send, logAutodocFailure, saved } = vi.hoisted(() => ({
 vi.mock('electron-store', () => ({
   default: class {
     get(key: string, fallback: unknown) {
+      if (key.startsWith('series_pick')) pickReads.count += 1
       return saved.get(key) ?? fallback
     }
     set(key: string, value: unknown) {
@@ -1338,6 +1341,41 @@ describe('calendar IPC', () => {
 
     it('republishes the events so Upcoming shows or drops the pin at once', () => {
       register()([weekly(1)])
+      send.mockClear()
+      handler('calendar:set-preferred-series')({}, 'google_w1', true)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'google_w1', preferredSeries: true })
+      ])
+      send.mockClear()
+      handler('calendar:set-preferred-series')({}, 'google_w1', false)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.not.objectContaining({ preferredSeries: true })
+      ])
+    })
+
+    it('reads the pick lists a fixed number of times per publish, not once per event', () => {
+      const publish = register()
+      handler('calendar:set-preferred-series')
+      const many = Array.from({ length: 60 }, (_, i) => weekly(i + 1))
+      publish(many)
+      pickReads.count = 0
+      publish(many)
+      const small = pickReads.count
+      pickReads.count = 0
+      publish(many.slice(0, 3))
+      expect(pickReads.count).toBe(small)
+      expect(small).toBeLessThanOrEqual(12)
+    })
+
+    it('treats a repeating meeting known only through a removed copy like any other', () => {
+      // The recurring ID of this deduped event comes only from the copy merged into it.
+      const merged = weekly(1, {
+        recurringEventId: null,
+        iCalUid: null,
+        mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      } as Partial<CalendarEvent>)
+      const publish = register()
+      publish([merged])
       send.mockClear()
       handler('calendar:set-preferred-series')({}, 'google_w1', true)
       expect(send).toHaveBeenCalledWith('calendar:events-updated', [

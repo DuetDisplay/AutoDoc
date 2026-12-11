@@ -59,15 +59,15 @@ function PinIcon({ size = 12 }: { size?: number }) {
 interface EventCardProps {
   event: CalendarEvent
   onSetAutoRecord: (eventId: string, recurringEventId: string | null, mode: AutoRecordMode) => void
-  /** Ends "Always pick it" for the event's series. */
-  onStopPreferredSeries?: (eventId: string) => void
+  /** Ends "Always pick it" for the event's series; resolves false when it could not be saved. */
+  onStopPreferredSeries?: (eventId: string) => Promise<boolean> | void
 }
 
 /**
  * The pin on a card whose series AutoDoc picks automatically when meetings overlap. It has a
  * hover tip, and opens a one-item menu that undoes the choice.
  */
-function PreferredPin({ onStop }: { onStop: () => void }) {
+function PreferredPin({ onStop }: { onStop: () => void | Promise<void> }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLSpanElement>(null)
@@ -138,7 +138,7 @@ function PreferredPin({ onStop }: { onStop: () => void }) {
               role="menuitem"
               onClick={() => {
                 setOpen(false)
-                onStop()
+                void onStop()
               }}
               className="w-full text-left px-3.5 py-2 hover:bg-bg-accent transition-colors"
             >
@@ -282,11 +282,12 @@ export function EventCard({ event, onSetAutoRecord, onStopPreferredSeries }: Eve
               </button>
             </Tooltip>
           )}
-          {isRecurring && event.preferredSeries === true && (
+          {event.preferredSeries === true && (
             <PreferredPin
-              onStop={() => {
-                onStopPreferredSeries?.(event.id)
-                triggerRef.current?.focus({ preventScroll: true })
+              onStop={async () => {
+                const saved = await onStopPreferredSeries?.(event.id)
+                // Focus moves on only once the pin is really gone; after a failure it stays put.
+                if (saved !== false) triggerRef.current?.focus({ preventScroll: true })
               }}
             />
           )}

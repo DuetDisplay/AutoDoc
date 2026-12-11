@@ -294,16 +294,20 @@ export function Upcoming({
       })
   }
 
-  const handleStopPreferredSeries = (eventId: string) => {
+  const handleStopPreferredSeries = async (eventId: string): Promise<boolean> => {
     recordDiagnosticAction({ category: 'calendar', action: 'preferred_series_stopped' })
-    void window.electronAPI.invoke('calendar:set-preferred-series', eventId, false).catch((err) => {
+    try {
+      await window.electronAPI.invoke('calendar:set-preferred-series', eventId, false)
+      return true
+    } catch (err) {
       console.error('Failed to save series preference:', err)
       useToastStore.getState().showToast({
         type: 'warning',
-        message: t('upcoming.autoRecordSaveFailed'),
-        messageKey: 'upcoming.autoRecordSaveFailed'
+        message: t('upcoming.stopPickingFailed'),
+        messageKey: 'upcoming.stopPickingFailed'
       })
-    })
+      return false
+    }
   }
 
   const { isRecording, fetchSources, handleStart, handleStop } = useRecordingActions()

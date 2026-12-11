@@ -305,12 +305,40 @@ function holdsSeries(state: PickState, event: AutoRecordEvent): boolean {
   return [...state.uids.values()].some((ids) => own.some((id) => ids.has(id)))
 }
 
+/**
+ * Whether the event belongs to a repeating series: its own recurring event ID, or one carried by
+ * a copy removed in its favour. The one rule every series-pick path uses.
+ */
+export function isSeriesEvent(event: AutoRecordEvent): boolean {
+  return recurringIdsOf(event).length > 0
+}
+
+/** Both pick lists as read once, so a batch of events costs a fixed number of store reads. */
+export interface SeriesPicks {
+  preferred: PickState
+  declined: PickState
+  empty: boolean
+}
+
+export function readSeriesPicks(): SeriesPicks {
+  const preferred = loadPickState('preferred')
+  const declined = loadPickState('declined')
+  const isEmpty = (state: PickState): boolean => state.ids.size === 0 && state.uids.size === 0
+  return { preferred, declined, empty: isEmpty(preferred) && isEmpty(declined) }
+}
+
 /** What the user chose for the event's series; 'preferred' wins should both ever be stored. */
-export function getEventSeriesPick(event: AutoRecordEvent): SeriesPick {
-  if (recurringIdsOf(event).length === 0) return 'none'
-  if (holdsSeries(loadPickState('preferred'), event)) return 'preferred'
-  if (holdsSeries(loadPickState('declined'), event)) return 'declined'
+export function getEventSeriesPickFrom(picks: SeriesPicks, event: AutoRecordEvent): SeriesPick {
+  if (picks.empty || !isSeriesEvent(event)) return 'none'
+  if (holdsSeries(picks.preferred, event)) return 'preferred'
+  if (holdsSeries(picks.declined, event)) return 'declined'
   return 'none'
+}
+
+/** For a single event; reads the lists each time, so use `readSeriesPicks` for several. */
+export function getEventSeriesPick(event: AutoRecordEvent): SeriesPick {
+  if (!isSeriesEvent(event)) return 'none'
+  return getEventSeriesPickFrom(readSeriesPicks(), event)
 }
 
 /** Removes the event's series from one list, wherever its IDs are kept (see `setEventAutoRecord`). */

@@ -2,7 +2,9 @@ import { ipcMain, BrowserWindow } from 'electron'
 import type { CalendarManager } from '../services/calendar-manager'
 import {
   getEventAutoRecordMode,
-  getEventSeriesPick,
+  getEventSeriesPickFrom,
+  isSeriesEvent,
+  readSeriesPicks,
   learnAutoRecordSeries,
   learnSeriesPicks,
   setEventAutoRecord,
@@ -344,8 +346,9 @@ export function registerCalendarIpc(
       if (typeof preferred !== 'boolean') throw new Error('Invalid series preference')
       const known = latestEvents.find((event) => event.id === eventId)
       if (!known) throw new Error('Unknown calendar event')
-      // Only a meeting that repeats has a series to pick; the card shows no pin for others.
-      if (preferred && known.recurringEventId === null) throw new Error('Not a repeating meeting')
+      // Only a meeting that repeats has a series to pick (a recurring ID carried by a removed
+      // copy counts, as everywhere). Stopping is always accepted: it only forgets.
+      if (preferred && !isSeriesEvent(known)) throw new Error('Not a repeating meeting')
       // Stopping forgets the choice, so the series can be offered again later.
       setEventSeriesPick(known, preferred ? 'preferred' : 'none', latestEvents)
       publishEvents(latestEvents)
@@ -359,6 +362,8 @@ function applyEventState(
   events: CalendarEvent[],
   calendarManager: CalendarManager
 ): CalendarEvent[] {
+  // Both pick lists read once for the whole publish, not once per event.
+  const picks = readSeriesPicks()
   return events.map((e) => {
     // Which calendar the event is on; looked up per send, never saved with the event.
     const calendar = calendarManager.describeEventCalendar(e, tMain)
@@ -367,7 +372,7 @@ function applyEventState(
       // The same decision detection makes, so Upcoming and auto-record always agree.
       autoRecord: getEventAutoRecordMode(e),
       // Only stamped when true: a meeting that does not repeat never has one.
-      ...(getEventSeriesPick(e) === 'preferred' ? { preferredSeries: true } : {}),
+      ...(getEventSeriesPickFrom(picks, e) === 'preferred' ? { preferredSeries: true } : {}),
       calendarLabel: calendar.label,
       calendarColor: calendar.color
     }
