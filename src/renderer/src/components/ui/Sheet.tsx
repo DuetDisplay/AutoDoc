@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactElement,
-  type ReactNode
-} from 'react'
+import { useEffect, useId, useRef, type RefObject, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 const FOCUSABLE =
@@ -20,6 +13,8 @@ export interface SheetProps {
   /** Trailing button in the title row, usually a primary "Done". */
   action?: ReactNode
   children: ReactNode
+  /** Focus target on close when the opener is no longer in the document. */
+  returnFocusRef?: RefObject<HTMLElement | null>
   className?: string
 }
 
@@ -31,6 +26,7 @@ export function Sheet({
   subtitle,
   action,
   children,
+  returnFocusRef,
   className = ''
 }: SheetProps): ReactElement | null {
   const titleId = useId()
@@ -40,43 +36,68 @@ export function Sheet({
     onCloseRef.current = onClose
   })
 
+  const returnRef = useRef(returnFocusRef)
+  useEffect(() => {
+    returnRef.current = returnFocusRef
+  })
+
   useEffect(() => {
     if (!open) return
     const opener = document.activeElement as HTMLElement | null
     const dialog = dialogRef.current
-    const first = dialog?.querySelector<HTMLElement>(FOCUSABLE)
-    ;(first ?? dialog)?.focus()
+    const focusables = (): HTMLElement[] =>
+      Array.from(dialog?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+    ;(focusables()[0] ?? dialog)?.focus()
+
+    const onFocusIn = (e: FocusEvent): void => {
+      if (dialog && e.target instanceof Node && !dialog.contains(e.target)) {
+        ;(focusables()[0] ?? dialog).focus()
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (!dialog || e.isComposing) return
+      const target = e.target
+      const inside = target instanceof Node && dialog.contains(target)
+      const onBody = target === document.body || target === document.documentElement
+      if (!inside && !onBody) return
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        e.preventDefault()
+        onCloseRef.current()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const items = focusables()
+      if (items.length === 0) {
+        e.preventDefault()
+        dialog.focus()
+        return
+      }
+      const firstItem = items[0]
+      const lastItem = items[items.length - 1]
+      const active = document.activeElement
+      if (onBody || !inside) {
+        e.preventDefault()
+        ;(e.shiftKey ? lastItem : firstItem).focus()
+      } else if (e.shiftKey && (active === firstItem || active === dialog)) {
+        e.preventDefault()
+        lastItem.focus()
+      } else if (!e.shiftKey && active === lastItem) {
+        e.preventDefault()
+        firstItem.focus()
+      }
+    }
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('keydown', onKeyDown)
     return () => {
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('keydown', onKeyDown)
       if (opener && opener.isConnected) opener.focus()
+      else returnRef.current?.current?.focus()
     }
   }, [open])
 
   if (!open) return null
-
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (e.key === 'Escape') {
-      e.stopPropagation()
-      e.preventDefault()
-      onCloseRef.current()
-      return
-    }
-    if (e.key !== 'Tab') return
-    const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
-    if (items.length === 0) {
-      e.preventDefault()
-      return
-    }
-    const firstItem = items[0]
-    const lastItem = items[items.length - 1]
-    const active = document.activeElement
-    if (e.shiftKey && (active === firstItem || active === dialogRef.current)) {
-      e.preventDefault()
-      lastItem.focus()
-    } else if (!e.shiftKey && active === lastItem) {
-      e.preventDefault()
-      firstItem.focus()
-    }
-  }
 
   return createPortal(
     <div
@@ -92,7 +113,6 @@ export function Sheet({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onKeyDown={onKeyDown}
         className={`flex max-h-full w-full max-w-[440px] flex-col rounded-2xl border border-border bg-bg-card p-[18px] text-ink shadow-2xl outline-none ${className}`}
       >
         <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">

@@ -22,9 +22,17 @@ export interface TooltipProps {
   body?: ReactNode
   /** Optional 13 px icon before the title. */
   icon?: ReactNode
-  /** A single focusable element; it receives `aria-describedby` while the tip is open. Hover/focus are
+  /** A single focusable element; its `aria-describedby` is kept and extended with the tip id while open. Hover/focus are
    * observed on a wrapping inline span, so the child needs no special props. */
   children: ReactElement<{ 'aria-describedby'?: string }>
+}
+
+function isFocusVisible(el: EventTarget): boolean {
+  try {
+    return (el as Element).matches(':focus-visible')
+  } catch {
+    return true
+  }
 }
 
 interface Placement {
@@ -57,11 +65,20 @@ export function Tooltip({ title, body, icon, children }: TooltipProps): ReactEle
 
   useEffect(() => {
     if (!open) return
+    // Capture phase: the first Esc only closes the tip, so a surrounding sheet stays open.
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') close()
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.stopPropagation()
+      close()
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
   }, [open, close])
 
   useLayoutEffect(() => {
@@ -81,8 +98,10 @@ export function Tooltip({ title, body, icon, children }: TooltipProps): ReactEle
     setPlacement({ top: Math.max(EDGE, top), left, below, arrowLeft })
   }, [open])
 
-  const describedBy = open ? id : undefined
-  const trigger = cloneElement(children, { 'aria-describedby': describedBy })
+  const own = (children.props as { 'aria-describedby'?: string })['aria-describedby']
+  const trigger = open
+    ? cloneElement(children, { 'aria-describedby': own ? `${own} ${id}` : id })
+    : children
 
   return (
     <>
@@ -94,7 +113,9 @@ export function Tooltip({ title, body, icon, children }: TooltipProps): ReactEle
           timer.current = setTimeout(() => setOpen(true), OPEN_DELAY_MS)
         }}
         onMouseLeave={close}
-        onFocus={() => {
+        onFocus={(e) => {
+          // Keyboard focus only: not mouse clicks or a programmatic focus restore.
+          if (!isFocusVisible(e.target)) return
           clearTimer()
           setOpen(true)
         }}

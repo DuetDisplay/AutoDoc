@@ -14,7 +14,16 @@ export function MacosCalendarIcon({ size = 14 }: { size?: number }): ReactElemen
       data-testid="macos-calendar-icon"
       className="shrink-0"
     >
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="#fff" />
+      <rect
+        x="2"
+        y="2"
+        width="20"
+        height="20"
+        rx="5"
+        fill="#fff"
+        stroke="rgba(0,0,0,.14)"
+        strokeWidth="0.75"
+      />
       <path d="M2 7a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v1H2z" fill="#f2534a" />
       <text
         x="12"

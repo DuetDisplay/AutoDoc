@@ -32,7 +32,7 @@ export function MeetingRow({
 }: MeetingRowProps): ReactElement {
   const classes = `flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border px-2.5 py-[9px] text-left ${
     selected ? 'border-sage bg-sage-light' : 'border-border-subtle bg-bg-accent'
-  } ${disabled ? 'opacity-50' : ''} ${onClick ? `cursor-pointer hover:border-sage ${FOCUS}` : ''} ${className}`
+  } ${disabled ? 'opacity-50' : ''} ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
   const content = (
     <>
       <span
@@ -60,22 +60,12 @@ export function MeetingRow({
   )
   if (onClick) {
     return (
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        aria-pressed={selected || undefined}
-        className={classes}
-      >
+      <button type="button" onClick={onClick} disabled={disabled} className={classes}>
         {content}
       </button>
     )
   }
-  return (
-    <div className={classes} aria-disabled={disabled || undefined}>
-      {content}
-    </div>
-  )
+  return <div className={classes}>{content}</div>
 }
 
 function MicIcon(): ReactElement {
@@ -116,12 +106,12 @@ export function NoneMeetingRow({
 }: NoneMeetingRowProps): ReactElement {
   const classes = `flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border border-dashed border-border-strong bg-transparent px-2.5 py-[9px] text-left ${
     disabled ? 'opacity-50' : ''
-  } ${onClick ? `cursor-pointer hover:border-sage ${FOCUS}` : ''} ${className}`
+  } ${onClick ? `enabled:cursor-pointer enabled:hover:border-sage ${FOCUS}` : ''} ${className}`
   const content = (
     <>
       <span
         aria-hidden="true"
-        className="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] bg-mist-light text-mist"
+        className="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] bg-mist-light text-mist-dark"
       >
         <MicIcon />
       </span>

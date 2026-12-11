@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type ReactElement } from 'react'
+import { useRef, useState, type ReactElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Sheet } from './Sheet'
 
@@ -76,5 +76,81 @@ describe('Sheet', () => {
     expect(onClose).not.toHaveBeenCalled()
     await user.click(screen.getByTestId('sheet-backdrop'))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('pulls focus back into the dialog when it escapes', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <button>Outside</button>
+        <Harness />
+      </>
+    )
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    act(() => screen.getByRole('button', { name: 'Outside' }).focus())
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it('handles Tab and Esc when focus is on the body', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<Harness onClose={onClose} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    act(() => (document.activeElement as HTMLElement).blur())
+    expect(document.body).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+    act(() => (document.activeElement as HTMLElement).blur())
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores Esc while an IME is composing', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<Harness onClose={onClose} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Search' }), {
+      key: 'Escape',
+      isComposing: true
+    })
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('returns focus to returnFocusRef when the opener is gone', async () => {
+    const user = userEvent.setup()
+    function Gone(): ReactElement {
+      const [open, setOpen] = useState(false)
+      const [showOpener, setShowOpener] = useState(true)
+      const ref = useRef<HTMLButtonElement>(null)
+      return (
+        <div>
+          {showOpener ? <button onClick={() => setOpen(true)}>Open</button> : null}
+          <button ref={ref}>Fallback</button>
+          <Sheet
+            open={open}
+            onClose={() => setOpen(false)}
+            title="T"
+            action={
+              <button
+                onClick={() => {
+                  setShowOpener(false)
+                  setOpen(false)
+                }}
+              >
+                Done
+              </button>
+            }
+            returnFocusRef={ref}
+          >
+            x
+          </Sheet>
+        </div>
+      )
+    }
+    render(<Gone />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByRole('button', { name: 'Fallback' })).toHaveFocus()
   })
 })

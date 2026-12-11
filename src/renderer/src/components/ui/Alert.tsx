@@ -63,7 +63,7 @@ export function SyncIcon(props: IconProps): ReactElement {
 
 const TONE_TILE = {
   warn: 'bg-clay-light text-clay',
-  info: 'bg-mist-light text-mist'
+  info: 'bg-mist-light text-mist-dark'
 } as const
 
 export type AlertTone = keyof typeof TONE_TILE
@@ -81,7 +81,7 @@ export interface AlertProps {
   className?: string
 }
 
-/** A rounded notice with a tinted icon tile, a one-line title, a wrapping body and an optional action. */
+/** A rounded notice with a tinted icon tile, a wrapping title and body and an optional action. */
 export function Alert({
   tone,
   icon,
@@ -107,7 +107,7 @@ export function Alert({
         </p>
         {body ? <p className="mt-0.5 text-[12px] leading-snug text-ink-muted">{body}</p> : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action ? <div className="ml-[42px] shrink-0">{action}</div> : null}
     </div>
   )
 }
