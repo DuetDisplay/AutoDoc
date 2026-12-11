@@ -304,6 +304,7 @@ export const en = {
   'common.dismiss': 'Dismiss',
   'common.delete': 'Delete',
   'common.save': 'Save',
+  'common.tryAgain': 'Try again',
   'common.pc': 'PC',
   'common.mac': 'Mac',
 

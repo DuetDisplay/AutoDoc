@@ -1,28 +1,33 @@
 import type { ReactElement } from 'react'
 
-// A generic calendar glyph in the surrounding text colour; the macOS source has no brand mark of its own.
+// Our own date tile (white page, red band, today's day of month); it evokes a desk calendar and is not Apple's artwork.
+// The colours are fixed on purpose: the tile reads as a physical page in both light and dark themes.
 export function MacosCalendarIcon({ size = 14 }: { size?: number }): ReactElement {
+  const day = String(new Date().getDate())
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
       data-testid="macos-calendar-icon"
       className="shrink-0"
     >
-      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
-      <path d="M3.5 10h17" />
-      <path d="M8 3v4M16 3v4" />
-      <circle cx="8.5" cy="14" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="14" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="15.5" cy="14" r="0.9" fill="currentColor" stroke="none" />
+      <rect x="2" y="2" width="20" height="20" rx="5" fill="#fff" />
+      <path d="M2 7a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v1H2z" fill="#f2534a" />
+      <text
+        x="12"
+        y="19"
+        textAnchor="middle"
+        fontWeight="600"
+        fontSize="10.5"
+        fill="#1c1c18"
+        style={{ fontFamily: 'var(--font-sans)' }}
+        data-testid="macos-calendar-icon-day"
+      >
+        {day}
+      </text>
     </svg>
   )
 }

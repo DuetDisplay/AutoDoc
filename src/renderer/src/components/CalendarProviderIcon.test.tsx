@@ -15,4 +15,10 @@ describe('CalendarProviderIcon', () => {
       expect(svg).toHaveAttribute('focusable', 'false')
     }
   )
+
+  it('draws the macOS date tile with today\u2019s day of the month', () => {
+    const { getByTestId } = render(<CalendarProviderIcon provider="macos-calendar" />)
+    expect(getByTestId('macos-calendar-icon')).toBeInTheDocument()
+    expect(getByTestId('macos-calendar-icon-day')).toHaveTextContent(String(new Date().getDate()))
+  })
 })
