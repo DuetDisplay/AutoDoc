@@ -173,8 +173,11 @@ export function learnAutoRecordSeries(events: readonly AutoRecordEvent[]): void 
  * Saves the user's choice for an event, for it and for the copies removed in its favour.
  * 'series' also records the series under its UID. 'off' and 'once' end the series choice
  * wherever it is stored: under the UID, under each recurring event ID known for that UID, and
- * under those of `knownEvents` (the events currently listed) that share the UID. Nothing is
- * left that could bring the series back on the next list.
+ * under those of `knownEvents` (the events currently listed) that share the UID, and in any
+ * UID entry that holds one of the IDs cleared, even when the event has no UID itself. Sources
+ * that expose no UID (Microsoft, Local Outlook) gain no spreading from this: a series chosen on
+ * a copy from another source does not reach occurrences only they list. Nothing is left that
+ * could bring the series back on the next list.
  */
 export function setEventAutoRecord(
   event: AutoRecordEvent,
@@ -196,11 +199,24 @@ export function setEventAutoRecord(
   } else {
     const cleared = new Set(recurringIdsOf(event))
     if (uid) {
-      for (const id of uidMap.get(uid) ?? []) cleared.add(id)
       for (const other of knownEvents) {
         if (seriesUid(other) === uid) for (const id of recurringIdsOf(other)) cleared.add(id)
       }
+      for (const id of uidMap.get(uid) ?? []) cleared.add(id)
       uidMap.delete(uid)
+    }
+    // The event may carry no UID of its own (an event with a removed copy from a source that
+    // has one), or a copy merged by time slot may have a different UID. Either way, a UID entry
+    // that holds any recurring ID being cleared belongs to the same series: drop it too and
+    // clear what it holds, until nothing more is found.
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const [entryUid, ids] of uidMap) {
+        if (![...ids].some((id) => cleared.has(id))) continue
+        for (const id of ids) cleared.add(id)
+        uidMap.delete(entryUid)
+        grew = true
+      }
     }
     for (const id of cleared) seriesSet.delete(id)
     if (mode === 'once') for (const copy of copies) onceSet.add(copy.id)

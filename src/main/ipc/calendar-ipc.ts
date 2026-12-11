@@ -291,7 +291,8 @@ export function registerCalendarIpc(
       setEventAutoRecord(
         {
           id: eventId,
-          recurringEventId,
+          // Main's own copy when it has the event; the renderer's value only as a fallback.
+          recurringEventId: known ? known.recurringEventId : recurringEventId,
           iCalUid: known?.iCalUid,
           mergedFrom: known?.mergedFrom
         },

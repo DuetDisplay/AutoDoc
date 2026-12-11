@@ -1060,5 +1060,62 @@ describe('calendar IPC', () => {
 
       expect(modes(publish([g1, g2, other]))).toEqual(['off', 'off', 'series'])
     })
+    describe('when the surviving event has no UID', () => {
+      // A survivor from a source that exposes no UID, holding the macOS copy it replaced.
+      const survivor: CalendarEvent = {
+        ...base,
+        id: 'microsoft_s1',
+        provider: 'microsoft',
+        recurringEventId: 'ms-series',
+        iCalUid: null,
+        mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+      }
+      const macOnly = (n: number): CalendarEvent => ({
+        ...base,
+        id: `macos-calendar_m${n}`,
+        provider: 'macos-calendar',
+        recurringEventId: 'mac-series',
+        iCalUid: UID
+      })
+
+      it.each(['off', 'once'] as const)(
+        'ends the series on macOS-only occurrences when %s is chosen on it, and keeps it ended',
+        (mode) => {
+          setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+          const publish = register()
+          // A macOS-only publish learns the series under its UID.
+          expect(modes(publish([macOnly(1), macOnly(2)]))).toEqual(['series', 'series'])
+          publish([survivor, macOnly(2)])
+
+          handler('calendar:set-auto-record')({}, 'microsoft_s1', 'ms-series', mode)
+
+          expect(modes(publish([macOnly(2), macOnly(3)]))).toEqual(['off', 'off'])
+          expect(modes(publish([survivor, macOnly(2)]))).toEqual([mode, 'off'])
+          // The macOS copy the survivor replaced holds the once choice itself.
+          expect(modes(publish([macOnly(1), macOnly(2), macOnly(3)]))).toEqual([mode, 'off', 'off'])
+        }
+      )
+
+      it('ends the series for an event main no longer lists, when its ID is in a UID entry', () => {
+        setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+        const publish = register()
+        publish([macOnly(1), macOnly(2)])
+        publish([g2])
+
+        handler('calendar:set-auto-record')({}, 'macos-calendar_m1', 'mac-series', 'off')
+
+        expect(modes(publish([macOnly(2), g2]))).toEqual(['off', 'off'])
+      })
+
+      it("uses main's recurring ID for a listed event, not the renderer's", () => {
+        setAutoRecord('macos-calendar_m1', 'mac-series', 'series')
+        const publish = register()
+        publish([macOnly(1), macOnly(2)])
+
+        handler('calendar:set-auto-record')({}, 'macos-calendar_m2', 'forged-series', 'off')
+
+        expect(modes(publish([macOnly(1), macOnly(2)]))).toEqual(['off', 'off'])
+      })
+    })
   })
 })

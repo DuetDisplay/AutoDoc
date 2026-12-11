@@ -149,4 +149,56 @@ describe('auto-record store', () => {
       'series'
     )
   })
+  describe('off and once on an event that does not carry the series UID', () => {
+    // A survivor from a source with no UID, holding the macOS copy it replaced.
+    const survivor = (): Ev => ({
+      id: 'microsoft_s1',
+      recurringEventId: 'ms-series',
+      iCalUid: null,
+      mergedFrom: [{ id: 'macos-calendar_m1', recurringEventId: 'mac-series' }]
+    })
+    const learnMacSeries = (): void => {
+      setEventAutoRecord(mac(1), 'series')
+      learnAutoRecordSeries([mac(1), mac(2)])
+    }
+
+    it.each(['off', 'once'] as const)(
+      'ends the series for macOS-only occurrences when %s is chosen on a UID-less survivor',
+      (mode) => {
+        learnMacSeries()
+        expect(getEventAutoRecordMode(mac(2))).toBe('series')
+
+        setEventAutoRecord(survivor(), mode, [survivor()])
+        learnAutoRecordSeries([survivor(), mac(2)])
+
+        expect(getEventAutoRecordMode(mac(2))).toBe('off')
+        expect(getEventAutoRecordMode(mac(3))).toBe('off')
+        expect(getEventAutoRecordMode(survivor())).toBe(mode)
+      }
+    )
+
+    it('ends a series whose copies merged by time slot carry different UIDs', () => {
+      const m2 = mac(2, { iCalUid: 'uid-m' })
+      const g2 = google(2, { iCalUid: 'uid-g' })
+      setEventAutoRecord(m2, 'series')
+      learnAutoRecordSeries([m2])
+      setEventAutoRecord(g2, 'series')
+      // The Google survivor replaced the macOS copy of the same slot.
+      const merged = { ...g2, mergedFrom: [{ id: m2.id, recurringEventId: 'mac-series' }] }
+      learnAutoRecordSeries([merged])
+
+      setEventAutoRecord(merged, 'off', [merged])
+
+      expect(getEventAutoRecordMode(mac(5, { iCalUid: 'uid-m' }))).toBe('off')
+      expect(getEventAutoRecordMode(google(5, { iCalUid: 'uid-g' }))).toBe('off')
+    })
+
+    it('ends the series when the event is not among the known events but its ID is in an entry', () => {
+      learnMacSeries()
+
+      setEventAutoRecord({ id: 'macos-calendar_gone', recurringEventId: 'mac-series' }, 'off')
+
+      expect(getEventAutoRecordMode(mac(2))).toBe('off')
+    })
+  })
 })
