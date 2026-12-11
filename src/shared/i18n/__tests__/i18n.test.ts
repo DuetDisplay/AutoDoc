@@ -25,10 +25,8 @@ describe('UI language', () => {
 
   it('writes the macOS Calendar source names with the right spacing and case', () => {
     // Latin names next to CJK text are separated by a space.
-    expect(translate('zh-Hans', 'settings.addMacosCalendar')).toBe('添加 macOS 日历（本地）')
     expect(translate('zh-Hans', 'upcoming.connectMacosCalendar')).toBe('连接 macOS 日历（本地）')
     // After "Pievienot" the name takes the accusative, like the Outlook entry.
-    expect(translate('lv', 'settings.addMacosCalendar')).toBe('Pievienot macOS kalendāru (lokālo)')
     expect(translate('lv', 'upcoming.connectMacosCalendar')).toBe(
       'Pievienot macOS kalendāru (lokālo)'
     )

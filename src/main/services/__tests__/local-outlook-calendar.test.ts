@@ -267,7 +267,7 @@ describe('LocalOutlookCalendarProvider', () => {
     await expect(result).rejects.toBeInstanceOf(OutlookStartingError)
     await expect(result).rejects.toBeInstanceOf(OutlookNotRunningError)
     await expect(result).rejects.toThrow(
-      'Classic Outlook is still starting. Wait a minute or two, then try again.'
+      'Outlook (classic) is still starting. Wait a minute or two, then try again.'
     )
   })
 

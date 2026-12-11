@@ -7,7 +7,7 @@
  * failures (Electron wraps the message, so match with `includes`).
  */
 export const OUTLOOK_STARTING_MESSAGE =
-  'Classic Outlook is still starting. Wait a minute or two, then try again.'
+  'Outlook (classic) is still starting. Wait a minute or two, then try again.'
 
 /**
  * Message of the error `calendar:connect` rejects with when classic Outlook has had a window for

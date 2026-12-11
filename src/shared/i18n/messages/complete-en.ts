@@ -574,38 +574,16 @@ export const completeEn = {
   'announcement.meetingLanguageBody': 'Transcripts and notes now support {count} languages!',
   'announcement.meetingLanguageDescription':
     'Choose the language spoken in your meetings. New transcripts and notes will use this language.',
-  'upcoming.statusOutlookClosedSaved':
-    'Open Outlook (classic) to update. Showing events from {time}.',
-  'upcoming.statusOutlookClosed': 'Open Outlook (classic) to see your events.',
-  'upcoming.statusOutlookNotReadySaved':
-    'Click into the Outlook (classic) window once to update. Showing events from {time}.',
-  'upcoming.statusOutlookNotReady':
-    'Click into the Outlook (classic) window once to see your events.',
   'upcoming.localOutlookNotReady':
     'Outlook (classic) is open but not ready. Click into the Outlook window once, then try again.',
-  'upcoming.statusOutlookFailedSaved':
-    'Outlook (classic) calendar couldn’t update. Showing events from {time}.',
-  'upcoming.statusOutlookFailed': 'Outlook (classic) calendar couldn’t update.',
-  'upcoming.statusProviderFailedSaved': '{provider} couldn’t update. Showing events from {time}.',
-  'upcoming.statusProviderFailed': '{provider} couldn’t update.',
-  'settings.calendarPrimaryMissingCheck':
-    'Can’t find this account’s main calendar. Check it in Google Calendar.',
-  'settings.calendarPrimaryMissing':
-    'Can’t find this account’s main calendar. Check it in Google Calendar, or choose other calendars.',
-  'settings.addMacosCalendar': 'Add macOS Calendar (local)',
   'settings.macosCalendarAccount': 'macOS Calendar (local)',
   'settings.syncReconnectRequiredMacos':
     'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.',
-  'settings.calendarsPermissionDenied':
-    'AutoDoc can’t read your calendars. Allow it in System Settings › Privacy & Security › Calendars.',
   'settings.openPrivacySettings': 'Open Privacy Settings',
-  'settings.calendarsChoiceGone': 'Your calendars changed. Choose again.',
   'upcoming.connectMacosCalendar': 'Connect macOS Calendar (local)',
   'upcoming.macosCalendar': 'macOS Calendar (local)',
   'upcoming.macosCalendarPermissionDenied':
     'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.',
   'upcoming.macosCalendarNotAnswered':
     'The calendar access request wasn’t answered. Try connecting again.',
-  'upcoming.statusMacosCalendarsChanged':
-    'Your macOS calendars changed. Choose them again in Settings.'
 } as const

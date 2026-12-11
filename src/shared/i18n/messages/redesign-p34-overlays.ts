@@ -594,11 +594,11 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.calendarsKeepOneHint': 'Vienas kalendorius turi likti įjungtas',
     'settings.calendarMainTag': 'Pagrindinis',
     'settings.done': 'Atlikta',
-    'settings.addLocalOutlookClassic': 'Pridėti „Outlook“ (klasikinį)',
+    'settings.addLocalOutlookClassic': 'Pridėti Outlook (klasikinį)',
     'settings.addMacosCalendarShort': 'Pridėti „macOS“ kalendorių',
     'settings.connectingGoogle': 'Užbaikite prisijungimą prie „Google“ naršyklėje…',
     'settings.connectingMicrosoft': 'Užbaikite prisijungimą prie „Microsoft“ naršyklėje…',
-    'settings.connectingLocalOutlook': 'Jungiamasi prie „Outlook“ (klasikinio)…',
+    'settings.connectingLocalOutlook': 'Jungiamasi prie Outlook (klasikinio)…',
     'settings.connectingMacos': 'Laukiama prieigos prie kalendoriaus…',
     'settings.alertLoadFailedTitle': 'Nepavyko įkelti kalendorių',
     'settings.alertSaveFailedTitle': 'Nepavyko išsaugoti jūsų pasirinkimo',
@@ -617,7 +617,7 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'onboarding.calendarsQuestion': 'Kuriuos kalendorius turėtų naudoti AutoDoc?',
     'onboarding.waitingGoogle': 'Laukiama „Google“…',
     'onboarding.waitingMicrosoft': 'Laukiama „Microsoft“…',
-    'upcoming.connectLocalOutlookClassic': 'Prijungti „Outlook“ (klasikinį)',
+    'upcoming.connectLocalOutlookClassic': 'Prijungti Outlook (klasikinį)',
     'upcoming.connectMacosCalendarShort': 'Prijungti „macOS“ kalendorių'
   },
   lv: {

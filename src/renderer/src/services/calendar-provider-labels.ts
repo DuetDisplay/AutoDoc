@@ -9,7 +9,7 @@ export function getCalendarProviderName(provider: CalendarProviderType, t: Trans
     case 'google':
       return t('upcoming.googleCalendar')
     case 'local-outlook':
-      return t('upcoming.localOutlook')
+      return t('calendar.providerLocalOutlook')
     case 'macos-calendar':
       return t('upcoming.macosCalendar')
     case 'microsoft':

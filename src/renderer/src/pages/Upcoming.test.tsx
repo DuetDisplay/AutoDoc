@@ -151,7 +151,7 @@ describe('Upcoming', () => {
     )
 
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+    await user.click(await screen.findByRole('button', { name: /connect outlook \(classic\)/i }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Couldn’t connect Outlook (classic)')
@@ -178,7 +178,7 @@ describe('Upcoming', () => {
     )
 
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+    await user.click(await screen.findByRole('button', { name: /connect outlook \(classic\)/i }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Outlook (classic) is still starting')
@@ -205,7 +205,7 @@ describe('Upcoming', () => {
     )
 
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+    await user.click(await screen.findByRole('button', { name: /connect outlook \(classic\)/i }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Outlook (classic) is open but not ready')
@@ -237,7 +237,7 @@ describe('Upcoming', () => {
       expect(
         await screen.findByRole('button', { name: 'Connect macOS Calendar (local)' })
       ).toBeEnabled()
-      expect(screen.queryByRole('button', { name: /local outlook/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /outlook \(classic\)/i })).not.toBeInTheDocument()
     })
 
     it('shows nothing about macOS on Windows', async () => {
@@ -256,7 +256,7 @@ describe('Upcoming', () => {
       )
 
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: /connect local outlook/i }))
+      await user.click(await screen.findByRole('button', { name: /connect outlook \(classic\)/i }))
       await screen.findByRole('alert')
 
       expect(container.textContent).not.toMatch(/macos|privacy settings|system settings/i)

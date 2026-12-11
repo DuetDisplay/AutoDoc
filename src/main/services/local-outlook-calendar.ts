@@ -551,7 +551,7 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
 
       if (detail?.includes(ACCOUNT_MISMATCH_ERROR)) {
         throw new ReconnectRequiredCalendarAuthError(
-          'Local Outlook (classic) needs to be reconnected to resume calendar sync.'
+          'Outlook (classic) needs to be reconnected to resume calendar sync.'
         )
       } else if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
         throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, {
