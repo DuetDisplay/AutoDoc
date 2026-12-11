@@ -1,5 +1,5 @@
 import { translatePlural } from '../../../shared/i18n'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { EventCard } from '../components/EventCard'
 import { ConnectCalendar } from '../components/ConnectCalendar'
@@ -10,11 +10,11 @@ import { useRecordingActions } from '../hooks/useRecording'
 import { useToastStore } from '../stores/toast'
 import { trackEvent } from '../services/analytics'
 import { recordDiagnosticAction } from '../services/diagnostic-trail'
+import { groupUpcomingEvents } from '../services/upcoming-groups'
 import { getCalendarProviderName } from '../services/calendar-provider-labels'
 import type {
   CalendarAccount,
   CalendarAccountStatus,
-  CalendarEvent,
   CalendarProviderType
 } from '../../../shared/types'
 import { ROUTES } from '../../../shared/constants'
@@ -308,43 +308,60 @@ export function Upcoming({
       window.removeEventListener('focus', onFocus)
     }
   }, [dayTick])
+  // A time-zone change moves "today" and the local-midnight start of all-day events, which are
+  // stored at fetch time. Regroup and re-read the events through the same IPC the page loads with.
+  const hasAccountsRef = useRef(false)
+  hasAccountsRef.current = accounts.length > 0
+  useEffect(() => {
+    const read = () => ({
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      offset: new Date().getTimezoneOffset()
+    })
+    let seen = read()
+    let unmounted = false
+    const check = () => {
+      const current = read()
+      if (current.zone === seen.zone && current.offset === seen.offset) return
+      seen = current
+      setDayTick((n) => n + 1)
+      if (!hasAccountsRef.current) return
+      void window.electronAPI
+        .invoke('calendar:get-events')
+        .then((fetched) => {
+          if (!unmounted) setEvents(fetched)
+        })
+        .catch((err) => console.error('Failed to reload events after time-zone change:', err))
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') check()
+    }
+    const interval = window.setInterval(check, 60 * 1000)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      unmounted = true
+      window.clearInterval(interval)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [setEvents])
   const statusLines = useMemo(
     () => calendarStatusLines(statuses, accounts, t, dateLocale),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick re-reads the current day
     [statuses, accounts, t, dateLocale, dayTick]
   )
 
-  const groupedEvents = useMemo(() => {
-    const now = new Date()
-    const todayStr = now.toDateString()
-    const tomorrow = new Date(now)
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    const tomorrowStr = tomorrow.toDateString()
-
-    const groups: { label: string; events: CalendarEvent[] }[] = []
-    const buckets = new Map<string, CalendarEvent[]>()
-
-    for (const event of events) {
-      const dateStr = new Date(event.startTime).toDateString()
-      if (!buckets.has(dateStr)) buckets.set(dateStr, [])
-      buckets.get(dateStr)!.push(event)
-    }
-
-    for (const [dateStr, dayEvents] of buckets) {
-      let label: string
-      if (dateStr === todayStr) {
-        label = todayLabel
-      } else if (dateStr === tomorrowStr) {
-        label = tomorrowLabel
-      } else {
-        const d = new Date(dateStr)
-        label = d.toLocaleDateString(dateLocale, { weekday: 'long', month: 'long', day: 'numeric' })
-      }
-      groups.push({ label, events: dayEvents })
-    }
-
-    return groups
-  }, [dateLocale, events, todayLabel, tomorrowLabel])
+  const groupedEvents = useMemo(
+    () =>
+      groupUpcomingEvents(
+        events,
+        new Date(),
+        { today: todayLabel, tomorrow: tomorrowLabel },
+        dateLocale
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dayTick re-reads the current day
+    [dateLocale, events, todayLabel, tomorrowLabel, dayTick]
+  )
 
   return (
     <div className="flex flex-col h-full min-w-0" data-testid="upcoming-page">
