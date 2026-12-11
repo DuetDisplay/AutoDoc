@@ -176,6 +176,8 @@ describe('CalendarStep', () => {
       expect(screen.queryByText('You can change this later in Settings.')).not.toBeInTheDocument()
       expect(screen.getByRole('heading', { name: 'Connect Calendar' })).toBeInTheDocument()
     })
+    // The picker's notice still says why there is nothing to choose.
+    expect(screen.getByText('Only your main calendar')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /continue/i })).toBeInTheDocument()
   })
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarChoice, CalendarChoiceList } from '../../../shared/types'
 import { Settings } from './Settings'
 import { useCalendarSheetRequest } from '../stores/calendar-sheet-request'
+import { useCalendarStore } from '../stores/calendar'
 import {
   createCalendarAccount,
   createRuntimeInfo,
@@ -419,6 +420,8 @@ describe('Settings calendars', () => {
         await user.click(await screen.findByRole('button', { name: label }))
 
         const row = screen.getByRole('status')
+        // Cancel takes over focus from the Add button that just disappeared.
+        expect(within(row).getByRole('button', { name: 'Cancel' })).toHaveFocus()
         expect(row).toHaveTextContent(text)
         expect(within(row).getByTestId('spinner')).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: label })).toBeNull()
@@ -430,6 +433,8 @@ describe('Settings calendars', () => {
         await user.click(within(row).getByRole('button', { name: 'Cancel' }))
         expect(api.invoke).toHaveBeenCalledWith('calendar:cancel-connect')
         expect(screen.getByRole('button', { name: label })).toBeEnabled()
+        // And returns to that provider's Add button when the connect ends.
+        expect(screen.getByRole('button', { name: label })).toHaveFocus()
         expect(provider).toBeTruthy()
       }
     )
@@ -444,6 +449,113 @@ describe('Settings calendars', () => {
       expect(await screen.findByRole('button', { name: 'Add Outlook (classic)' })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Add macOS Calendar' })).toBeEnabled()
       expect(screen.queryByText(/local outlook/i)).toBeNull()
+    })
+
+    it('returns focus to the Add button when the connect fails', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: false },
+        'calendar:connect': () => Promise.reject(new Error('nope'))
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+      await user.click(await screen.findByRole('button', { name: 'Add Google Calendar' }))
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Add Google Calendar' })).toHaveFocus()
+      )
+    })
+  })
+
+  describe('housekeeping', () => {
+    const macAccount = () =>
+      createCalendarAccount({
+        id: 'acct-mac',
+        provider: 'macos-calendar',
+        email: ''
+      })
+    const changed = [
+      {
+        accountId: 'acct-mac',
+        provider: 'macos-calendar',
+        reason: 'calendars-changed',
+        usingSavedCopy: false,
+        syncedAt: null
+      }
+    ]
+    const macApi = () =>
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': changed,
+        'calendar:list-calendars': ok(calendars, ['work'])
+      })
+
+    it('opens the "calendars changed" sheet once, not on every visit to Settings', async () => {
+      macApi()
+      const first = render(<Settings />)
+      const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Done' }))
+      first.unmount()
+      // Leaving Settings clears the shared status list, as the real store does.
+      useCalendarStore.setState({ statuses: [] })
+
+      render(<Settings />)
+      await screen.findByRole('button', { name: /calendars autodoc uses/i })
+      await act(async () => undefined)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('closes the sheet when its account is disconnected', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [createCalendarAccount()],
+        'calendar:list-calendars': ok(calendars, ['work']),
+        'calendar:disconnect': undefined
+      })
+      render(<Settings />)
+      await userEvent
+        .setup()
+        .click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
+      await screen.findByRole('dialog')
+      act(() => useCalendarStore.getState().setAccounts([]))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    })
+
+    it('uses a sheet request up even when the account list cannot be read', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': () => Promise.reject(new Error('down'))
+      })
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      useCalendarSheetRequest.getState().request('acct-google')
+      render(<Settings />)
+      await waitFor(() => expect(useCalendarSheetRequest.getState().accountId).toBeNull())
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('re-reads only the list of the account whose sheet closed', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [
+          createCalendarAccount({ id: 'acct-a', email: 'a@gmail.com' }),
+          createCalendarAccount({ id: 'acct-b', email: 'b@gmail.com' })
+        ],
+        'calendar:list-calendars': ok(calendars, ['work'])
+      })
+      render(<Settings />)
+      const rows = await screen.findAllByRole('button', { name: /calendars autodoc uses/i })
+      const reads = (id: string) =>
+        api.invoke.mock.calls.filter((c) => c[0] === 'calendar:list-calendars' && c[1] === id)
+          .length
+      await waitFor(() => expect(reads('acct-b')).toBe(1))
+      await userEvent.setup().click(rows[0])
+      await userEvent
+        .setup()
+        .click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Done' }))
+      await waitFor(() => expect(reads('acct-a')).toBe(3))
+      expect(reads('acct-b')).toBe(1)
     })
   })
 })

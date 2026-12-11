@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { E2EScenario } from '../src/shared/e2e'
+import { translate } from '../src/shared/i18n'
 import type { CalendarAccount, CalendarChoice } from '../src/shared/types'
 import {
   completeOnboarding,
@@ -73,6 +74,16 @@ function calendarRow(scope: Locator, title: RegExp | string): Locator {
 }
 
 async function shoot(page: Page, name: string): Promise<void> {
+  // Let fade-ins and other animations finish so the picture is not caught half-drawn.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        // A spinner never finishes; wait only for animations that have an end.
+        .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined))
+    )
+  )
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
 }
 
@@ -351,8 +362,14 @@ test('layouts survive German at the 800 px minimum width (Settings and sheet)', 
     await expect(dialog).toBeVisible()
     const dialogOverflow = await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)
     expect(dialogOverflow).toBeLessThanOrEqual(0)
-    await dialog.locator('label').first().click()
     await shoot(page, 'de-800-sheet')
+    // The last ticked calendar stays on and says so in a bubble beside its row.
+    await calendarRow(dialog, 'Team holidays').click()
+    await expect(dialog.getByRole('checkbox', { name: /Team holidays/ })).not.toBeChecked()
+    await calendarRow(dialog, 'Work').click()
+    await expect(dialog.getByText(translate('de', 'settings.calendarsKeepOneHint'))).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+    await shoot(page, 'de-800-sheet-keep-one')
     await page.keyboard.press('Escape')
   } finally {
     await app.cleanup()
@@ -380,6 +397,7 @@ test('the onboarding connect and choose steps survive German at the 800 px minim
           name: connected ? 'Welche Kalender soll AutoDoc verwenden?' : 'Kalender verbinden'
         })
       ).toBeVisible()
+      if (connected) await expect(page.getByRole('checkbox', { name: /Work/ })).toBeVisible()
       await expectNoHorizontalOverflow(page)
       await shoot(page, connected ? 'de-800-onboarding-choose' : 'de-800-onboarding-connect')
     } finally {
@@ -387,3 +405,63 @@ test('the onboarding connect and choose steps survive German at the 800 px minim
     }
   }
 })
+
+for (const platform of ['darwin', 'win32'] as const) {
+  test(`dark mode: settings row, sheet with dark calendar colours, and the onboarding choose step (${platform})`, async () => {
+    const dark = [
+      choice('work', 'Work', '#1b3a2a', { kind: 'primary', defaultSelected: true }),
+      choice('holidays', 'Team holidays', '#1a237e', { defaultSelected: true }),
+      choice('family', 'Family', '#2a1a3a'),
+      choice('payroll', 'Payroll deadlines', '#101010')
+    ]
+    const app = await launchIsolatedE2EApp(
+      scenarioFor(platform, {
+        accounts: [{ ...GOOGLE, selectedCalendarIds: ['work', 'holidays'] }],
+        calendarChoices: { [GOOGLE.id]: dark }
+      })
+    )
+    try {
+      const page = await app.electronApp.firstWindow()
+      await openSettings(page)
+      await page.evaluate(async () => {
+        await window.electronAPI.invoke('prefs:set-appearance', 'dark')
+      })
+      await page.reload()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      const row = page.getByRole('button', { name: /calendars autodoc uses/i })
+      await row.scrollIntoViewIfNeeded()
+      await shoot(page, `${platform}-dark-settings-row`)
+      await row.click()
+      const dialog = page.getByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      await expect(dialog.getByRole('checkbox', { name: /Work/ })).toBeChecked()
+      await shoot(page, `${platform}-dark-sheet`)
+      await page.keyboard.press('Escape')
+    } finally {
+      await app.cleanup()
+    }
+
+    // Onboarding is a separate launch: jumping to a step needs onboarding not yet completed.
+    const onboarding = await launchIsolatedE2EApp(
+      scenarioFor(platform, {
+        accounts: [{ ...GOOGLE, selectedCalendarIds: ['work', 'holidays'] }],
+        calendarChoices: { [GOOGLE.id]: dark }
+      })
+    )
+    try {
+      const page = await onboarding.electronApp.firstWindow()
+      await page.waitForLoadState('domcontentloaded')
+      await page.evaluate(async () => {
+        await window.electronAPI.invoke('prefs:set-appearance', 'dark')
+      })
+      await jumpToOnboardingStep(page, 6)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      await expect(
+        page.getByRole('heading', { name: 'Which calendars should AutoDoc use?' })
+      ).toBeVisible()
+      await expect(page.getByRole('checkbox', { name: /Work/ })).toBeChecked()
+      await shoot(page, `${platform}-dark-onboarding-choose`)
+    } finally {
+      await onboarding.cleanup()
+    }
+  })
+}

@@ -10,6 +10,7 @@ import type {
 } from '../../../shared/types'
 import type { SearchResult, UpdateStatus } from '../../../preload/ipc.d'
 import { useCalendarStore } from '../stores/calendar'
+import { autoOpenedCalendarPickers } from '../stores/calendar-auto-open'
 import { useChatStore } from '../stores/chat'
 import { useRecordingStore } from '../stores/recording'
 import { resetReprocessLanguageStore } from '../stores/reprocess-language'
@@ -75,6 +76,7 @@ export function installMockElectronApi(
 }
 
 export function resetRendererStores(): void {
+  autoOpenedCalendarPickers.clear()
   window.localStorage?.removeItem('autodoc-ask-ai-chat')
   useCalendarStore.setState({
     accounts: [],

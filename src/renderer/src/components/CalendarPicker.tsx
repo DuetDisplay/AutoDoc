@@ -25,6 +25,8 @@ interface CalendarPickerProps {
   reconnected?: boolean
   /** A connect flow is running; the Reconnect button waits for it. */
   reconnecting?: boolean
+  /** Stops the connect flow that is running (shown as Cancel next to the waiting Reconnect button). */
+  onCancelReconnect?: () => void
   /** Why the last connect attempt failed, shown next to the Reconnect button. */
   reconnectError?: string | null
   /** Show the "n of 25 shown" counter (the limit message always shows once reached). */
@@ -61,7 +63,7 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
 /** A dark or white tick, whichever reads on the marker's fill. */
 function tickColor(color: string): string {
-  if (!HEX_COLOR.test(color)) return '#1c1c18'
+  if (!HEX_COLOR.test(color)) return 'var(--color-bg-card)'
   const channel = (offset: number): number => parseInt(color.slice(offset, offset + 2), 16) / 255
   const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
   return luminance > 0.55 ? '#1c1c18' : '#ffffff'
@@ -93,6 +95,7 @@ export function CalendarPicker({
   onReconnect,
   reconnected = false,
   reconnecting = false,
+  onCancelReconnect,
   reconnectError = null,
   showCount = true,
   onUnavailableChange,
@@ -192,6 +195,13 @@ export function CalendarPicker({
     },
     [save]
   )
+
+  // A reconnect that ended without connecting (cancelled or failed) has nothing to focus afterwards.
+  const wasReconnecting = useRef(false)
+  useEffect(() => {
+    if (wasReconnecting.current && !reconnecting && !reconnected) focusAfterLoadRef.current = false
+    wasReconnecting.current = reconnecting
+  }, [reconnecting, reconnected])
 
   const list = load.phase === 'loaded' ? load.list : null
   const unavailable =
@@ -337,14 +347,21 @@ export function CalendarPicker({
               title={t('settings.alertReconnectGoogleTitle')}
               body={t('settings.alertReconnectGoogleBody')}
               action={
-                <button
-                  type="button"
-                  onClick={handleReconnect}
-                  disabled={reconnecting}
-                  className={SECONDARY_BUTTON}
-                >
-                  {reconnecting ? t('settings.connecting') : t('settings.reconnect')}
-                </button>
+                <span className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleReconnect}
+                    disabled={reconnecting}
+                    className={SECONDARY_BUTTON}
+                  >
+                    {reconnecting ? t('settings.connecting') : t('settings.reconnect')}
+                  </button>
+                  {reconnecting && onCancelReconnect && (
+                    <button type="button" onClick={onCancelReconnect} className={SECONDARY_BUTTON}>
+                      {t('common.cancel')}
+                    </button>
+                  )}
+                </span>
               }
             />
             {reconnectError && (
@@ -362,6 +379,14 @@ export function CalendarPicker({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              // Esc first clears the query; with nothing typed it closes the sheet as usual.
+              if (event.key === 'Escape' && query !== '') {
+                event.preventDefault()
+                event.stopPropagation()
+                setQuery('')
+              }
+            }}
             placeholder={t('settings.calendarsSearch')}
             aria-label={t('settings.calendarsSearch')}
             className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-faint"
@@ -370,101 +395,113 @@ export function CalendarPicker({
       )}
       {okList && visible.length === 0 && (
         <p className="px-1 text-[12px] text-ink-muted text-pretty [overflow-wrap:anywhere]">
-          {t('settings.calendarsNoMatch', { query: query.trim() })}
+          {needle
+            ? t('settings.calendarsNoMatch', { query: query.trim() })
+            : t('settings.calendarsNone')}
         </p>
       )}
-      {groups.map((group) => (
-        <fieldset key={group.title ?? ''} className="m-0 min-w-0 border-0 p-0">
-          <legend
-            className={
-              groups.length > 1 ? 'mb-1.5 px-1 text-[11px] font-semibold text-ink-faint' : 'sr-only'
-            }
-          >
-            {group.title || account.email || t('settings.macosCalendarAccount')}
-          </legend>
-          <div className="overflow-hidden rounded-xl border border-border-subtle bg-bg-accent">
-            {group.items.map((calendar, index) => {
-              const checked = selected.includes(calendar.id)
-              const isLast = checked && selected.length === 1
-              const blockedByLimit = !checked && atLimit
-              const showHint = keepOneFor?.id === calendar.id
-              const describedBy = showHint ? keepOneId : blockedByLimit ? limitId : undefined
-              const color = calendarMarkerColor(calendar.color)
-              return (
-                <label
-                  key={calendar.id}
-                  className={`relative flex min-h-11 items-center gap-3 px-3.5 py-2 ${
-                    index > 0 ? 'border-t border-border-subtle' : ''
-                  } ${blockedByLimit ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-sage`}
-                >
-                  <input
-                    type="checkbox"
-                    className="peer sr-only"
-                    checked={checked}
-                    disabled={blockedByLimit}
-                    aria-describedby={describedBy}
-                    onChange={(event) => {
-                      if (isLast) {
-                        explainKeepOne(calendar.id, event.target.closest('label'))
-                        return
-                      }
-                      toggle(calendar.id, event.target.checked)
-                    }}
-                  />
-                  <span
-                    aria-hidden="true"
-                    data-testid="calendar-marker"
-                    data-checked={checked}
-                    className="flex size-[18px] shrink-0 items-center justify-center rounded-full border-2"
-                    style={{
-                      borderColor: color,
-                      backgroundColor: checked ? color : undefined,
-                      color: tickColor(color)
-                    }}
-                  >
-                    {checked && (
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 12 12"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="m2.5 6.4 2.4 2.4 4.6-5.2" />
-                      </svg>
-                    )}
-                  </span>
-                  <span
-                    className="min-w-0 flex-1 truncate text-[13px] text-ink"
-                    title={calendar.title}
-                  >
-                    {calendar.title}
-                  </span>
-                  {showHint && (
-                    <span
-                      id={keepOneId}
-                      role="status"
-                      className={`max-w-[60%] shrink-0 rounded-lg border border-border bg-bg-card px-2.5 py-1 text-[12px] leading-snug text-ink shadow-md transition-opacity motion-reduce:transition-none ${
-                        keepOneFor?.fading ? 'opacity-0' : 'opacity-100'
-                      }`}
+      <div
+        data-testid="calendar-list"
+        className={`flex flex-col gap-3 ${showCount ? 'max-h-[min(52vh,440px)] overflow-y-auto' : ''}`}
+      >
+        {groups.map((group) => (
+          <fieldset key={group.title ?? ''} className="m-0 min-w-0 border-0 p-0">
+            <legend
+              className={
+                groups.length > 1
+                  ? 'mb-1.5 px-1 text-[11px] font-semibold text-ink-faint'
+                  : 'sr-only'
+              }
+            >
+              {group.title || account.email || t('settings.macosCalendarAccount')}
+            </legend>
+            <div className="overflow-hidden rounded-xl border border-border-subtle bg-bg-accent">
+              {group.items.map((calendar, index) => {
+                const checked = selected.includes(calendar.id)
+                const isLast = checked && selected.length === 1
+                const blockedByLimit = !checked && atLimit
+                const showHint = keepOneFor?.id === calendar.id
+                const describedBy = showHint ? keepOneId : blockedByLimit ? limitId : undefined
+                const color = calendarMarkerColor(calendar.color)
+                return (
+                  <div key={calendar.id} className="relative">
+                    <label
+                      className={`flex min-h-11 items-center gap-3 px-3.5 py-2 ${
+                        index > 0 ? 'border-t border-border-subtle' : ''
+                      } ${blockedByLimit ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-sage`}
                     >
-                      {t('settings.calendarsKeepOneHint')}
-                    </span>
-                  )}
-                  {calendar.kind === 'primary' && (
-                    <span className="shrink-0 rounded-full border border-border bg-bg-accent px-[7px] py-px text-[10.5px] text-ink-muted">
-                      {t('settings.calendarMainTag')}
-                    </span>
-                  )}
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
-      ))}
+                      <input
+                        type="checkbox"
+                        className="peer sr-only"
+                        checked={checked}
+                        disabled={blockedByLimit}
+                        aria-describedby={describedBy}
+                        onChange={(event) => {
+                          if (isLast) {
+                            explainKeepOne(calendar.id, event.target.closest('label'))
+                            return
+                          }
+                          toggle(calendar.id, event.target.checked)
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        data-testid="calendar-marker"
+                        data-checked={checked}
+                        className="flex size-[18px] shrink-0 items-center justify-center rounded-full border-2"
+                        style={{
+                          borderColor: color,
+                          boxShadow: '0 0 0 1px var(--color-border-strong)',
+                          backgroundColor: checked ? color : undefined,
+                          color: tickColor(color)
+                        }}
+                      >
+                        {checked && (
+                          <svg
+                            width="10"
+                            height="10"
+                            viewBox="0 0 12 12"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="m2.5 6.4 2.4 2.4 4.6-5.2" />
+                          </svg>
+                        )}
+                      </span>
+                      <span
+                        className="min-w-0 flex-1 truncate text-[13px] text-ink"
+                        title={calendar.title}
+                      >
+                        {calendar.title}
+                      </span>
+                      {calendar.kind === 'primary' && (
+                        <span className="shrink-0 rounded-full border border-border bg-bg-accent px-[7px] py-px text-[10.5px] text-ink-muted">
+                          {t('settings.calendarMainTag')}
+                        </span>
+                      )}
+                    </label>
+                    {showHint && (
+                      // Outside the label so it never narrows the title or joins the checkbox's name.
+                      <span
+                        id={keepOneId}
+                        role="status"
+                        className={`pointer-events-none absolute end-3 top-1/2 z-10 max-w-[60%] -translate-y-1/2 rounded-lg border border-border bg-bg-card px-2.5 py-1 text-[12px] leading-snug text-ink shadow-md transition-opacity motion-reduce:transition-none ${
+                          keepOneFor?.fading ? 'opacity-0' : 'opacity-100'
+                        }`}
+                      >
+                        {t('settings.calendarsKeepOneHint')}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </div>
       {okList && (showCount || atLimit) && (
         <p
           id={limitId}

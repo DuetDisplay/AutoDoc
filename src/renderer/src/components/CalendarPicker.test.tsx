@@ -320,6 +320,38 @@ describe('CalendarPicker', () => {
       expect(screen.queryByRole('checkbox', { name: /Café Rota/ })).not.toBeInTheDocument()
     })
 
+    it('Esc clears a typed query and stays in the sheet; with nothing typed it is left to the caller', async () => {
+      const onKeyDown = vi.fn()
+      document.addEventListener('keydown', onKeyDown)
+      try {
+        renderPicker({}, { 'calendar:list-calendars': okList(nine, ['c0']) })
+        const search = await screen.findByRole('searchbox')
+        fireEvent.change(search, { target: { value: 'zur' } })
+        fireEvent.keyDown(search, { key: 'Escape' })
+        expect(search).toHaveValue('')
+        expect(onKeyDown).not.toHaveBeenCalled()
+        fireEvent.keyDown(search, { key: 'Escape' })
+        expect(onKeyDown).toHaveBeenCalledTimes(1)
+      } finally {
+        document.removeEventListener('keydown', onKeyDown)
+      }
+    })
+
+    it('keeps the limit counter outside the scrolling list', async () => {
+      const many = Array.from({ length: MAX_SELECTED_CALENDARS + 1 }, (_, i) => choice(`m${i}`))
+      renderPicker(
+        {},
+        {
+          'calendar:list-calendars': okList(
+            many,
+            many.slice(0, MAX_SELECTED_CALENDARS).map((c) => c.id)
+          )
+        }
+      )
+      const counter = await screen.findByTestId('calendar-count')
+      expect(screen.getByTestId('calendar-list').contains(counter)).toBe(false)
+    })
+
     it('says so when nothing matches, and keeps the selection count', async () => {
       renderPicker({}, { 'calendar:list-calendars': okList(nine, ['c0']) })
       fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'nope' } })
@@ -407,6 +439,52 @@ describe('CalendarPicker', () => {
     expect(await screen.findByRole('button', { name: 'Connecting...' })).toBeDisabled()
     // TODO(P5): the connect error moves into an Alert once the shared helper is merged.
     expect(screen.getByText('Could not connect Google Calendar.')).toHaveAttribute('role', 'alert')
+  })
+
+  it('offers Cancel next to the waiting Reconnect button', async () => {
+    const onCancelReconnect = vi.fn()
+    renderPicker(
+      { reconnecting: true, onCancelReconnect },
+      { 'calendar:list-calendars': { status: 'needs-reconnect' } }
+    )
+    expect(await screen.findByRole('button', { name: 'Connecting...' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onCancelReconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not move focus into the list after a reconnect that was cancelled', async () => {
+    const handlers = { 'calendar:list-calendars': { status: 'needs-reconnect' } }
+    const { rerenderWith, api } = renderPicker({}, handlers)
+    const reconnect = await screen.findByRole('button', { name: 'Reconnect' })
+    fireEvent.click(reconnect)
+    rerenderWith({ reconnecting: true })
+    rerenderWith({ reconnecting: false })
+    api.invoke.mockImplementation(async (channel: string) =>
+      channel === 'calendar:list-calendars' ? okList(calendars, ['primary']) : undefined
+    )
+    rerenderWith({ account: createCalendarAccount({ syncIssue: 'reconnect-required' }) })
+    const team = await screen.findByRole('checkbox', { name: /Team/ })
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
+    })
+    expect(team).not.toHaveFocus()
+  })
+
+  it('keeps the keep-one bubble out of the checkbox name and the row label', async () => {
+    renderPicker({}, { 'calendar:list-calendars': okList(calendars, ['primary']) })
+    const primary = await screen.findByRole('checkbox', { name: /Team/ })
+    fireEvent.click(primary)
+    const bubble = screen.getByText('One calendar has to stay on')
+    expect(bubble.closest('label')).toBeNull()
+    expect(bubble).toHaveClass('absolute')
+    expect(screen.getByRole('checkbox', { name: /Team/ })).toBe(primary)
+    expect(primary.closest('label')).not.toHaveTextContent('One calendar')
+  })
+
+  it('shows "None" rather than "No calendars match" for an account with no calendars', async () => {
+    renderPicker({}, { 'calendar:list-calendars': okList([], []) })
+    expect(await screen.findByText('None')).toBeInTheDocument()
+    expect(screen.queryByText(/No calendars match/)).not.toBeInTheDocument()
   })
 
   it('sends a toggle that is still waiting when the picker unmounts', async () => {

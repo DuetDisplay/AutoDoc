@@ -16,6 +16,7 @@ import { Sheet } from '../components/ui/Sheet'
 import { Spinner } from '../components/ui/Spinner'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/ui/buttons'
 import { useCalendarSheetRequest } from '../stores/calendar-sheet-request'
+import { autoOpenedCalendarPickers } from '../stores/calendar-auto-open'
 import { calendarAccountKey } from '../services/calendar-account-key'
 import { useRecordingStore } from '../stores/recording'
 import { useCalendarConnect } from '../hooks/useCalendarConnect'
@@ -151,13 +152,19 @@ export function Settings() {
   // The account whose "Calendars AutoDoc uses" sheet is open. Keyed by provider + email, not account id:
   // a reconnect returns a new id and must not close the sheet.
   const [sheetKey, setSheetKey] = useState<string | null>(null)
-  // Bumped when the sheet closes so each account's summary row re-reads the saved choice.
-  const [summaryRefresh, setSummaryRefresh] = useState(0)
+  // Bumped for the account whose sheet closed, so only its summary row re-reads the saved choice.
+  const [summaryRefresh, setSummaryRefresh] = useState<Record<string, number>>({})
   const [accountsLoaded, setAccountsLoaded] = useState(false)
+  const [statusesLoaded, setStatusesLoaded] = useState(false)
+  // The subscription reads the statuses once on mount; the first new list means they are known.
+  const firstStatuses = useRef(calendarStatuses)
+  useEffect(() => {
+    if (calendarStatuses !== firstStatuses.current) setStatusesLoaded(true)
+  }, [calendarStatuses])
   // macOS Calendar can lose every calendar the user chose (the account was removed and added
   // again). Open that account's sheet once per occurrence, so the notice and the list are seen.
-  const autoOpenedCalendarPickers = useRef(new Set<string>())
   useEffect(() => {
+    if (!accountsLoaded || !statusesLoaded) return
     const changed = new Set<string>()
     // Accounts still in the same occurrence: a temporary failed sync replaces the notice for a
     // while, and the notice coming back is not a new occurrence.
@@ -169,14 +176,14 @@ export function Settings() {
       ongoing.add(calendarAccountKey(account))
       if (status.reason === 'calendars-changed') changed.add(calendarAccountKey(account))
     }
-    for (const key of autoOpenedCalendarPickers.current) {
-      if (!ongoing.has(key)) autoOpenedCalendarPickers.current.delete(key)
+    for (const key of autoOpenedCalendarPickers) {
+      if (!ongoing.has(key)) autoOpenedCalendarPickers.delete(key)
     }
-    const fresh = [...changed].filter((key) => !autoOpenedCalendarPickers.current.has(key))
+    const fresh = [...changed].filter((key) => !autoOpenedCalendarPickers.has(key))
     if (fresh.length === 0) return
-    for (const key of fresh) autoOpenedCalendarPickers.current.add(key)
+    for (const key of fresh) autoOpenedCalendarPickers.add(key)
     setSheetKey((current) => current ?? fresh[0])
-  }, [calendarStatuses, accounts])
+  }, [calendarStatuses, accounts, accountsLoaded, statusesLoaded])
   const [reconnectedCalendars, setReconnectedCalendars] = useState<Record<string, boolean>>({})
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
@@ -306,10 +313,12 @@ export function Settings() {
   }, [appVersion, updateStatus])
 
   useEffect(() => {
-    window.electronAPI.invoke('calendar:get-accounts').then((list) => {
-      setAccounts(list)
-      setAccountsLoaded(true)
-    })
+    window.electronAPI
+      .invoke('calendar:get-accounts')
+      .then(setAccounts)
+      .catch((err) => console.error('Failed to load calendar accounts:', err))
+      // A failed read still ends the wait, so a pending sheet request is used up.
+      .finally(() => setAccountsLoaded(true))
   }, [setAccounts])
 
   // Another page (an Upcoming alert) asked to open one account's sheet: do it once the accounts are listed.
@@ -380,10 +389,30 @@ export function Settings() {
   }
 
   const sheetAccount = accounts.find((account) => calendarAccountKey(account) === sheetKey) ?? null
-  const closeCalendarSheet = (): void => {
+  const closeCalendarSheet = useCallback((): void => {
+    if (sheetKey !== null) {
+      setSummaryRefresh((counts) => ({ ...counts, [sheetKey]: (counts[sheetKey] ?? 0) + 1 }))
+    }
     setSheetKey(null)
-    setSummaryRefresh((count) => count + 1)
-  }
+  }, [sheetKey])
+  // The open sheet's account was disconnected: close it.
+  useEffect(() => {
+    if (sheetKey !== null && accountsLoaded && sheetAccount === null) closeCalendarSheet()
+  }, [sheetKey, accountsLoaded, sheetAccount, closeCalendarSheet])
+  // While a connect runs, Cancel takes focus (the pressed Add button disappears). When it ends
+  // without a sheet opening, focus goes back to that provider's Add button.
+  const cancelConnectButton = useRef<HTMLButtonElement>(null)
+  const previousConnecting = useRef<CalendarProviderType | null>(null)
+  useEffect(() => {
+    const previous = previousConnecting.current
+    previousConnecting.current = connectingProvider
+    if (sheetKey !== null) return
+    if (connectingProvider !== null) {
+      cancelConnectButton.current?.focus()
+    } else if (previous !== null) {
+      document.querySelector<HTMLElement>(`[data-calendar-add="${previous}"]`)?.focus()
+    }
+  }, [connectingProvider, sheetKey])
   // The sheet gives focus back to the element that opened it. When it was opened from elsewhere
   // (an Upcoming alert, or automatically) nothing was focused, so hand focus to the account's row.
   const openSheetAccountId = useRef<string | null>(null)
@@ -619,7 +648,7 @@ export function Settings() {
                       )
                     }
                     reconnected={reconnectedCalendars[calendarAccountKey(account)] === true}
-                    refreshKey={summaryRefresh}
+                    refreshKey={summaryRefresh[calendarAccountKey(account)] ?? 0}
                     onDisconnect={() => handleDisconnect(account.id)}
                     onOpenSheet={() => setSheetKey(calendarAccountKey(account))}
                   />
@@ -636,7 +665,12 @@ export function Settings() {
                 <span className="min-w-[170px] flex-1 text-[13px] text-ink [overflow-wrap:anywhere]">
                   {t(CONNECTING_TEXT[connectingProvider])}
                 </span>
-                <button type="button" onClick={cancelConnect} className={SECONDARY_BUTTON}>
+                <button
+                  ref={cancelConnectButton}
+                  type="button"
+                  onClick={cancelConnect}
+                  className={SECONDARY_BUTTON}
+                >
                   {t('common.cancel')}
                 </button>
               </div>
@@ -645,6 +679,7 @@ export function Settings() {
               {connectingProvider !== 'google' && (
                 <button
                   onClick={() => handleConnect('google')}
+                  data-calendar-add="google"
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
@@ -655,6 +690,7 @@ export function Settings() {
               {connectingProvider !== 'microsoft' && (
                 <button
                   onClick={() => handleConnect('microsoft')}
+                  data-calendar-add="microsoft"
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
@@ -665,6 +701,7 @@ export function Settings() {
               {localOutlookAvailable && connectingProvider !== 'local-outlook' && (
                 <button
                   onClick={() => handleConnect('local-outlook')}
+                  data-calendar-add="local-outlook"
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
@@ -675,6 +712,7 @@ export function Settings() {
               {macosCalendarAvailable && connectingProvider !== 'macos-calendar' && (
                 <button
                   onClick={() => handleConnect('macos-calendar')}
+                  data-calendar-add="macos-calendar"
                   disabled={connectingProvider !== null}
                   className={CALENDAR_CONNECT_BUTTON_CLASS}
                 >
@@ -720,9 +758,11 @@ export function Settings() {
                   {t('settings.calendarsInUseHint')}
                 </p>
                 <CalendarPicker
+                  key={calendarAccountKey(sheetAccount)}
                   account={sheetAccount}
                   onReconnect={() => handleConnect(sheetAccount.provider)}
                   reconnecting={connectingProvider === sheetAccount.provider}
+                  onCancelReconnect={cancelConnect}
                   reconnectError={
                     connectErrorProvider === sheetAccount.provider ? connectError : null
                   }

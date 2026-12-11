@@ -107,15 +107,20 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
     }
   ]
 
-  if (connected && askQuestion) {
+  // Pickers stay mounted even when none offers choices, so their notice explains why.
+  if (connected && choosableAccounts.length > 0) {
     return (
       <div className="mx-auto w-full max-w-[440px] text-center">
         <h2 className="mb-1.5 text-[20px] font-bold tracking-[-0.02em] text-ink text-balance">
-          {t('onboarding.calendarsQuestion')}
+          {askQuestion ? t('onboarding.calendarsQuestion') : t('ui.connectCalendar')}
         </h2>
-        <p className="mb-5 text-[13px] text-ink-muted text-pretty">
-          {t('onboarding.chooseCalendarsHint')}
-        </p>
+        {askQuestion ? (
+          <p className="mb-5 text-[13px] text-ink-muted text-pretty">
+            {t('onboarding.chooseCalendarsHint')}
+          </p>
+        ) : (
+          <div className="mb-3" />
+        )}
         <div className="mb-5 flex flex-col gap-4 text-left">
           {choosableAccounts.map((account) => {
             const { title } = describeCalendarAccount(account, t)
@@ -128,6 +133,7 @@ export function CalendarStep({ onNext }: { onNext: () => void }) {
                 <CalendarPicker
                   account={account}
                   onReconnect={() => handleConnect(account.provider)}
+                  onCancelReconnect={cancelConnect}
                   reconnected={reconnectedIds[account.id] === true}
                   reconnecting={connecting}
                   reconnectError={connectError}
