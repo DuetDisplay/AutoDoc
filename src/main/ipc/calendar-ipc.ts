@@ -2,8 +2,11 @@ import { ipcMain, BrowserWindow } from 'electron'
 import type { CalendarManager } from '../services/calendar-manager'
 import {
   getEventAutoRecordMode,
+  getEventSeriesPick,
   learnAutoRecordSeries,
-  setEventAutoRecord
+  learnSeriesPicks,
+  setEventAutoRecord,
+  setEventSeriesPick
 } from '../services/auto-record-store'
 import type {
   AutoRecordMode,
@@ -72,6 +75,7 @@ export function registerCalendarIpc(
     latestEvents = events
     // Before resolving, so a series choice shows on every occurrence of the series.
     learnAutoRecordSeries(events)
+    learnSeriesPicks(events)
     return applyEventState(events, calendarManager)
   }
 
@@ -329,6 +333,25 @@ export function registerCalendarIpc(
     }
   )
 
+  // "Always pick it" for a repeating meeting, and its undo from the Upcoming card. Read from the
+  // events main published, like the auto-record choice: the renderer supplies only the ID.
+  ipcMain.handle(
+    'calendar:set-preferred-series',
+    (_event, eventId: unknown, preferred: unknown): void => {
+      if (typeof eventId !== 'string' || eventId.length === 0 || eventId.length > 1024) {
+        throw new Error('Invalid calendar event')
+      }
+      if (typeof preferred !== 'boolean') throw new Error('Invalid series preference')
+      const known = latestEvents.find((event) => event.id === eventId)
+      if (!known) throw new Error('Unknown calendar event')
+      // Only a meeting that repeats has a series to pick; the card shows no pin for others.
+      if (preferred && known.recurringEventId === null) throw new Error('Not a repeating meeting')
+      // Stopping forgets the choice, so the series can be offered again later.
+      setEventSeriesPick(known, preferred ? 'preferred' : 'none', latestEvents)
+      publishEvents(latestEvents)
+    }
+  )
+
   return publishEvents
 }
 
@@ -343,6 +366,8 @@ function applyEventState(
       ...e,
       // The same decision detection makes, so Upcoming and auto-record always agree.
       autoRecord: getEventAutoRecordMode(e),
+      // Only stamped when true: a meeting that does not repeat never has one.
+      ...(getEventSeriesPick(e) === 'preferred' ? { preferredSeries: true } : {}),
       calendarLabel: calendar.label,
       calendarColor: calendar.color
     }

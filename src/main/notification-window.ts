@@ -10,6 +10,9 @@ let notificationWindow: BrowserWindow | null = null
 let notificationLocaleUpdater: (() => void) | null = null
 let notificationKind: NotificationKind | null = null
 let autoDismissTimer: ReturnType<typeof setTimeout> | null = null
+// The current window was answered, hidden or is animating out: it no longer asks for anything,
+// so a banner that only wants an idle screen may replace it.
+let notificationSettled = false
 let cleanupListeners: (() => void) | null = null
 // Pending notification for programmatic-hide reporting; cleared once the user acts on it.
 let notifyHidden: ((reason: NotificationHideReason) => void) | null = null
@@ -114,6 +117,14 @@ interface NotificationOptions {
   body: string
   bodyTitle?: string
   primaryActionLabel: string
+  /** A second, quieter button beside the primary one (e.g. "Ask each time"). */
+  secondaryActionLabel?: string
+  onSecondaryAction?: () => void
+  /**
+   * Show only when no other banner is waiting for an answer, so this one never replaces a prompt
+   * the user has not dealt with. Returns false when it was not shown.
+   */
+  onlyWhenIdle?: boolean
   /**
    * Re-renders the text when the app language changes while the notification is open. Only the
    * words AutoDoc supplies are re-rendered; the meeting labels are left as they are.
@@ -122,6 +133,7 @@ interface NotificationOptions {
     title?: string
     body: string
     primaryActionLabel: string
+    secondaryActionLabel?: string
     noneLabel?: string
     noneHint?: string
     groupLabel?: string
@@ -148,6 +160,7 @@ export type NotificationKind =
   | 'notes-ready'
   | 'recording-started'
   | 'audio-only-reminder'
+  | 'series-preference'
 
 export function onNotificationActivationSuppressionChange(
   listener: NotificationActivationSuppressionListener
@@ -238,6 +251,7 @@ export function refreshNotificationLocale(): void {
 export function showNotificationWindow(options: NotificationOptions): boolean {
   // A banner created while Electron is closing windows is never closed and abandons the quit.
   if (isShuttingDown()) return false
+  if (options.onlyWhenIdle && notificationWindow && !notificationSettled) return false
   if (notificationWindow) {
     clearAutoDismissTimer()
     notifyHidden?.('superseded')
@@ -281,6 +295,7 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
     }
   })
   notificationWindow = win
+  notificationSettled = false
   notificationKind = options.kind ?? null
   setNotificationActivationSuppression(options.suppressAppActivationWhileVisible === true)
 
@@ -293,17 +308,31 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   const handlePrimaryAction = (): void => {
     if (actionHandled) return
     actionHandled = true
+    if (notificationWindow === win) notificationSettled = true
     clearHiddenNotifier()
     clearAutoDismissTimer()
     try {
       options.onPrimaryAction()
     } finally {
-      animateOut()
+      animateOut(win)
+    }
+  }
+  const handleSecondaryAction = (): void => {
+    if (actionHandled || !options.secondaryActionLabel) return
+    actionHandled = true
+    if (notificationWindow === win) notificationSettled = true
+    clearHiddenNotifier()
+    clearAutoDismissTimer()
+    try {
+      options.onSecondaryAction?.()
+    } finally {
+      animateOut(win)
     }
   }
   const handleDismiss = (reason: NotificationDismissReason = 'user'): void => {
     if (actionHandled) return
     actionHandled = true
+    if (notificationWindow === win) notificationSettled = true
     clearHiddenNotifier()
     clearAutoDismissTimer()
     try {
@@ -311,12 +340,15 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
       preserveMainWindowState()
       options.onDismiss(reason)
     } finally {
-      animateOut()
+      animateOut(win)
     }
   }
 
   const dismissListener = (): void => handleDismiss('user')
   ipcMain.once('notification:primary-action', handlePrimaryAction)
+  if (options.secondaryActionLabel) {
+    ipcMain.once('notification:secondary-action', handleSecondaryAction)
+  }
   ipcMain.once('notification:dismiss', dismissListener)
 
   // A pick is a decision the user made on this window: another window, or a value that is not a
@@ -327,12 +359,13 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
     if (index < -1 || index >= choices.items.length) return
     if (actionHandled) return
     actionHandled = true
+    if (notificationWindow === win) notificationSettled = true
     clearHiddenNotifier()
     clearAutoDismissTimer()
     try {
       options.onChoice?.(index === -1 ? null : index)
     } finally {
-      animateOut()
+      animateOut(win)
     }
   }
   if (choices) ipcMain.on('notification:choice', choiceListener)
@@ -358,6 +391,7 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
           : options.kind === 'meeting-detection'
             ? tMain('recording.startNotes')
             : options.primaryActionLabel,
+      secondary: localized?.secondaryActionLabel ?? options.secondaryActionLabel,
       dismiss: tMain('common.dismiss'),
       noneLabel: localized?.noneLabel ?? choices?.noneLabel,
       noneHint: localized?.noneHint ?? choices?.noneHint,
@@ -382,6 +416,7 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   ipcMain.on('notification:resize', resize)
   const cleanup = (): void => {
     ipcMain.removeListener('notification:primary-action', handlePrimaryAction)
+    ipcMain.removeListener('notification:secondary-action', handleSecondaryAction)
     ipcMain.removeListener('notification:dismiss', dismissListener)
     ipcMain.removeListener('notification:resize', resize)
     ipcMain.removeListener('notification:choice', choiceListener)
@@ -438,9 +473,14 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   const choicesHtml = choices
     ? `<div class="choices" role="group" id="choices" aria-label="${escapeHtml(choices.groupLabel)}">${choiceButtons}</div>`
     : ''
+  // A question with two answers keeps the close button beside the text and puts the buttons on
+  // their own row, so long translations wrap instead of squeezing the text.
+  const hasSecondary = !choices && Boolean(options.secondaryActionLabel)
   const actionsHtml = choices
     ? `<div class="actions">${dismissButton}</div>`
-    : `<div class="actions"><button class="btn-record" id="primary-action">${primaryActionLabel}</button>${dismissButton}</div>`
+    : hasSecondary
+      ? `<div class="actions">${dismissButton}</div><div class="answers"><button class="btn-secondary" id="secondary-action" type="button">${escapeHtml(options.secondaryActionLabel ?? '')}</button><button class="btn-record btn-sage" id="primary-action" type="button">${primaryActionLabel}</button></div>`
+      : `<div class="actions"><button class="btn-record" id="primary-action">${primaryActionLabel}</button>${dismissButton}</div>`
 
   const html = `<!DOCTYPE html>
 <html lang="${htmlLangForUiLanguage(getMainUiLanguage())}">
@@ -572,6 +612,38 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   .btn-record:hover { background: #3d3b37; }
   .btn-record:active { transform: scale(0.97); }
 
+  /* The two-answer follow-up ("Ask each time" / "Always pick it"). */
+  .answers {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .answers .btn-record, .answers .btn-secondary {
+    max-width: none;
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    cursor: pointer;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .btn-secondary {
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    background: rgba(0, 0, 0, 0.04);
+    color: #1A1A17;
+  }
+  .btn-secondary:hover { background: rgba(0, 0, 0, 0.08); }
+  .btn-secondary:active { transform: scale(0.97); }
+  .btn-record.btn-sage { background: #4a6b4e; color: #fff; }
+  .btn-record.btn-sage:hover { background: #3d5a41; }
+  .toast.followup .dot { background: #8b5e48; animation: none; align-self: start; margin-top: 4px; }
+
   .btn-x {
     flex-shrink: 0;
     width: 24px;
@@ -693,7 +765,7 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
     .toast, .toast.dismissing { animation: none; }
     .toast.dismissing { opacity: 0; }
     .dot { animation: none; }
-    .btn-choice:active, .btn-record:active { transform: none; }
+    .btn-choice:active, .btn-record:active, .btn-secondary:active { transform: none; }
   }
 
   .toast.dark {
@@ -708,6 +780,15 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   .toast.dark .subtitle { color: #9C9B94; }
   .toast.dark .btn-record { background: #F5F5F0; color: #1C1C18; }
   .toast.dark .btn-record:hover { background: #C8C6BC; }
+  .toast.dark .btn-secondary {
+    border-color: rgba(245, 245, 240, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: #F5F5F0;
+  }
+  .toast.dark .btn-secondary:hover { background: rgba(255, 255, 255, 0.10); }
+  .toast.dark .btn-record.btn-sage { background: #8fb392; color: #1C1C18; }
+  .toast.dark .btn-record.btn-sage:hover { background: #a3c4a6; }
+  .toast.dark.followup .dot { background: #d4a08a; }
   .toast.dark .btn-x { color: #AAA99F; }
   .toast.dark .btn-x:hover { background: rgba(255,255,255,0.08); color: #C8C6BC; }
   .toast.dark {
@@ -730,10 +811,10 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
 </style>
 </head>
 <body>
-  <div class="toast${nativeTheme.shouldUseDarkColors ? ' dark' : ''}"${choices ? ' role="dialog" aria-labelledby="notification-title"' : ''}>
+  <div class="toast${nativeTheme.shouldUseDarkColors ? ' dark' : ''}${hasSecondary ? ' followup' : ''}"${choices || hasSecondary ? ' role="dialog" aria-labelledby="notification-title"' : ''}>
     <div class="dot"></div>
     <div class="text">
-      <div class="title${options.kind === 'meeting-detection' ? ' user-title' : ''}" id="notification-title" title="${title}">${title}</div>
+      <div class="title${options.kind === 'meeting-detection' || options.kind === 'series-preference' ? ' user-title' : ''}" id="notification-title" title="${title}">${title}</div>
       ${subtitle}
     </div>
     ${actionsHtml}
@@ -752,6 +833,8 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
       document.querySelector('.subtitle').textContent = copy.body;
       const primary = document.getElementById('primary-action');
       if (primary) primary.textContent = copy.action;
+      const secondary = document.getElementById('secondary-action');
+      if (secondary && copy.secondary) secondary.textContent = copy.secondary;
       document.getElementById('dismiss').setAttribute('aria-label', copy.dismiss);
       const noneTitle = document.getElementById('choice-none-title');
       if (noneTitle && copy.noneLabel) noneTitle.textContent = copy.noneLabel;
@@ -790,6 +873,8 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
     }
     const primaryButton = document.getElementById('primary-action');
     if (primaryButton) primaryButton.onclick = () => dismiss('notification:primary-action');
+    const secondaryButton = document.getElementById('secondary-action');
+    if (secondaryButton) secondaryButton.onclick = () => dismiss('notification:secondary-action');
     document.getElementById('dismiss').onclick = () => dismiss('notification:dismiss');
     document.querySelectorAll('.btn-choice').forEach((button) => {
       button.onclick = () => ipcRenderer.send('notification:choice', Number(button.dataset.index));
@@ -831,9 +916,8 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   return true
 }
 
-function animateOut(): void {
-  if (!notificationWindow) return
-  const win = notificationWindow
+function animateOut(win: BrowserWindow | null = notificationWindow): void {
+  if (!win || win.isDestroyed()) return
   win.webContents
     .executeJavaScript(
       `
@@ -863,6 +947,7 @@ export function hideNotificationWindow(
   }
 
   if (notificationWindow) {
+    notificationSettled = true
     notifyHidden?.(reason)
     notifyHidden = null
     animateOut()

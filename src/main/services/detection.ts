@@ -26,7 +26,13 @@ import {
   type NotificationChoiceItem,
   type NotificationKind
 } from '../notification-window'
-import { isEventAutoRecordEnabled } from './auto-record-store'
+import {
+  getEventSeriesPick,
+  isEventAutoRecordEnabled,
+  setEventSeriesPick,
+  type SeriesPick
+} from './auto-record-store'
+import { republishCalendarLabels } from './calendar-label-refresh'
 import { getActiveCaptureProcessIdsMac } from './mac-meeting-detector'
 import { getActiveCaptureProcessIdsWindows } from './windows-meeting-detector'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
@@ -53,6 +59,10 @@ const MAX_MEETING_CHOICES = 3
 const NAMING_WINDOW_MS = 10 * 60_000
 const CURRENT_MEETING_OBSERVATION_TIMEOUT_MS = 1_500
 const MAX_OFFERED_KEYS = 8
+// The "Always pick it" question waits a moment after a pick, so the recording starts first and
+// the chooser has closed; it then goes away on its own, which counts as no decision.
+const SERIES_OFFER_DELAY_MS = 400
+const SERIES_OFFER_TIMEOUT_MS = 20_000
 const isE2E = process.env.AUTODOC_E2E === '1'
 
 type BannerKind = 'start_prompt' | 'select_window' | 'recording_started' | 'meeting_choice'
@@ -348,6 +358,8 @@ export class DetectionService {
   private dismissedCandidateIds = new Set<string>()
   // Meetings offered by key to the manual chooser, so a pick can be checked.
   private offeredByKey = new Map<string, Set<string>>()
+  // The pending or visible "Always pick it" question, if any.
+  private seriesOfferTimer: ReturnType<typeof setTimeout> | null = null
   private autoRecordPendingUntil = 0
   private autoRecordRequestId = 0
   private pendingAutoRecord: {
@@ -416,6 +428,7 @@ export class DetectionService {
     this.clearAutoRecordPending()
     this.unconfirmedAutoRecord = null
     this.hideBanner('meeting-detection', 'service_stopped')
+    this.cancelSeriesOffer('service_stopped')
     this.hideRecordingStartedNotice('service_stopped')
   }
 
@@ -570,6 +583,20 @@ export class DetectionService {
       }
     }
 
+    // Exactly one of the meetings is from a series the user asked to pick automatically.
+    const preferred = this.preferredCandidates(selection.candidates)
+    if (preferred.length === 1) {
+      return {
+        kind: 'chosen',
+        key: selection.key,
+        eventId: preferred[0].id,
+        eventChoice: 'preferred_series',
+        candidates: [],
+        calendarLink: 'event',
+        needsWindowHint: false
+      }
+    }
+
     const offered = selection.candidates.slice(0, MAX_MEETING_CHOICES)
     this.rememberOffered(
       selection.key,
@@ -622,6 +649,7 @@ export class DetectionService {
       message: 'Meeting picked in the recording controls',
       context: { choice: eventId === null ? 'none' : 'meeting' }
     })
+    if (eventId !== null) this.scheduleSeriesOffer(eventId)
     return { accepted: true }
   }
 
@@ -1634,6 +1662,13 @@ export class DetectionService {
     }
 
     if (selection.kind === 'ambiguous') {
+      // Exactly one meeting from a preferred series settles the tie without asking; two or more
+      // (or none) ask as usual.
+      const preferred = this.preferredCandidates(selection.candidates)
+      if (preferred.length === 1) {
+        this.pickPreferredSeries(selection, preferred[0], providerId)
+        return
+      }
       this.showMeetingChooser(selection, providerId)
       return
     }
@@ -1915,11 +1950,119 @@ export class DetectionService {
         true,
         { calendarLink: 'event', eventChoice: 'user_picked' }
       )
+      this.scheduleSeriesOffer(event.id)
       return
     }
     this.requestAutoRecord(getMeetingProviderById(providerId)?.name ?? '', providerId, null, true, {
       calendarLink: 'none',
       eventChoice: 'user_picked'
+    })
+  }
+
+  /** The tied meetings whose series the user asked to pick automatically. */
+  private preferredCandidates(candidates: CalendarEvent[]): CalendarEvent[] {
+    return candidates.filter((event) => getEventSeriesPick(event) === 'preferred')
+  }
+
+  /**
+   * A tie settled by a preferred series: the same request the banner pick makes, so the recording
+   * starts the same way. The user did not confirm it this time, so the "started" notice with its
+   * Stop button is shown, as for any recording AutoDoc starts on its own.
+   */
+  private pickPreferredSeries(
+    selection: Extract<CalendarSelection, { kind: 'ambiguous' }>,
+    event: CalendarEvent,
+    providerId: string
+  ): void {
+    this.logDecision('auto_record', 'preferred_series_picked', {
+      providerId,
+      candidateCount: selection.candidates.length
+    })
+    this.pickedEventIdByKey.set(selection.key, event.id)
+    this.setPrompted([selection.key], [`event:${event.id}`])
+    this.requestAutoRecord(
+      event.title,
+      meetingAppFromUrl(event.meetingUrl) ?? providerId,
+      event,
+      false,
+      { calendarLink: 'event', eventChoice: 'preferred_series' }
+    )
+  }
+
+  /**
+   * After the user picked a meeting that repeats and nothing is remembered for its series, asks
+   * once whether to pick it automatically. Runs after the recording was requested.
+   */
+  private scheduleSeriesOffer(eventId: string): void {
+    const event = this.getCalendarEvents().find((candidate) => candidate.id === eventId)
+    if (!event || event.recurringEventId === null || getEventSeriesPick(event) !== 'none') return
+    this.cancelSeriesOffer('replaced')
+    const generation = this.stopGeneration
+    this.seriesOfferTimer = setTimeout(() => {
+      this.seriesOfferTimer = null
+      if (generation !== this.stopGeneration) return
+      this.offerSeriesPreference(eventId)
+    }, SERIES_OFFER_DELAY_MS)
+  }
+
+  private cancelSeriesOffer(reason: string): void {
+    if (this.seriesOfferTimer) {
+      clearTimeout(this.seriesOfferTimer)
+      this.seriesOfferTimer = null
+    }
+    this.hideBanner('series-preference', reason)
+  }
+
+  private offerSeriesPreference(eventId: string): void {
+    // Read again: the choice may have been made elsewhere (the Upcoming card) in the meantime.
+    const event = this.getCalendarEvents().find((candidate) => candidate.id === eventId)
+    if (!event || event.recurringEventId === null || getEventSeriesPick(event) !== 'none') return
+    const title = truncateNoticeTitle(this.choiceItems([event])[0].title, 80)
+    const copy = (): {
+      title: string
+      body: string
+      primaryActionLabel: string
+      secondaryActionLabel: string
+    } => ({
+      title: tMain('recording.alwaysPickTitle', { title }),
+      body: tMain('recording.alwaysPickBody'),
+      primaryActionLabel: tMain('recording.alwaysPickYes'),
+      secondaryActionLabel: tMain('recording.alwaysPickNo')
+    })
+    const save = (pick: Exclude<SeriesPick, 'none'>): void => {
+      const known = this.getCalendarEvents()
+      setEventSeriesPick(known.find((candidate) => candidate.id === eventId) ?? event, pick, known)
+      // Upcoming shows the pin right away.
+      republishCalendarLabels()
+      logAutodocEvent({
+        area: 'detection',
+        message: 'Series pick preference saved',
+        context: { preferred: pick === 'preferred' }
+      })
+    }
+    const text = copy()
+    // It never replaces a banner that still waits for an answer: then it is simply not asked now.
+    const shown = showNotificationWindow({
+      ...text,
+      localize: copy,
+      kind: 'series-preference',
+      autoDismissMs: SERIES_OFFER_TIMEOUT_MS,
+      suppressAppActivationWhileVisible: true,
+      onlyWhenIdle: true,
+      onPrimaryAction: () => save('preferred'),
+      onSecondaryAction: () => save('declined'),
+      onDismiss: (reason) => {
+        logAutodocEvent({
+          area: 'detection',
+          message: 'Series pick question left unanswered',
+          context: { reason }
+        })
+      }
+    })
+    logAutodocEvent({
+      area: 'detection',
+      message: shown ? 'Series pick question shown' : 'Series pick question skipped',
+      context: { eventChoice: 'preferred_series', shown }
     })
   }
 

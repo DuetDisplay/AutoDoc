@@ -173,6 +173,8 @@ export interface CalendarEvent {
   attendees: string[]
   meetingUrl: string | null
   autoRecord: AutoRecordMode
+  /** Stamped by main: this meeting's series is picked automatically when meetings overlap. */
+  preferredSeries?: boolean
   syncedAt: number
   /** The calendar this event was read from, when the provider reads more than one. */
   calendarId?: string | null
@@ -482,8 +484,11 @@ export type RecordingIntent = 'meeting' | 'general'
  */
 export type CalendarLink = 'event' | 'none' | 'unknown'
 
-/** Why the event was chosen: the evidence, the auto-record flag, or the user's pick. */
-export type CalendarEventChoice = 'evidence' | 'auto_record' | 'user_picked'
+/**
+ * Why the event was chosen: the evidence, the auto-record flag, the user's pick, or a series the
+ * user asked to pick automatically when meetings overlap.
+ */
+export type CalendarEventChoice = 'evidence' | 'auto_record' | 'user_picked' | 'preferred_series'
 
 export interface RecordingTrackingContext {
   meetingSourceId: string | null
@@ -764,6 +769,8 @@ export interface CurrentMeetingSelection {
   key: string
   /** The chosen event; null unless `kind` is `chosen`. */
   eventId: string | null
+  /** Why a `chosen` event was chosen when it was not plain evidence (a preferred series). */
+  eventChoice?: CalendarEventChoice
   /** At most three meetings, only when `kind` is `ambiguous`. */
   candidates: CurrentMeetingCandidate[]
   /** `ask`: show "Which meeting is this?". `event`: use `eventId`. `none`: record with no event. */

@@ -309,6 +309,19 @@ describe('detectMeetingWindow', () => {
       })
     })
 
+    it('a meeting main picked for a preferred series is marked as such', () => {
+      const event = createCalendarEvent({ id: 'evt-14', recurringEventId: 'series-14' })
+      const context = buildCurrentMeetingContext(
+        answer({ kind: 'chosen', eventId: 'evt-14', eventChoice: 'preferred_series' }),
+        [event]
+      )
+      expect(context).toMatchObject({ eventId: 'evt-14', eventChoice: 'preferred_series' })
+      expect(buildRecordingTrackingContext(source, null, context!)).toMatchObject({
+        selectionEventId: 'evt-14',
+        eventChoice: 'preferred_series'
+      })
+    })
+
     it('"none" from main records with no event, and "unknown" stays start-time named', () => {
       const none = buildCurrentMeetingContext(answer({ kind: 'none', calendarLink: 'none' }), [])
       expect(buildRecordingTrackingContext(source, null, none!)).toMatchObject({

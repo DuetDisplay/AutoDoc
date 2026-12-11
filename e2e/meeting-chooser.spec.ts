@@ -5,6 +5,7 @@ import type { UiLanguageCode } from '../src/shared/ui-language'
 import type { E2EScenario } from '../src/shared/e2e'
 import type { CalendarAccount, CalendarEvent } from '../src/shared/types'
 import {
+  bringMainWindowForward,
   completeOnboarding,
   installFakeCaptureDevices,
   launchIsolatedE2EApp,
@@ -17,7 +18,7 @@ import { setUi } from './helpers/ui-layout'
 // the detector cannot tell them apart and asks. Screenshots land in test-results/ (not committed).
 const SHOTS = path.join(process.cwd(), 'test-results', 'meeting-chooser')
 
-function fixture(platform: 'darwin' | 'win32'): E2EScenario {
+function fixture(platform: 'darwin' | 'win32', repeating = false): E2EScenario {
   const now = Date.now()
   const accounts: CalendarAccount[] = [
     { id: 'chooser-google', provider: 'google', email: 'work@example.test', connectedAt: now },
@@ -29,13 +30,15 @@ function fixture(platform: 'darwin' | 'win32'): E2EScenario {
     provider: CalendarEvent['provider'],
     title: string,
     startMinutes: number,
-    endMinutes: number
+    endMinutes: number,
+    series: string | null = null
   ): CalendarEvent => ({
     id: `${provider}_${id}`,
     externalId: id,
     accountId,
     provider,
-    recurringEventId: null,
+    recurringEventId: series,
+    ...(series ? { iCalUid: `${series}@example.test` } : {}),
     title,
     startTime: now + startMinutes * 60_000,
     endTime: now + endMinutes * 60_000,
@@ -50,7 +53,15 @@ function fixture(platform: 'darwin' | 'win32'): E2EScenario {
     calendar: {
       accounts,
       events: [
-        event('planning', 'chooser-google', 'google', 'ZZ demo planning', -10, 20),
+        event(
+          'planning',
+          'chooser-google',
+          'google',
+          'ZZ demo planning',
+          -10,
+          20,
+          repeating ? 'zz-planning-series' : null
+        ),
         event(
           'planning-team',
           'chooser-outlook',
@@ -247,6 +258,220 @@ for (const platform of ['darwin', 'win32'] as const) {
 
           await cancel.click()
           await expect(dialog).toBeHidden()
+        } finally {
+          await session.cleanup()
+        }
+      })
+
+      test('"Always pick it": offered after a pick, remembered per series, shown as a pin, and undone', async () => {
+        test.setTimeout(240_000)
+        const session = await launchIsolatedE2EApp(fixture(platform, true))
+        const { electronApp } = session
+        try {
+          const page = await electronApp.firstWindow()
+          await page.setViewportSize({ width: 900, height: 800 })
+          await completeOnboarding(page)
+          await expect(page.getByRole('heading', { name: 'Upcoming' })).toBeVisible()
+          await setUi(page, language, theme)
+          await installFakeCaptureDevices(page)
+          await page.evaluate(() => {
+            ;(window as unknown as { __autoRecord: unknown[] }).__autoRecord = []
+            window.electronAPI.on('detection:auto-record', (payload) =>
+              (window as unknown as { __autoRecord: unknown[] }).__autoRecord.push(payload)
+            )
+          })
+          const requests = (): Promise<Array<{ eventId: string | null; eventChoice: string }>> =>
+            page.evaluate(
+              () =>
+                (
+                  window as unknown as {
+                    __autoRecord: Array<{ eventId: string | null; eventChoice: string }>
+                  }
+                ).__autoRecord
+            )
+          const stopRecording = async (): Promise<void> => {
+            // The call ends first, so stopping is not read as stopping this call by hand (which
+            // would keep the next prompt for the same meetings away).
+            await setDetectionState(page, { providerActiveIds: [], micActive: false })
+            await pollDetection(page)
+            await page
+              .getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+              .click({ timeout: 20_000 })
+            await expect(
+              page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+            ).toBeHidden({ timeout: 30_000 })
+            // The call ends with the recording; the next call is a new one.
+            await setDetectionState(page, { providerActiveIds: [], micActive: false })
+            await pollDetection(page)
+            await pollDetection(page)
+          }
+          const pickPlanning = async (chooser: Page): Promise<void> => {
+            await chooser
+              .locator('.btn-choice')
+              .filter({ hasText: 'ZZ demo planning' })
+              .filter({ hasNotText: '(team)' })
+              .click()
+          }
+          const planningTitle = tr('recording.alwaysPickTitle').replace(
+            '{title}',
+            'ZZ demo planning'
+          )
+
+          // 1. Pick a repeating meeting in the banner: the recording starts, then the question.
+          const chooser = await startCall(electronApp, page)
+          const followUpPromise = electronApp.waitForEvent('window')
+          await pickPlanning(chooser)
+          const followUp = await followUpPromise
+          await expect(followUp.locator('#notification-title')).toHaveText(planningTitle)
+          await expect(followUp.locator('.subtitle')).toHaveText(tr('recording.alwaysPickBody'))
+          const no = followUp.locator('#secondary-action')
+          const yes = followUp.locator('#primary-action')
+          await expect(no).toHaveText(tr('recording.alwaysPickNo'))
+          await expect(yes).toHaveText(tr('recording.alwaysPickYes'))
+          await expect(followUp.locator('.toast')).toHaveClass(
+            theme === 'dark' ? /dark/ : /^((?!dark).)*$/
+          )
+          await followUp.evaluate(() =>
+            Promise.all(
+              document
+                .querySelector('.toast')!
+                .getAnimations()
+                .map((a) => a.finished)
+            )
+          )
+          // Nothing cut off or overflowing, and the buttons are on one answer row.
+          expect(
+            await followUp.evaluate(
+              () => document.documentElement.scrollWidth <= window.innerWidth + 1
+            )
+          ).toBe(true)
+          await expect
+            .poll(() =>
+              followUp.evaluate(
+                () =>
+                  window.innerHeight -
+                  (document.querySelector('.toast') as HTMLElement).offsetHeight
+              )
+            )
+            .toBeGreaterThanOrEqual(12)
+          expect(
+            await followUp.evaluate(() =>
+              Array.from(document.querySelectorAll<HTMLElement>('button')).some(
+                (b) => b.scrollWidth > b.clientWidth + 1
+              )
+            )
+          ).toBe(false)
+          await followUp.screenshot({
+            path: path.join(SHOTS, `always-pick-followup-${suffix}.png`)
+          })
+          // The recording was requested by the pick itself, before the question.
+          expect(await requests()).toEqual([
+            expect.objectContaining({ eventId: 'google_planning', eventChoice: 'user_picked' })
+          ])
+          const answered = followUp.waitForEvent('close')
+          await yes.click()
+          await answered
+          // A banner that closes can leave the main window hidden; it must paint to be measured.
+          await bringMainWindowForward(electronApp, page)
+          await expect(
+            page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+          ).toBeVisible({ timeout: 15_000 })
+
+          // 2. The pin shows on the Upcoming card, with its tip on hover and on keyboard focus.
+          await page
+            .getByRole('link', { name: 'Upcoming', exact: false })
+            .first()
+            .click()
+            .catch(() => {})
+          const card = page
+            .getByTestId('event-card')
+            .filter({ hasText: 'ZZ demo planning' })
+            .filter({ hasNotText: '(team)' })
+          await expect(card).toBeVisible()
+          const pin = card.getByTestId('event-preferred-pin')
+          await expect(pin).toBeVisible()
+          await expect(pin).toHaveAccessibleName(tr('upcoming.pickedAutoLabel'))
+          await expect(
+            page
+              .getByTestId('event-card')
+              .filter({ hasText: '(team)' })
+              .getByTestId('event-preferred-pin')
+          ).toHaveCount(0)
+          await pin.hover()
+          const tip = page.getByRole('tooltip')
+          await expect(tip).toBeVisible()
+          await expect(tip).toContainText(tr('upcoming.pickedAutoTipTitle'))
+          await expect(tip).toContainText(tr('upcoming.pickedAutoTipBody'))
+          await page.screenshot({ path: path.join(SHOTS, `always-pick-pin-tip-${suffix}.png`) })
+
+          await page.mouse.move(5, 5)
+          await expect(tip).toHaveCount(0)
+          for (let i = 0; i < 40; i++) {
+            await page.keyboard.press('Tab')
+            if (await pin.evaluate((el) => el === document.activeElement)) break
+          }
+          await expect(pin).toBeFocused()
+          await expect(page.getByRole('tooltip')).toBeVisible()
+          await page.keyboard.press('Escape')
+          await expect(page.getByRole('tooltip')).toHaveCount(0)
+
+          // 3. The next tie with that series is picked without a chooser.
+          await stopRecording()
+          const windowsBefore = electronApp.windows().length
+          await setDetectionState(page, { providerActiveIds: ['us.zoom.xos'], micActive: true })
+          await pollDetection(page)
+          await expect.poll(async () => (await requests()).length, { timeout: 20_000 }).toBe(2)
+          expect((await requests())[1]).toMatchObject({
+            eventId: 'google_planning',
+            eventChoice: 'preferred_series'
+          })
+          // No chooser window appeared (the only banner allowed is the "recording started" notice).
+          for (const win of electronApp.windows().slice(windowsBefore)) {
+            expect(await win.locator('.btn-choice').count()).toBe(0)
+          }
+          await expect(
+            page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+          ).toBeVisible({ timeout: 15_000 })
+
+          // 4. Stop picking automatically (the pin's menu): the pin goes, the next tie asks again.
+          await expect(pin).toBeVisible()
+          await pin.click()
+          await page
+            .getByRole('menuitem', { name: tr('upcoming.stopPickingAutomatically') })
+            .click()
+          await expect(pin).toHaveCount(0)
+          await stopRecording()
+          const second = await startCall(electronApp, page)
+          await expect(
+            second.getByRole('group', { name: tr('recording.meetingChoicesLabel') })
+          ).toBeVisible()
+          expect((await requests()).length).toBe(2)
+
+          // 5. "Ask each time": remembered as declined and never offered again.
+          const secondFollowUp = electronApp.waitForEvent('window')
+          await pickPlanning(second)
+          const declineWindow = await secondFollowUp
+          await expect(declineWindow.locator('#notification-title')).toHaveText(planningTitle)
+          const declined = declineWindow.waitForEvent('close')
+          await declineWindow.locator('#secondary-action').click()
+          await declined
+          await bringMainWindowForward(electronApp, page)
+          await expect(pin).toHaveCount(0)
+          await stopRecording()
+          const third = await startCall(electronApp, page)
+          await expect(
+            third.getByRole('group', { name: tr('recording.meetingChoicesLabel') })
+          ).toBeVisible()
+          const windowsAfterChooser = electronApp.windows().length
+          await pickPlanning(third)
+          await expect.poll(async () => (await requests()).length).toBe(4)
+          await page.waitForTimeout(2_000)
+          // Only the closing chooser: no follow-up window came up.
+          for (const win of electronApp.windows()) {
+            if (win === page.context().pages()[0]) continue
+            expect(await win.locator('#secondary-action').count()).toBe(0)
+          }
+          expect(electronApp.windows().length).toBeLessThanOrEqual(windowsAfterChooser)
         } finally {
           await session.cleanup()
         }

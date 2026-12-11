@@ -350,7 +350,7 @@ export function buildCurrentMeetingContext(
   events: CalendarEvent[]
 ): RecordingSelectionContext | null {
   if (selection.kind === 'chosen' && selection.eventId) {
-    return contextForEvent(selection.eventId, null, events, 'evidence')
+    return contextForEvent(selection.eventId, null, events, selection.eventChoice ?? 'evidence')
   }
   if (selection.kind === 'none') {
     return {

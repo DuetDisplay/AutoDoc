@@ -34,9 +34,123 @@ function RepeatIcon({ size = 12 }: { size?: number }) {
   )
 }
 
+/** A pin: this series is picked automatically when meetings overlap. */
+function PinIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      className="shrink-0"
+    >
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </svg>
+  )
+}
+
 interface EventCardProps {
   event: CalendarEvent
   onSetAutoRecord: (eventId: string, recurringEventId: string | null, mode: AutoRecordMode) => void
+  /** Ends "Always pick it" for the event's series. */
+  onStopPreferredSeries?: (eventId: string) => void
+}
+
+/**
+ * The pin on a card whose series AutoDoc picks automatically when meetings overlap. It has a
+ * hover tip, and opens a one-item menu that undoes the choice.
+ */
+function PreferredPin({ onStop }: { onStop: () => void }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLSpanElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const placement = useAnchoredPopover(open, triggerRef, 208, 120, 'start')
+
+  useEffect(() => {
+    if (!open) return
+    const handleClick = (e: MouseEvent) => {
+      if (
+        !wrapRef.current?.contains(e.target as Node) &&
+        !panelRef.current?.contains(e.target as Node)
+      ) {
+        setOpen(false)
+      }
+    }
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setOpen(false)
+      triggerRef.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (open && placement.visibility !== 'hidden')
+      panelRef.current?.querySelector('button')?.focus()
+  }, [open, placement.visibility])
+
+  return (
+    <span ref={wrapRef} className="inline-flex">
+      <Tooltip
+        placement="bottom"
+        title={t('upcoming.pickedAutoTipTitle')}
+        body={t('upcoming.pickedAutoTipBody')}
+        icon={<PinIcon size={13} />}
+      >
+        <button
+          ref={triggerRef}
+          type="button"
+          data-testid="event-preferred-pin"
+          aria-label={t('upcoming.pickedAutoLabel')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className={`inline-flex size-4 items-center justify-center rounded text-ink-faint hover:text-ink ${FOCUS}`}
+        >
+          <PinIcon />
+        </button>
+      </Tooltip>
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            style={placement}
+            role="menu"
+            aria-label={t('upcoming.pickedAutoLabel')}
+            className="z-50 bg-bg-card border border-border rounded-xl shadow-lg py-1.5 overflow-y-auto"
+          >
+            <button
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                onStop()
+              }}
+              className="w-full text-left px-3.5 py-2 hover:bg-bg-accent transition-colors"
+            >
+              <p className="text-[12px] font-medium text-ink text-pretty [overflow-wrap:anywhere]">
+                {t('upcoming.stopPickingAutomatically')}
+              </p>
+            </button>
+          </div>,
+          document.body
+        )}
+    </span>
+  )
 }
 
 function formatTime(timestamp: number, locale: string): string {
@@ -55,7 +169,7 @@ function getPlatform(url: string | null): string | null {
   return null
 }
 
-export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
+export function EventCard({ event, onSetAutoRecord, onStopPreferredSeries }: EventCardProps) {
   const { language, t } = useI18n()
   const platform = getPlatform(event.meetingUrl)
   const [showMenu, setShowMenu] = useState(false)
@@ -167,6 +281,14 @@ export function EventCard({ event, onSetAutoRecord }: EventCardProps) {
                 <RepeatIcon />
               </button>
             </Tooltip>
+          )}
+          {isRecurring && event.preferredSeries === true && (
+            <PreferredPin
+              onStop={() => {
+                onStopPreferredSeries?.(event.id)
+                triggerRef.current?.focus({ preventScroll: true })
+              }}
+            />
           )}
         </div>
       </div>

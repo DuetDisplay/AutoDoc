@@ -29,7 +29,9 @@ vi.mock('../../notification-window', () => ({
 
 vi.mock('../auto-record-store', () => ({
   isEventAutoRecordEnabled: (event: { id: string; recurringEventId: string | null }) =>
-    mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined)
+    mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined),
+  getEventSeriesPick: () => 'none' as const,
+  setEventSeriesPick: () => {}
 }))
 
 vi.mock('../autodoc-log', () => ({

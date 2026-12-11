@@ -1,0 +1,364 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CalendarEvent } from '../../../shared/types'
+import { DetectionService } from '../detection'
+
+const mocks = vi.hoisted(() => ({
+  showNotificationWindow: vi.fn(() => true),
+  hideNotificationWindow: vi.fn(),
+  getAllWindows: vi.fn(() => []),
+  getSources: vi.fn(async () => []),
+  logAutodocEvent: vi.fn(),
+  logAutodocFailure: vi.fn(),
+  seriesPick: vi.fn((_event: { id: string }): 'preferred' | 'declined' | 'none' => 'none'),
+  setSeriesPick: vi.fn(),
+  republishLabels: vi.fn(),
+  getActiveCaptureProcessIdsWindows: vi.fn(async () => [] as string[]),
+  focusMainWindow: vi.fn(() => true)
+}))
+
+vi.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: mocks.getAllWindows },
+  desktopCapturer: { getSources: mocks.getSources }
+}))
+vi.mock('../../notification-window', () => ({
+  showNotificationWindow: mocks.showNotificationWindow,
+  hideNotificationWindow: mocks.hideNotificationWindow
+}))
+vi.mock('../auto-record-store', () => ({
+  isEventAutoRecordEnabled: () => false,
+  getEventSeriesPick: (event: { id: string }) => mocks.seriesPick(event),
+  setEventSeriesPick: mocks.setSeriesPick
+}))
+vi.mock('../calendar-label-refresh', () => ({ republishCalendarLabels: mocks.republishLabels }))
+vi.mock('../autodoc-log', () => ({
+  logAutodocEvent: mocks.logAutodocEvent,
+  logAutodocFailure: mocks.logAutodocFailure
+}))
+vi.mock('../mac-meeting-detector', () => ({ getActiveCaptureProcessIdsMac: vi.fn(async () => []) }))
+vi.mock('../windows-meeting-detector', () => ({
+  getActiveCaptureProcessIdsWindows: mocks.getActiveCaptureProcessIdsWindows
+}))
+vi.mock('../main-window', () => ({
+  focusMainWindow: mocks.focusMainWindow,
+  getMainWindow: vi.fn(() => ({ isFocused: () => false }))
+}))
+vi.mock('child_process', () => ({ execFile: vi.fn() }))
+
+const MIN = 60_000
+
+function makeEvent(id: string, startOffsetMs: number, extra: Partial<CalendarEvent> = {}) {
+  const startTime = Date.now() + startOffsetMs
+  return {
+    id,
+    externalId: id,
+    accountId: 'acct-1',
+    provider: 'google',
+    recurringEventId: null,
+    title: `Synthetic ${id}`,
+    startTime,
+    endTime: startTime + 30 * MIN,
+    attendees: [],
+    meetingUrl: null,
+    autoRecord: 'off',
+    syncedAt: Date.now(),
+    ...extra
+  } as CalendarEvent
+}
+
+describe('DetectionService preferred series ("Always pick it")', () => {
+  const originalPlatform = process.platform
+  const send = vi.fn()
+  let isRecording = false
+  let events: CalendarEvent[] = []
+  // Series choices by event id.
+  let picks: Record<string, 'preferred' | 'declined'> = {}
+
+  const newService = (): DetectionService =>
+    new DetectionService(
+      { getState: () => ({ isRecording, recordingIntent: 'general' }) } as never,
+      () => events
+    )
+  const banners = (): Array<Record<string, any>> =>
+    mocks.showNotificationWindow.mock.calls.map((call) => (call as unknown[])[0] as any)
+  const choosers = (): Array<Record<string, any>> => banners().filter((b) => b.choices)
+  const offers = (): Array<Record<string, any>> =>
+    banners().filter((b) => b.kind === 'series-preference')
+  const sent = (channel: string): Array<Record<string, any>> =>
+    send.mock.calls.filter((call) => call[0] === channel).map((call) => call[1])
+  const tie = (): CalendarEvent[] => [
+    makeEvent('a', -20 * MIN, { recurringEventId: 'series-a', title: 'Planning' }),
+    makeEvent('b', -15 * MIN, { recurringEventId: 'series-b', title: 'Review' })
+  ]
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-03-26T14:00:00Z'))
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    for (const fn of [
+      mocks.showNotificationWindow,
+      mocks.hideNotificationWindow,
+      mocks.logAutodocEvent,
+      mocks.setSeriesPick,
+      mocks.republishLabels,
+      mocks.focusMainWindow,
+      send
+    ]) {
+      fn.mockClear()
+    }
+    mocks.showNotificationWindow.mockReturnValue(true)
+    mocks.getAllWindows.mockReturnValue([{ webContents: { send } }] as never)
+    picks = {}
+    mocks.seriesPick.mockImplementation((event) => picks[event.id] ?? 'none')
+    mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
+    isRecording = false
+    events = tie()
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
+    vi.useRealTimers()
+  })
+
+  describe('a tie with one preferred series (prompt mode)', () => {
+    it('picks it without asking, through the same request a banner pick makes', async () => {
+      picks = { b: 'preferred' }
+      const service = newService()
+      await service.debugPollNow()
+
+      expect(choosers()).toHaveLength(0)
+      expect(sent('detection:auto-record')).toEqual([
+        expect.objectContaining({
+          eventId: 'b',
+          recurringEventId: 'series-b',
+          hasCalendarEvent: true,
+          calendarLink: 'event',
+          eventChoice: 'preferred_series',
+          providerId: 'slack'
+        })
+      ])
+      // Not asked again for the same tie, and no follow-up for a series that is already chosen.
+      await service.debugPollNow()
+      vi.advanceTimersByTime(5_000)
+      expect(sent('detection:auto-record')).toHaveLength(1)
+      expect(banners()).toHaveLength(0)
+      const logged = JSON.stringify(mocks.logAutodocEvent.mock.calls)
+      expect(logged).toContain('preferred_series_picked')
+      expect(logged).not.toContain('Review')
+    })
+
+    it('still tells the user a recording started, as for any start they did not confirm', async () => {
+      picks = { a: 'preferred' }
+      isRecording = false
+      const service = newService()
+      await service.debugPollNow()
+      const [request] = sent('detection:auto-record')
+      isRecording = true
+      service.showAutoRecordStartedNotice(request.requestId)
+      expect(banners().some((b) => b.kind === 'recording-started')).toBe(true)
+    })
+
+    it('asks as today when two or more candidates are preferred, or none', async () => {
+      picks = { a: 'preferred', b: 'preferred' }
+      await newService().debugPollNow()
+      expect(choosers()).toHaveLength(1)
+      expect(sent('detection:auto-record')).toHaveLength(0)
+
+      mocks.showNotificationWindow.mockClear()
+      picks = {}
+      await newService().debugPollNow()
+      expect(choosers()).toHaveLength(1)
+    })
+
+    it('treats a declined series like any other: it is asked about', async () => {
+      picks = { a: 'declined' }
+      await newService().debugPollNow()
+      expect(choosers()).toHaveLength(1)
+      expect(sent('detection:auto-record')).toHaveLength(0)
+    })
+  })
+
+  describe('naming mode (the in-app Record)', () => {
+    it('skips the chooser when exactly one candidate is preferred', async () => {
+      picks = { a: 'preferred' }
+      const selection = await newService().getCurrentMeetingSelection('zoom')
+      expect(selection).toMatchObject({
+        kind: 'chosen',
+        eventId: 'a',
+        eventChoice: 'preferred_series',
+        calendarLink: 'event',
+        candidates: [],
+        needsWindowHint: false
+      })
+    })
+
+    it('still asks with two preferred, none, or only a declined series', async () => {
+      for (const setup of [{ a: 'preferred', b: 'preferred' }, {}, { a: 'declined' }] as Array<
+        Record<string, 'preferred' | 'declined'>
+      >) {
+        picks = setup
+        const selection = await newService().getCurrentMeetingSelection('zoom')
+        expect(selection.kind).toBe('ambiguous')
+        expect(selection.candidates).toHaveLength(2)
+      }
+    })
+  })
+
+  describe('the follow-up question', () => {
+    async function pickInBanner(service: DetectionService, title: string): Promise<void> {
+      await service.debugPollNow()
+      const banner = choosers()[0]
+      const index = banner.choices.items.findIndex(
+        (item: { title: string }) => item.title === title
+      )
+      banner.onChoice(index)
+    }
+
+    it('is offered after a banner pick of a repeating meeting, once the recording was requested', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+
+      // The recording starts first; the question follows a moment later.
+      expect(sent('detection:auto-record')).toHaveLength(1)
+      expect(offers()).toHaveLength(0)
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(1)
+      const offer = offers()[0]
+      expect(offer).toMatchObject({
+        title: 'Recording “Review”',
+        body: 'It repeats. Pick it automatically when it overlaps with another meeting?',
+        primaryActionLabel: 'Always pick it',
+        secondaryActionLabel: 'Ask each time',
+        autoDismissMs: 20_000,
+        onlyWhenIdle: true,
+        suppressAppActivationWhileVisible: true
+      })
+      // Metadata only: no title in any log line.
+      expect(JSON.stringify(mocks.logAutodocEvent.mock.calls)).not.toContain('Review')
+    })
+
+    it('saves the series as preferred on "Always pick it" and republishes the events', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      offers()[0].onPrimaryAction()
+      expect(mocks.setSeriesPick).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b' }),
+        'preferred',
+        events
+      )
+      expect(mocks.republishLabels).toHaveBeenCalled()
+    })
+
+    it('saves it as declined on "Ask each time"', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Planning')
+      vi.advanceTimersByTime(500)
+      offers()[0].onSecondaryAction()
+      expect(mocks.setSeriesPick).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'a' }),
+        'declined',
+        events
+      )
+    })
+
+    it('decides nothing when it closes or times out, so it is offered again next time', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      offers()[0].onDismiss('timeout')
+      offers()[0].onDismiss('user')
+      expect(mocks.setSeriesPick).not.toHaveBeenCalled()
+    })
+
+    it('is not offered for one-off meetings, a preferred or declined series, or "None of these"', async () => {
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN, { recurringEventId: 's' })]
+      await pickInBanner(newService(), 'Synthetic a')
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+
+      for (const choice of ['preferred', 'declined'] as const) {
+        mocks.showNotificationWindow.mockClear()
+        events = tie()
+        picks = { a: choice }
+        // A preferred series settles the tie by itself when alone; pick the declined side.
+        const service = newService()
+        await service.debugPollNow()
+        const banner = choosers()[0]
+        if (banner) {
+          banner.onChoice(
+            banner.choices.items.findIndex((i: { title: string }) => i.title === 'Planning')
+          )
+        }
+        vi.advanceTimersByTime(1_000)
+        expect(offers()).toHaveLength(0)
+      }
+
+      mocks.showNotificationWindow.mockClear()
+      picks = {}
+      const service = newService()
+      await service.debugPollNow()
+      choosers()[0].onChoice(null)
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+      expect(sent('detection:auto-record').at(-1)).toMatchObject({ calendarLink: 'none' })
+    })
+
+    it('is offered after a pick in the in-app chooser too', async () => {
+      const service = newService()
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      expect(offered.kind).toBe('ambiguous')
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'a' })).toEqual({
+        accepted: true
+      })
+      expect(offers()).toHaveLength(0)
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(1)
+      expect(offers()[0].title).toBe('Recording “Planning”')
+    })
+
+    it('is not offered when the choice was made meanwhile, or when the service stops', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      picks = { b: 'declined' }
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(0)
+
+      mocks.showNotificationWindow.mockClear()
+      picks = {}
+      const second = newService()
+      const offered = await second.getCurrentMeetingSelection('zoom')
+      second.handleMeetingPicked({ key: offered.key, eventId: 'a' })
+      second.stop()
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+    })
+
+    it('never takes the place of another banner that waits for an answer', async () => {
+      mocks.showNotificationWindow.mockReturnValue(false)
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      // The window refuses (it is busy): the pick stands and nothing else happens.
+      expect(offers()[0].onlyWhenIdle).toBe(true)
+      expect(mocks.setSeriesPick).not.toHaveBeenCalled()
+      expect(sent('detection:auto-record')).toHaveLength(1)
+    })
+
+    it("redraws in a new language, with the language's own quotation marks", async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      vi.advanceTimersByTime(500)
+      const { setMainUiLanguage } = await import('../ui-locale')
+      try {
+        setMainUiLanguage('de')
+        expect(offers()[0].localize()).toMatchObject({
+          title: '„Review“ wird aufgenommen',
+          primaryActionLabel: 'Immer auswählen',
+          secondaryActionLabel: 'Jedes Mal fragen'
+        })
+      } finally {
+        setMainUiLanguage('en')
+      }
+    })
+  })
+})

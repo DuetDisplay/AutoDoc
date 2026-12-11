@@ -199,6 +199,7 @@ export interface IpcInvokeEvents {
     recurringEventId: string | null,
     mode: AutoRecordMode
   ]
+  'calendar:set-preferred-series': [eventId: string, preferred: boolean]
   'permissions:check': []
   'permissions:request-microphone-access': []
   'permissions:open-settings': [panel: 'screen' | 'microphone' | 'calendars']
@@ -420,6 +421,7 @@ export interface IpcInvokeReturns {
   'calendar:get-status': CalendarAccountStatus[]
   'calendar:sync': CalendarEvent[]
   'calendar:set-auto-record': void
+  'calendar:set-preferred-series': void
   'calendar:get-local-sources': LocalCalendarSources
   'permissions:check': { screen: boolean; microphone: boolean }
   'permissions:request-microphone-access': boolean

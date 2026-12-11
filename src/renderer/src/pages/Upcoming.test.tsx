@@ -443,6 +443,50 @@ describe('Upcoming', () => {
     expect(screen.getAllByRole('button', { name: 'Auto-record: Series' })).toHaveLength(2)
   })
 
+  it('stops "Always pick it" from the pin menu and tells main', async () => {
+    const calls: unknown[][] = []
+    installMockElectronApi({
+      'calendar:get-accounts': () => [createCalendarAccount()],
+      'calendar:get-events': () => [
+        createCalendarEvent({ id: 'event-p', recurringEventId: 'series', preferredSeries: true })
+      ],
+      'calendar:set-preferred-series': (...args: unknown[]) => {
+        calls.push(args)
+      }
+    })
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByTestId('event-preferred-pin'))
+    await user.click(screen.getByRole('menuitem', { name: 'Stop picking automatically' }))
+    expect(calls).toEqual([['event-p', false]])
+  })
+
+  it('shows a toast and keeps the pin when stopping the preference fails', async () => {
+    installMockElectronApi({
+      'calendar:get-accounts': () => [createCalendarAccount()],
+      'calendar:get-events': () => [
+        createCalendarEvent({ id: 'event-p', recurringEventId: 'series', preferredSeries: true })
+      ],
+      'calendar:set-preferred-series': () => Promise.reject(new Error('write failed'))
+    })
+    render(
+      <MemoryRouter>
+        <Upcoming />
+      </MemoryRouter>
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByTestId('event-preferred-pin'))
+    await user.click(screen.getByRole('menuitem', { name: 'Stop picking automatically' }))
+    await waitFor(() =>
+      expect(useToastStore.getState().activeToast?.message).toContain('Could not save')
+    )
+    expect(screen.getByTestId('event-preferred-pin')).toBeInTheDocument()
+  })
+
   it.each(UI_LANGUAGE_CODES.filter((code) => code !== 'en'))(
     'wires Upcoming chrome through i18n for %s',
     async (language) => {

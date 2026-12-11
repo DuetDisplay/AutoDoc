@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   logAutodocEvent: vi.fn(),
   logAutodocFailure: vi.fn(),
   isAutoRecordEnabled: vi.fn((_eventId: string, _recurringEventId?: string) => false),
+  seriesPick: vi.fn((_event: { id: string }): 'preferred' | 'declined' | 'none' => 'none'),
+  setSeriesPick: vi.fn(),
+  republishLabels: vi.fn(),
   getActiveCaptureProcessIdsMac: vi.fn(async () => [] as string[]),
   getActiveCaptureProcessIdsWindows: vi.fn(async () => [] as string[]),
   focusMainWindow: vi.fn(() => true),
@@ -27,7 +30,12 @@ vi.mock('../../notification-window', () => ({
 }))
 vi.mock('../auto-record-store', () => ({
   isEventAutoRecordEnabled: (event: { id: string; recurringEventId: string | null }) =>
-    mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined)
+    mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined),
+  getEventSeriesPick: (event: { id: string }) => mocks.seriesPick(event),
+  setEventSeriesPick: mocks.setSeriesPick
+}))
+vi.mock('../calendar-label-refresh', () => ({
+  republishCalendarLabels: mocks.republishLabels
 }))
 vi.mock('../autodoc-log', () => ({
   logAutodocEvent: mocks.logAutodocEvent,
@@ -129,6 +137,10 @@ describe('DetectionService meeting choice', () => {
     mocks.getAllWindows.mockReturnValue([{ webContents: { send } }] as never)
     mocks.isAutoRecordEnabled.mockReset()
     mocks.isAutoRecordEnabled.mockReturnValue(false)
+    mocks.seriesPick.mockReset()
+    mocks.seriesPick.mockReturnValue('none')
+    mocks.setSeriesPick.mockReset()
+    mocks.republishLabels.mockReset()
     mocks.getActiveCaptureProcessIdsWindows.mockReset()
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
     isRecording = false

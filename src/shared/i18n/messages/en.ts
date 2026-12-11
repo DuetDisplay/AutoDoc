@@ -298,6 +298,17 @@ export const en = {
   'upcoming.autoRecordPill': 'Auto-record',
   'upcoming.repeatsTipTitle': 'Repeats',
   'upcoming.repeatsTipBody': 'This meeting is part of a series.',
+  // redesign P2: "Always pick it" for repeating meetings
+  'recording.alwaysPickTitle': 'Recording “{title}”',
+  'recording.alwaysPickBody':
+    'It repeats. Pick it automatically when it overlaps with another meeting?',
+  'recording.alwaysPickYes': 'Always pick it',
+  'recording.alwaysPickNo': 'Ask each time',
+  'upcoming.pickedAutoTipTitle': 'Picked automatically',
+  'upcoming.pickedAutoTipBody':
+    'When this meeting overlaps another, AutoDoc picks it without asking.',
+  'upcoming.pickedAutoLabel': 'Picked automatically when meetings overlap',
+  'upcoming.stopPickingAutomatically': 'Stop picking automatically',
   'upcoming.recurring': 'Recurring',
   'upcoming.autoRecording': 'Auto-recording',
   'upcoming.autoRecordingSeries': 'Auto-recording series',

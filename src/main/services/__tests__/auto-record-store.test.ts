@@ -17,10 +17,13 @@ vi.mock('electron-store', () => ({
 import {
   getAutoRecordMode,
   getEventAutoRecordMode,
+  getEventSeriesPick,
   learnAutoRecordSeries,
+  learnSeriesPicks,
   normalizeICalUid,
   setAutoRecord,
-  setEventAutoRecord
+  setEventAutoRecord,
+  setEventSeriesPick
 } from '../auto-record-store'
 
 type Ev = Pick<CalendarEvent, 'id' | 'recurringEventId' | 'iCalUid' | 'mergedFrom'>
@@ -254,5 +257,92 @@ describe('auto-record store', () => {
     learnAutoRecordSeries([s1, s2, m3])
 
     expect([s1, s2, m3].map(getEventAutoRecordMode)).toEqual(['off', 'off', 'off'])
+  })
+})
+
+describe('series picked automatically when meetings overlap', () => {
+  beforeEach(() => saved.clear())
+
+  it('starts with nothing chosen, and never for a meeting that does not repeat', () => {
+    expect(getEventSeriesPick(google(1))).toBe('none')
+    const oneOff = { id: 'google_x', recurringEventId: null, iCalUid: 'u-1@example.test' }
+    setEventSeriesPick(oneOff, 'preferred')
+    expect(getEventSeriesPick(oneOff)).toBe('none')
+  })
+
+  it('remembers "Always pick it" for every occurrence of the series', () => {
+    setEventSeriesPick(google(1), 'preferred')
+    expect(getEventSeriesPick(google(1))).toBe('preferred')
+    expect(getEventSeriesPick(google(2))).toBe('preferred')
+    expect(getEventSeriesPick({ id: 'other', recurringEventId: 'another-series' })).toBe('none')
+  })
+
+  it('remembers "Ask each time" as declined, apart from preferred', () => {
+    setEventSeriesPick(google(1), 'declined')
+    expect(getEventSeriesPick(google(2))).toBe('declined')
+    // A series is in one list only: choosing again replaces the earlier choice.
+    setEventSeriesPick(google(1), 'preferred')
+    expect(getEventSeriesPick(google(2))).toBe('preferred')
+    setEventSeriesPick(google(1), 'declined')
+    expect(getEventSeriesPick(google(2))).toBe('declined')
+  })
+
+  it('forgets the choice on none, so the series can be offered again', () => {
+    setEventSeriesPick(google(1), 'preferred')
+    setEventSeriesPick(google(3), 'none')
+    expect(getEventSeriesPick(google(1))).toBe('none')
+    setEventSeriesPick(google(1), 'declined')
+    setEventSeriesPick(google(1), 'none')
+    expect(getEventSeriesPick(google(1))).toBe('none')
+  })
+
+  it('does not touch the auto-record choice, and is not changed by it', () => {
+    setEventAutoRecord(google(1), 'series')
+    expect(getEventSeriesPick(google(1))).toBe('none')
+    setEventSeriesPick(google(1), 'preferred')
+    setEventAutoRecord(google(1), 'off')
+    expect(getEventSeriesPick(google(1))).toBe('preferred')
+  })
+
+  it('carries the choice across sources through the iCalendar UID', () => {
+    // Chosen on a Google copy; the macOS copy of the same series has another recurring ID.
+    setEventSeriesPick(google(1), 'preferred')
+    expect(getEventSeriesPick(mac(1))).toBe('preferred')
+    // A copy with no UID of its own and another recurring ID is not the series.
+    expect(
+      getEventSeriesPick({ id: 'macos-calendar_z', recurringEventId: 'mac-series', iCalUid: null })
+    ).toBe('none')
+    // Learning brings that source's own ID in, so it still resolves without the UID.
+    learnSeriesPicks([mac(1)])
+    expect(
+      getEventSeriesPick({ id: 'macos-calendar_z', recurringEventId: 'mac-series', iCalUid: null })
+    ).toBe('preferred')
+  })
+
+  it('saves under the removed copies of a merged event too', () => {
+    setEventSeriesPick(
+      google(1, { mergedFrom: [{ id: mac(1).id, recurringEventId: 'mac-series' }] }),
+      'preferred'
+    )
+    expect(getEventSeriesPick({ id: 'macos-calendar_q', recurringEventId: 'mac-series' })).toBe(
+      'preferred'
+    )
+  })
+
+  it('ends the series everywhere on none, including a key only the UID entry knows', () => {
+    setEventSeriesPick(google(1), 'preferred')
+    learnSeriesPicks([mac(1)])
+    // A Google-only view: the mac key is not on any listed event.
+    setEventSeriesPick(google(3), 'none', [google(2), google(3)])
+    expect(getEventSeriesPick(google(2))).toBe('none')
+    expect(getEventSeriesPick(mac(1))).toBe('none')
+    expect(getEventSeriesPick({ id: 'z', recurringEventId: 'mac-series' })).toBe('none')
+  })
+
+  it('loads data saved before these keys existed', () => {
+    saved.set('auto_record_series', ['old-series'])
+    expect(getEventSeriesPick({ id: 'x', recurringEventId: 'old-series' })).toBe('none')
+    learnSeriesPicks([google(1)])
+    expect(saved.has('series_pick_preferred')).toBe(false)
   })
 })

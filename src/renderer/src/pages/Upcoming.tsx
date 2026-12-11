@@ -294,6 +294,18 @@ export function Upcoming({
       })
   }
 
+  const handleStopPreferredSeries = (eventId: string) => {
+    recordDiagnosticAction({ category: 'calendar', action: 'preferred_series_stopped' })
+    void window.electronAPI.invoke('calendar:set-preferred-series', eventId, false).catch((err) => {
+      console.error('Failed to save series preference:', err)
+      useToastStore.getState().showToast({
+        type: 'warning',
+        message: t('upcoming.autoRecordSaveFailed'),
+        messageKey: 'upcoming.autoRecordSaveFailed'
+      })
+    })
+  }
+
   const { isRecording, fetchSources, handleStart, handleStop } = useRecordingActions()
 
   const today = new Date().toLocaleDateString(dateLocale, {
@@ -532,7 +544,12 @@ export function Upcoming({
                 </div>
                 <div className="flex flex-col gap-2 min-w-0">
                   {group.events.map((event) => (
-                    <EventCard key={event.id} event={event} onSetAutoRecord={handleSetAutoRecord} />
+                    <EventCard
+                      key={event.id}
+                      event={event}
+                      onSetAutoRecord={handleSetAutoRecord}
+                      onStopPreferredSeries={handleStopPreferredSeries}
+                    />
                   ))}
                 </div>
               </div>

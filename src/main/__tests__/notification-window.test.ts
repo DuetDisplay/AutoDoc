@@ -1003,3 +1003,173 @@ describe('notification window meeting chooser', () => {
     )
   })
 })
+
+describe('notification window with a second answer (the "Always pick it" question)', () => {
+  const pageOf = (index = 0): string =>
+    decodeURIComponent(
+      String(mocks.windows[index].loadURL.mock.calls[0][0]).replace(
+        'data:text/html;charset=utf-8,',
+        ''
+      )
+    )
+  const question = (extra: Partial<Parameters<typeof showNotificationWindow>[0]> = {}) =>
+    showTestNotification({
+      kind: 'series-preference',
+      title: 'Recording “<b>Weekly</b>”',
+      body: 'It repeats.',
+      primaryActionLabel: 'Always pick it',
+      secondaryActionLabel: 'Ask <each> time',
+      onSecondaryAction: vi.fn(),
+      autoDismissMs: 20_000,
+      ...extra
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    setMainUiLanguage('en')
+    mocks.theme.shouldUseDarkColors = false
+    mocks.themeHandlers.clear()
+    mocks.getMainWindow.mockReturnValue(null)
+    mocks.ipcHandlers.clear()
+    mocks.windows.length = 0
+    resetNotificationActivationSuppressionForTests()
+  })
+
+  afterEach(() => {
+    for (const window of mocks.windows) {
+      if (!window.destroyed) window.close()
+    }
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  })
+
+  it('draws a secondary and a primary button on their own row, with escaped text, light and dark', () => {
+    question()
+    const page = pageOf()
+    expect(page).toContain('id="secondary-action"')
+    expect(page).toContain('Ask &lt;each&gt; time')
+    expect(page).not.toContain('<each>')
+    expect(page).not.toContain('<b>Weekly</b>')
+    expect(page).toContain('id="primary-action"')
+    expect(page).toContain('class="toast followup"')
+    expect(page).toContain('role="dialog" aria-labelledby="notification-title"')
+    // Styled for both appearances, and still with the dismiss button.
+    expect(page).toContain('.toast.dark .btn-secondary')
+    expect(page).toContain('.toast.dark .btn-record.btn-sage')
+    expect(page).toContain('id="dismiss"')
+    expect(page).toContain("'notification:secondary-action'")
+  })
+
+  it('draws no secondary button for an ordinary banner', () => {
+    showTestNotification({})
+    expect(pageOf()).not.toContain('id="secondary-action"')
+    expect(pageOf()).not.toContain('class="toast followup"')
+    expect(mocks.ipcHandlers.has('notification:secondary-action')).toBe(false)
+  })
+
+  it('answers once through the secondary button, and never as a primary action or dismiss', () => {
+    const onSecondaryAction = vi.fn()
+    const onPrimaryAction = vi.fn()
+    const onDismiss = vi.fn()
+    question({ onSecondaryAction, onPrimaryAction, onDismiss })
+    mocks.ipcHandlers.get('notification:secondary-action')?.()
+    mocks.ipcHandlers.get('notification:primary-action')?.()
+    vi.advanceTimersByTime(21_000)
+    expect(onSecondaryAction).toHaveBeenCalledTimes(1)
+    expect(onPrimaryAction).not.toHaveBeenCalled()
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
+  it('goes away after 20 seconds as a timeout, which is no answer', () => {
+    const onSecondaryAction = vi.fn()
+    const onPrimaryAction = vi.fn()
+    const onDismiss = vi.fn()
+    question({ onSecondaryAction, onPrimaryAction, onDismiss })
+    vi.advanceTimersByTime(19_000)
+    expect(onDismiss).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(2_000)
+    expect(onDismiss).toHaveBeenCalledWith('timeout')
+    expect(onSecondaryAction).not.toHaveBeenCalled()
+    expect(onPrimaryAction).not.toHaveBeenCalled()
+  })
+
+  it('re-renders the title, body and both buttons when the language changes', async () => {
+    question({
+      localize: () => ({
+        title: '„Weekly“ wird aufgenommen',
+        body: 'Der Termin wiederholt sich.',
+        primaryActionLabel: 'Immer auswählen',
+        secondaryActionLabel: 'Jedes Mal fragen'
+      })
+    })
+    await mocks.windows[0].loaded?.()
+    refreshNotificationLocale()
+    expect(mocks.windows[0].webContents.send).toHaveBeenCalledWith(
+      'notification:locale',
+      expect.objectContaining({
+        title: '„Weekly“ wird aufgenommen',
+        action: 'Immer auswählen',
+        secondary: 'Jedes Mal fragen'
+      })
+    )
+    expect(pageOf()).toContain("getElementById('secondary-action')")
+  })
+
+  it('shows only when idle if asked to: never over a banner still waiting for an answer', () => {
+    showTestNotification({})
+    expect(showNotificationWindow({ ...questionOptions(), onlyWhenIdle: true })).toBe(false)
+    expect(mocks.windows).toHaveLength(1)
+    expect(mocks.windows[0].close).not.toHaveBeenCalled()
+  })
+
+  it('replaces a banner that was already answered or hidden, and the old one cannot close it', async () => {
+    const onChoice = vi.fn()
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: {
+        items: [{ title: 'a', time: '', label: '', color: null, provider: 'google' }],
+        noneLabel: 'None',
+        noneHint: '',
+        groupLabel: 'Meetings'
+      },
+      onChoice: () => {
+        onChoice()
+        // The answer starts the question straight away, inside the answering call.
+        expect(showNotificationWindow({ ...questionOptions(), onlyWhenIdle: true })).toBe(true)
+      }
+    })
+    mocks.ipcHandlers.get('notification:choice')?.({ sender: mocks.windows[0].webContents }, 0)
+    expect(onChoice).toHaveBeenCalled()
+    expect(mocks.windows).toHaveLength(2)
+    await Promise.resolve()
+    await Promise.resolve()
+    // The question is the live window: finishing the answer did not close it.
+    expect(mocks.windows[1].close).not.toHaveBeenCalled()
+
+    // A hidden banner no longer waits either.
+    hideNotificationWindow()
+    expect(showNotificationWindow({ ...questionOptions(), onlyWhenIdle: true })).toBe(true)
+  })
+
+  it('hides only a question when asked for its own kind', () => {
+    question()
+    hideNotificationWindow('meeting-detection', 'recording_started')
+    expect(mocks.windows[0].webContents.executeJavaScript).not.toHaveBeenCalled()
+    hideNotificationWindow('series-preference', 'service_stopped')
+    expect(mocks.windows[0].webContents.executeJavaScript).toHaveBeenCalled()
+  })
+})
+
+function questionOptions(): Parameters<typeof showNotificationWindow>[0] {
+  return {
+    kind: 'series-preference',
+    title: 'Recording',
+    body: 'It repeats.',
+    primaryActionLabel: 'Always pick it',
+    secondaryActionLabel: 'Ask each time',
+    onPrimaryAction: vi.fn(),
+    onSecondaryAction: vi.fn(),
+    onDismiss: vi.fn()
+  }
+}

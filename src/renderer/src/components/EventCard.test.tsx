@@ -139,6 +139,88 @@ describe('EventCard', () => {
     })
   })
 
+  describe('pin for a series picked automatically', () => {
+    const preferred = { ...mockEvent, recurringEventId: 'series-1', preferredSeries: true }
+
+    it('is absent unless the series is preferred, and for meetings that do not repeat', () => {
+      const { rerender } = render(
+        <EventCard
+          event={{ ...mockEvent, recurringEventId: 'series-1' }}
+          onSetAutoRecord={vi.fn()}
+        />
+      )
+      expect(screen.queryByTestId('event-preferred-pin')).not.toBeInTheDocument()
+      rerender(
+        <EventCard event={{ ...mockEvent, preferredSeries: true }} onSetAutoRecord={vi.fn()} />
+      )
+      expect(screen.queryByTestId('event-preferred-pin')).not.toBeInTheDocument()
+      rerender(<EventCard event={preferred} onSetAutoRecord={vi.fn()} />)
+      expect(screen.getByTestId('event-preferred-pin')).toBeInTheDocument()
+    })
+
+    it('is a labelled control whose tip opens on keyboard focus and on hover, and closes on Esc', async () => {
+      const user = userEvent.setup()
+      render(<EventCard event={preferred} onSetAutoRecord={vi.fn()} />)
+      const pin = screen.getByRole('button', { name: 'Picked automatically when meetings overlap' })
+      await user.hover(pin)
+      const tip = await screen.findByRole('tooltip')
+      expect(tip).toHaveTextContent('Picked automatically')
+      expect(tip).toHaveTextContent(
+        'When this meeting overlaps another, AutoDoc picks it without asking.'
+      )
+      expect(pin).toHaveAttribute('aria-describedby', tip.id)
+      await user.unhover(pin)
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+      await user.tab() // the repeat icon
+      await user.tab()
+      expect(pin).toHaveFocus()
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Picked automatically')
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    })
+
+    it('opens a menu with "Stop picking automatically", which stops the preference', async () => {
+      const user = userEvent.setup()
+      const onStop = vi.fn()
+      render(
+        <EventCard event={preferred} onSetAutoRecord={vi.fn()} onStopPreferredSeries={onStop} />
+      )
+      const pin = screen.getByTestId('event-preferred-pin')
+      expect(pin).toHaveAttribute('aria-expanded', 'false')
+      await user.click(pin)
+      expect(pin).toHaveAttribute('aria-expanded', 'true')
+      const item = await screen.findByRole('menuitem', { name: 'Stop picking automatically' })
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+      await user.click(item)
+      expect(onStop).toHaveBeenCalledWith('evt-1')
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+
+    it('closes the menu on Escape and returns focus to the pin without stopping', async () => {
+      const user = userEvent.setup()
+      const onStop = vi.fn()
+      render(
+        <EventCard event={preferred} onSetAutoRecord={vi.fn()} onStopPreferredSeries={onStop} />
+      )
+      await user.click(screen.getByTestId('event-preferred-pin'))
+      await screen.findByRole('menuitem', { name: 'Stop picking automatically' })
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(screen.getByTestId('event-preferred-pin')).toHaveFocus()
+      expect(onStop).not.toHaveBeenCalled()
+    })
+
+    it('leaves the auto-record pill and its menu alone', async () => {
+      const user = userEvent.setup()
+      const onSet = vi.fn()
+      render(<EventCard event={preferred} onSetAutoRecord={onSet} />)
+      await user.click(screen.getByRole('button', { name: 'Auto-record: Off' }))
+      expect(screen.getByText('All in series')).toBeInTheDocument()
+      expect(screen.queryByText('Stop picking automatically')).not.toBeInTheDocument()
+    })
+  })
+
   it('toggles auto-record on for non-recurring event', async () => {
     const onSet = vi.fn()
     const user = userEvent.setup()

@@ -9,6 +9,7 @@ import { leftoverOverlays } from './leftover-overlays'
 import { redesignP0aOverlays } from './redesign-p0a-overlays'
 import { redesignP0bOverlays } from './redesign-p0b-overlays'
 import { redesignP1Overlays } from './redesign-p1-overlays'
+import { redesignP2Overlays } from './redesign-p2-overlays'
 import { redesignP5Overlays } from './redesign-p5-overlays'
 import { redesignP34Overlays } from './redesign-p34-overlays'
 
@@ -1035,7 +1036,8 @@ for (const overlays of [
   redesignP0bOverlays,
   redesignP1Overlays,
   redesignP5Overlays,
-  redesignP34Overlays
+  redesignP34Overlays,
+  redesignP2Overlays
 ]) {
   for (const [code, overlay] of Object.entries(overlays) as [UiLanguageCode, LocaleMessages][]) {
     localeCatalogs[code] = { ...localeCatalogs[code], ...overlay }

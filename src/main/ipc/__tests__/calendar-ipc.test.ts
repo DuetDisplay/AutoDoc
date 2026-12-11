@@ -1278,4 +1278,92 @@ describe('calendar IPC', () => {
       })
     })
   })
+
+  describe('"Always pick it" for a repeating meeting', () => {
+    type Handler = (...args: unknown[]) => unknown
+    const handler = (channel: string): Handler =>
+      handle.mock.calls.find(([name]) => name === channel)![1] as Handler
+
+    const weekly = (n: number, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({
+      id: `google_w${n}`,
+      externalId: `w${n}`,
+      accountId: 'google-account',
+      provider: 'google',
+      recurringEventId: 'weekly-series',
+      title: 'Weekly sync',
+      startTime: n,
+      endTime: n + 1,
+      attendees: [],
+      meetingUrl: null,
+      autoRecord: 'off',
+      syncedAt: 1,
+      iCalUid: 'weekly@example.test',
+      ...extra
+    })
+    const oneOff = weekly(9, { id: 'google_once', recurringEventId: null, iCalUid: null })
+
+    function register(): (events: CalendarEvent[]) => CalendarEvent[] {
+      return registerCalendarIpc({
+        ...managerStatusStubs(),
+        fetchAllUpcomingEvents: vi.fn(async () => []),
+        getAccountRevision: () => 0
+      } as unknown as CalendarManager)
+    }
+
+    it('stamps preferredSeries only on occurrences of a preferred series', () => {
+      const publish = register()
+      const events = [weekly(1), weekly(2), oneOff]
+      publish(events)
+      handler('calendar:set-preferred-series')({}, 'google_w1', true)
+
+      const stamped = send.mock.calls.filter(([channel]) => channel === 'calendar:events-updated')
+      const last = stamped[stamped.length - 1][1] as CalendarEvent[]
+      expect(last.find((event) => event.id === 'google_w1')?.preferredSeries).toBe(true)
+      expect(last.find((event) => event.id === 'google_w2')?.preferredSeries).toBe(true)
+      expect(last.find((event) => event.id === 'google_once')).not.toHaveProperty('preferredSeries')
+    })
+
+    it('stops the preference, and is told apart from auto-record', () => {
+      const publish = register()
+      publish([weekly(1), weekly(2)])
+      handler('calendar:set-auto-record')({}, 'google_w1', 'weekly-series', 'series')
+      handler('calendar:set-preferred-series')({}, 'google_w1', true)
+      handler('calendar:set-preferred-series')({}, 'google_w2', false)
+
+      const published = publish([weekly(1), weekly(2)])
+      expect(published.map((event) => event.preferredSeries)).toEqual([undefined, undefined])
+      // The auto-record choice is not touched.
+      expect(published.map((event) => event.autoRecord)).toEqual(['series', 'series'])
+    })
+
+    it('republishes the events so Upcoming shows or drops the pin at once', () => {
+      register()([weekly(1)])
+      send.mockClear()
+      handler('calendar:set-preferred-series')({}, 'google_w1', true)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ id: 'google_w1', preferredSeries: true })
+      ])
+      send.mockClear()
+      handler('calendar:set-preferred-series')({}, 'google_w1', false)
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.not.objectContaining({ preferredSeries: true })
+      ])
+    })
+
+    it('validates its arguments and the event, like the auto-record edit', () => {
+      register()([weekly(1), oneOff])
+      const set = handler('calendar:set-preferred-series')
+      for (const bad of [undefined, null, 5, '', 'x'.repeat(2000), {}]) {
+        expect(() => set({}, bad, true)).toThrow('Invalid calendar event')
+      }
+      for (const bad of ['yes', 1, null, undefined]) {
+        expect(() => set({}, 'google_w1', bad)).toThrow('Invalid series preference')
+      }
+      // An event main never published, and one that does not repeat, cannot be preferred.
+      expect(() => set({}, 'google_unknown', true)).toThrow('Unknown calendar event')
+      expect(() => set({}, 'google_once', true)).toThrow('Not a repeating meeting')
+      // A meeting that does not repeat can still be un-preferred harmlessly.
+      expect(() => set({}, 'google_once', false)).not.toThrow()
+    })
+  })
 })

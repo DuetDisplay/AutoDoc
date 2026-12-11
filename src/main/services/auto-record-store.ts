@@ -257,3 +257,153 @@ export function setEventAutoRecord(
   saveSet(SERIES_KEY, seriesSet)
   saveUidMap(uidMap)
 }
+
+// ---- Series picked automatically when meetings overlap ----
+//
+// Separate from auto-record: that decides whether to record, this decides which of several
+// overlapping meetings to name the recording after. 'preferred' is "Always pick it"; 'declined'
+// is "Ask each time", remembered so the question is never asked again for that series. Each list
+// is kept like the auto-record series: by recurring event ID, plus the iCalendar UID that ties
+// the same series together across sources.
+export type SeriesPick = 'preferred' | 'declined' | 'none'
+
+const PICK_KEYS = {
+  preferred: { ids: 'series_pick_preferred', uids: 'series_pick_preferred_uid' },
+  declined: { ids: 'series_pick_declined', uids: 'series_pick_declined_uid' }
+} as const
+type PickList = keyof typeof PICK_KEYS
+
+interface PickState {
+  ids: Set<string>
+  uids: Map<string, Set<string>>
+}
+
+function loadPickState(list: PickList): PickState {
+  const keys = PICK_KEYS[list]
+  const entries = getStore().get(keys.uids, []) as SeriesUidEntry[]
+  return {
+    ids: getSet(keys.ids),
+    uids: new Map(entries.map((entry) => [entry.uid, new Set(entry.recurringEventIds)]))
+  }
+}
+
+function savePickState(list: PickList, state: PickState): void {
+  const keys = PICK_KEYS[list]
+  saveSet(keys.ids, state.ids)
+  getStore().set(
+    keys.uids,
+    [...state.uids].map(([uid, ids]) => ({ uid, recurringEventIds: [...ids] }))
+  )
+}
+
+function holdsSeries(state: PickState, event: AutoRecordEvent): boolean {
+  const own = recurringIdsOf(event)
+  if (own.some((id) => state.ids.has(id))) return true
+  const uid = seriesUid(event)
+  if (uid !== null && state.uids.has(uid)) return true
+  // A recurring ID learned under the series' UID, for a copy that exposes no UID of its own.
+  return [...state.uids.values()].some((ids) => own.some((id) => ids.has(id)))
+}
+
+/** What the user chose for the event's series; 'preferred' wins should both ever be stored. */
+export function getEventSeriesPick(event: AutoRecordEvent): SeriesPick {
+  if (recurringIdsOf(event).length === 0) return 'none'
+  if (holdsSeries(loadPickState('preferred'), event)) return 'preferred'
+  if (holdsSeries(loadPickState('declined'), event)) return 'declined'
+  return 'none'
+}
+
+/** Removes the event's series from one list, wherever its IDs are kept (see `setEventAutoRecord`). */
+function clearSeriesFrom(
+  state: PickState,
+  event: AutoRecordEvent,
+  knownEvents: readonly AutoRecordEvent[]
+): boolean {
+  const cleared = new Set(recurringIdsOf(event))
+  const uid = seriesUid(event)
+  let changed = false
+  if (uid) {
+    for (const other of knownEvents) {
+      if (seriesUid(other) === uid) for (const id of recurringIdsOf(other)) cleared.add(id)
+    }
+    for (const id of state.uids.get(uid) ?? []) cleared.add(id)
+    changed = state.uids.delete(uid)
+  }
+  // An event or UID entry that holds any ID being cleared belongs to the same series: clear what
+  // it holds too, until nothing more is found.
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const other of knownEvents) {
+      const ids = recurringIdsOf(other)
+      if (!ids.some((id) => cleared.has(id))) continue
+      for (const id of ids) {
+        if (cleared.has(id)) continue
+        cleared.add(id)
+        grew = true
+      }
+    }
+    for (const [entryUid, ids] of state.uids) {
+      if (![...ids].some((id) => cleared.has(id))) continue
+      for (const id of ids) cleared.add(id)
+      state.uids.delete(entryUid)
+      changed = true
+      grew = true
+    }
+  }
+  for (const id of cleared) changed = state.ids.delete(id) || changed
+  return changed
+}
+
+/**
+ * Saves the user's choice for the event's series, replacing any earlier one. 'none' forgets it,
+ * so the series is offered again. A series is only ever in one list.
+ */
+export function setEventSeriesPick(
+  event: AutoRecordEvent,
+  pick: SeriesPick,
+  knownEvents: readonly AutoRecordEvent[] = []
+): void {
+  for (const list of ['preferred', 'declined'] as const) {
+    const state = loadPickState(list)
+    const cleared = clearSeriesFrom(state, event, knownEvents)
+    if (pick === list) {
+      for (const id of recurringIdsOf(event)) state.ids.add(id)
+      const uid = seriesUid(event)
+      if (uid) state.uids.set(uid, new Set(seriesIdsOf(event)))
+      savePickState(list, state)
+    } else if (cleared) {
+      savePickState(list, state)
+    }
+  }
+}
+
+/**
+ * Brings each listed event's own recurring event IDs under its UID when its series is already
+ * preferred or declined, so occurrences only one source lists resolve to the series (the
+ * counterpart of `learnAutoRecordSeries`).
+ */
+export function learnSeriesPicks(events: readonly AutoRecordEvent[]): void {
+  for (const list of ['preferred', 'declined'] as const) {
+    const state = loadPickState(list)
+    if (state.ids.size === 0 && state.uids.size === 0) continue
+    let changed = false
+    for (const event of events) {
+      const uid = seriesUid(event)
+      if (!uid) continue
+      const ids = seriesIdsOf(event)
+      if (!state.uids.has(uid) && !ids.some((id) => state.ids.has(id))) continue
+      const known = state.uids.get(uid) ?? new Set<string>()
+      for (const id of ids) {
+        if (!known.has(id)) {
+          known.add(id)
+          changed = true
+        }
+      }
+      if (!state.uids.has(uid)) {
+        state.uids.set(uid, known)
+        changed = true
+      }
+    }
+    if (changed) savePickState(list, state)
+  }
+}
