@@ -2137,6 +2137,7 @@ app.whenReady().then(async () => {
     isQuitting = true
     recordingService.setShutdownPending(true)
     beginAppShutdown()
+    const startedAt = Date.now()
     try {
       if (recordingService.hasActiveCapture() || hasPostProcessingWork())
         await flushRecordingForQuit()
@@ -2146,6 +2147,15 @@ app.whenReady().then(async () => {
         if (Date.now() >= deadline) throw new Error('Recording finalization has not finished')
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
+      // Recording is safe, so quit can no longer be cancelled by it. Stopping Ollama here, off
+      // the main thread and capped, keeps before-quit from blocking on lsof/ps/netstat.
+      ollamaPostWakeScheduler?.cancel()
+      await ollamaManager?.stopForQuit()
+      logAutodocEvent({
+        area: 'app',
+        message: 'quit: prepare done',
+        context: { elapsedMs: Date.now() - startedAt }
+      })
     } catch (error) {
       recordingService.setShutdownPending(false)
       // The quit's onError handler restores detection and the shutdown state.
@@ -2633,12 +2643,20 @@ app.on('before-quit', (event) => {
   if (!safeQuit.beforeQuit(event)) return
   isQuitting = true
   markQuitAllowed()
+  const cleanupStartedAt = Date.now()
   try {
     ollamaPostWakeScheduler?.cancel()
-    ollamaManager?.stop()
+    // Already done during prepare for a normal quit (this returns the same promise). Quits that
+    // skip prepare, such as an update install, start it here. It never blocks this handler.
+    void ollamaManager?.stopForQuit()
     shutdownTranscriptionWorker?.()
     stopRecordingMediaHttpServer()
   } finally {
+    logAutodocEvent({
+      area: 'app',
+      message: 'quit: cleanup done',
+      context: { elapsedMs: Date.now() - cleanupStartedAt }
+    })
     // Armed last: the synchronous cleanup above can take seconds and is not a stalled quit, but
     // it must be armed even if a cleanup step throws.
     safeQuit.startStallTimer()

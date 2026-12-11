@@ -9,6 +9,7 @@ vi.mock('../autodoc-log', () => ({ logAutodocEvent, logAutodocFailure }))
 
 import { notesModelSetupError } from '../notes-model-errors'
 import { reportOllamaSetupFailure } from '../ollama-setup-report'
+import { createOllamaStartCancelledError } from '../ollama-start-cancelled'
 import { withSentryFingerprint, type FingerprintedError } from '../sentry-fingerprint'
 
 describe('reportOllamaSetupFailure', () => {
@@ -40,6 +41,15 @@ describe('reportOllamaSetupFailure', () => {
     expect(logAutodocFailure.mock.calls[0][0].error.sentryFingerprint).toEqual([
       'ollama-recovery-not-ready'
     ])
+  })
+
+  it('does not report a start cancelled by stop or quit as a failure', () => {
+    reportOllamaSetupFailure(createOllamaStartCancelledError(), 'starting')
+
+    expect(logAutodocFailure).not.toHaveBeenCalled()
+    expect(logAutodocEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ area: 'ollama', message: 'ollama start cancelled' })
+    )
   })
 
   it('does not report a server exit a second time', () => {
