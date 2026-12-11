@@ -727,7 +727,11 @@ export function Settings() {
             {connectErrorProvider && connectError && !sheetAccount && (
               <ConnectErrorAlert
                 provider={connectErrorProvider}
-                kind={toConnectErrorKind(connectErrorProvider, connectErrorKind, connectOutlookState)}
+                kind={toConnectErrorKind(
+                  connectErrorProvider,
+                  connectErrorKind,
+                  connectOutlookState
+                )}
                 isConnecting={connectingProvider !== null}
                 onTryAgain={handleConnect}
                 className="mt-3 max-w-[520px]"
