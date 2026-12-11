@@ -371,6 +371,8 @@ export class DetectionService {
   private seriesOfferAwaiting: { eventId: string; until: number } | null = null
   // The waiting meeting's recording has been seen running: only then does its end cancel the question.
   private seriesOfferRecordingSeen = false
+  // A refusal to show the question (busy window) was already logged for the current pick.
+  private seriesOfferSkipLogged = false
   // How an earlier preferred-series pick of a tie was reached, so a later Record keeps the label.
   private pickedChoiceByKey = new Map<string, CalendarEventChoice>()
   private autoRecordPendingUntil = 0
@@ -2055,7 +2057,19 @@ export class DetectionService {
   /** Polled: a waiting pick is asked about once its recording runs, or dropped. */
   private checkAwaitedSeriesOffer(): void {
     const awaiting = this.seriesOfferAwaiting
-    if (!awaiting) return
+    if (!awaiting) {
+      // A question on screen whose recording is no longer the one running (it stopped and another
+      // started between two polls) goes away; answering it would save nothing anyway.
+      const shownFor = this.seriesOfferEventId
+      if (
+        shownFor !== null &&
+        this.recordingService.getState().isRecording &&
+        !this.isRecordingEvent(shownFor)
+      ) {
+        this.cancelSeriesOffer('other_recording')
+      }
+      return
+    }
     if (this.getNow() > awaiting.until) {
       this.cancelSeriesOffer('start_expired')
       return
@@ -2082,6 +2096,7 @@ export class DetectionService {
     this.seriesOfferAwaiting = null
     this.seriesOfferEventId = null
     this.seriesOfferRecordingSeen = false
+    this.seriesOfferSkipLogged = false
     // Nothing was waiting or on screen: nothing to hide.
     if (active) this.hideBanner('series-preference', reason)
   }
@@ -2147,11 +2162,15 @@ export class DetectionService {
         })
       }
     })
-    logAutodocEvent({
-      area: 'detection',
-      message: shown ? 'Series pick question shown' : 'Series pick question skipped',
-      context: { shown }
-    })
+    // While the window is busy this is retried on every poll: log the first refusal only.
+    if (shown || !this.seriesOfferSkipLogged) {
+      logAutodocEvent({
+        area: 'detection',
+        message: shown ? 'Series pick question shown' : 'Series pick question skipped',
+        context: { shown }
+      })
+    }
+    this.seriesOfferSkipLogged = !shown
     return shown
   }
 

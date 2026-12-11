@@ -520,6 +520,49 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       expect(offers()).toHaveLength(0)
     })
 
+    it('goes away when its recording stops and another starts between two polls', async () => {
+      const service = newService()
+      await pickAndStart(service, 'Review', 'b')
+      expect(offers()).toHaveLength(1)
+      mocks.hideNotificationWindow.mockClear()
+      // The next poll already sees a different meeting recording.
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      expect(mocks.hideNotificationWindow).toHaveBeenCalledWith(
+        'series-preference',
+        'other_recording'
+      )
+    })
+
+    it('drops a waiting pick when a different meeting starts recording', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      // The meeting it waited for starts later: nothing is asked any more.
+      recordingEventId = 'b'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(0)
+    })
+
+    it('logs a busy window once, not on every retry', async () => {
+      mocks.showNotificationWindow.mockReturnValue(false)
+      const service = newService()
+      await pickAndStart(service, 'Review', 'b')
+      for (let i = 0; i < 4; i++) {
+        await service.debugPollNow()
+        vi.advanceTimersByTime(500)
+      }
+      const skipped = mocks.logAutodocEvent.mock.calls.filter(
+        ([entry]) => entry?.message === 'Series pick question skipped'
+      )
+      expect(offers().length).toBeGreaterThan(1)
+      expect(skipped).toHaveLength(1)
+    })
+
     it('never takes the place of another banner that waits for an answer; it asks on a later poll', async () => {
       mocks.showNotificationWindow.mockReturnValue(false)
       const service = newService()
