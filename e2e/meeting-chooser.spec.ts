@@ -317,10 +317,20 @@ for (const platform of ['darwin', 'win32'] as const) {
             'ZZ demo planning'
           )
 
+          // After a pick the recording starts; the question is only asked once it really runs,
+          // which main sees on its next poll.
+          const askAfterStart = async (): Promise<void> => {
+            await expect(
+              page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+            ).toBeVisible({ timeout: 30_000 })
+            await pollDetection(page)
+          }
+
           // 1. Pick a repeating meeting in the banner: the recording starts, then the question.
           const chooser = await startCall(electronApp, page)
           const followUpPromise = electronApp.waitForEvent('window')
           await pickPlanning(chooser)
+          await askAfterStart()
           const followUp = await followUpPromise
           await expect(followUp.locator('#notification-title')).toHaveText(planningTitle)
           await expect(followUp.locator('.subtitle')).toHaveText(tr('recording.alwaysPickBody'))
@@ -470,6 +480,7 @@ for (const platform of ['darwin', 'win32'] as const) {
           // 5. "Ask each time": remembered as declined and never offered again.
           const secondFollowUp = electronApp.waitForEvent('window')
           await pickPlanning(second)
+          await askAfterStart()
           const declineWindow = await secondFollowUp
           await expect(declineWindow.locator('#notification-title')).toHaveText(planningTitle)
           const declined = declineWindow.waitForEvent('close')

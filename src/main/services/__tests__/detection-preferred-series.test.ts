@@ -259,12 +259,30 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       banner.onChoice(index)
     }
 
-    it('is offered after a banner pick of a repeating meeting, once the recording was requested', async () => {
+    // The recording the pick asked for really runs: the question follows a moment later.
+    async function pickAndStart(
+      service: DetectionService,
+      title: string,
+      eventId: string
+    ): Promise<void> {
+      await pickInBanner(service, title)
+      isRecording = true
+      recordingEventId = eventId
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+    }
+
+    it('is offered after a banner pick of a repeating meeting, once that recording runs', async () => {
       const service = newService()
       await pickInBanner(service, 'Review')
 
-      // The recording starts first; the question follows a moment later.
+      // Requested, but not running yet (the window picker may still be cancelled): no question.
       expect(sent('detection:auto-record')).toHaveLength(1)
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
+      isRecording = true
+      recordingEventId = 'b'
+      await service.debugPollNow()
       expect(offers()).toHaveLength(0)
       vi.advanceTimersByTime(500)
       expect(offers()).toHaveLength(1)
@@ -284,8 +302,7 @@ describe('DetectionService preferred series ("Always pick it")', () => {
 
     it('saves the series as preferred on "Always pick it" and republishes the events', async () => {
       const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Review', 'b')
       offers()[0].onPrimaryAction()
       expect(mocks.setSeriesPick).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'b' }),
@@ -297,8 +314,7 @@ describe('DetectionService preferred series ("Always pick it")', () => {
 
     it('saves it as declined on "Ask each time"', async () => {
       const service = newService()
-      await pickInBanner(service, 'Planning')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Planning', 'a')
       offers()[0].onSecondaryAction()
       expect(mocks.setSeriesPick).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'a' }),
@@ -309,8 +325,7 @@ describe('DetectionService preferred series ("Always pick it")', () => {
 
     it('decides nothing when it closes or times out, so it is offered again next time', async () => {
       const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Review', 'b')
       offers()[0].onDismiss('timeout')
       offers()[0].onDismiss('user')
       expect(mocks.setSeriesPick).not.toHaveBeenCalled()
@@ -420,22 +435,9 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       expect(offers()).toHaveLength(0)
     })
 
-    it('hides the question when its start fails or is cancelled after it was shown', async () => {
-      const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
-      expect(offers()).toHaveLength(1)
-      service.dismissPrompt()
-      expect(mocks.hideNotificationWindow).toHaveBeenCalledWith(
-        'series-preference',
-        'start_cleared'
-      )
-    })
-
     it('stays up while the recording runs and is hidden when it stops', async () => {
       const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Review', 'b')
       expect(offers()).toHaveLength(1)
       mocks.hideNotificationWindow.mockClear()
       isRecording = true
@@ -491,8 +493,7 @@ describe('DetectionService preferred series ("Always pick it")', () => {
 
     it('logs only whether the question was shown', async () => {
       const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Review', 'b')
       const shown = mocks.logAutodocEvent.mock.calls
         .map((call) => call[0] as { message: string; context?: Record<string, unknown> })
         .find((entry) => entry.message === 'Series pick question shown')
@@ -503,6 +504,9 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       const service = newService()
       await pickInBanner(service, 'Review')
       picks = { b: 'declined' }
+      isRecording = true
+      recordingEventId = 'b'
+      await service.debugPollNow()
       vi.advanceTimersByTime(500)
       expect(offers()).toHaveLength(0)
 
@@ -516,21 +520,89 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       expect(offers()).toHaveLength(0)
     })
 
-    it('never takes the place of another banner that waits for an answer', async () => {
+    it('never takes the place of another banner that waits for an answer; it asks on a later poll', async () => {
       mocks.showNotificationWindow.mockReturnValue(false)
       const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Review', 'b')
       // The window refuses (it is busy): the pick stands and nothing else happens.
+      expect(offers()).toHaveLength(1)
       expect(offers()[0].onlyWhenIdle).toBe(true)
       expect(mocks.setSeriesPick).not.toHaveBeenCalled()
       expect(sent('detection:auto-record')).toHaveLength(1)
+      // The window is free again on a later poll while the recording still runs.
+      mocks.showNotificationWindow.mockReturnValue(true)
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(2)
+      // Asked once only.
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(2)
+    })
+
+    it('stops trying after the wait limit', async () => {
+      mocks.showNotificationWindow.mockReturnValue(false)
+      const service = newService()
+      await pickAndStart(service, 'Review', 'b')
+      expect(offers()).toHaveLength(1)
+      vi.setSystemTime(Date.now() + 121_000)
+      mocks.showNotificationWindow.mockReturnValue(true)
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(1)
+    })
+
+    it('never asks or saves when the window picker was cancelled after a banner pick', async () => {
+      const service = newService()
+      await pickInBanner(service, 'Review')
+      // The select-window step ran and the user closed the picker: no recording ever starts.
+      for (let i = 0; i < 6; i += 1) {
+        vi.advanceTimersByTime(30_000)
+        await service.debugPollNow()
+      }
+      expect(offers()).toHaveLength(0)
+      expect(mocks.setSeriesPick).not.toHaveBeenCalled()
+    })
+
+    it('does not cancel a new wait because the earlier recording stopped (stale poll state)', async () => {
+      const service = newService()
+      await pickAndStart(service, 'Review', 'b')
+      expect(offers()).toHaveLength(1)
+      // That recording stops; before the next poll the user picks another meeting in the app.
+      isRecording = false
+      recordingEventId = null
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'a' })).toEqual({
+        accepted: true
+      })
+      await service.debugPollNow()
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(500)
+      expect(offers()).toHaveLength(2)
+      expect(offers()[1].title).toBe('Recording “Planning”')
+    })
+
+    it('a new pick always ends an older wait, even one that is not asked about', async () => {
+      const service = newService()
+      // A one-off meeting joins the tie: nothing to ask about it, but the wait for 'a' must go.
+      events = [...tie(), makeEvent('c', -10 * MIN)]
+      const offered = await service.getCurrentMeetingSelection('zoom')
+      service.handleMeetingPicked({ key: offered.key, eventId: 'a' })
+      expect(service.handleMeetingPicked({ key: offered.key, eventId: 'c' })).toEqual({
+        accepted: true
+      })
+      isRecording = true
+      recordingEventId = 'a'
+      await service.debugPollNow()
+      vi.advanceTimersByTime(1_000)
+      expect(offers()).toHaveLength(0)
     })
 
     it("redraws in a new language, with the language's own quotation marks", async () => {
       const service = newService()
-      await pickInBanner(service, 'Review')
-      vi.advanceTimersByTime(500)
+      await pickAndStart(service, 'Review', 'b')
       const { setMainUiLanguage } = await import('../ui-locale')
       try {
         setMainUiLanguage('de')
