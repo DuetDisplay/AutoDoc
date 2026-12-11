@@ -15,12 +15,19 @@ import {
 import type {
   CalendarAccount,
   CalendarAccountStatus,
+  CalendarChoice,
   CalendarChoiceList,
   CalendarEvent,
   CalendarProviderType,
   OAuthTokens
 } from '../../shared/types'
 import { isTokenlessCalendarProvider } from '../../shared/calendar-providers'
+import {
+  PRIMARY_CALENDAR_META_KEY,
+  describeEventCalendar,
+  type CalendarLabelKey,
+  type CalendarMetaMap
+} from '../../shared/calendar-labels'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
 import { isIncompleteRead, type RecentEventsRead } from './calendar-read-completeness'
 import { SavedCalendarEventsStore } from './calendar-saved-events'
@@ -89,6 +96,13 @@ function errorName(error: unknown): string {
     : error.name
 }
 
+/** Calendar titles and colours are read again after a sync once they are this old. */
+export const CALENDAR_META_MAX_AGE_MS = 6 * 60 * 60 * 1000
+/** After a refresh attempt (failed or not), a calendar missing from the cache does not trigger another this soon. */
+const CALENDAR_META_RETRY_AFTER_MS = 10 * 60 * 1000
+/** How long a sync waits for a calendar-name refresh before going on without it. */
+const CALENDAR_META_WAIT_MS = 3000
+
 function choiceKeyOf(account: CalendarAccount): string {
   const ids = account.selectedCalendarIds
   return ids && ids.length > 0 ? JSON.stringify([...ids].sort()) : 'default'
@@ -122,6 +136,9 @@ export class CalendarManager {
   // cache: it is what a transient failure falls back to, and (for providers that persist) what a
   // restart restores from disk.
   private lastGood = new Map<string, LastGood>()
+  // When a calendar-metadata refresh last ran for an account (in memory), and the ones running now.
+  private calendarMetaAttemptAt = new Map<string, number>()
+  private calendarMetaRefreshing = new Map<string, Promise<void>>()
   // Accounts whose notice is showing. In memory only and never `syncIssue`, so the account keeps
   // syncing.
   private statuses = new Map<string, CalendarAccountStatus>()
@@ -232,7 +249,83 @@ export class CalendarManager {
   }
 
   getAccounts(): CalendarAccount[] {
-    return [...this.accounts]
+    // The calendar-metadata cache is for labelling events in main; the renderer never needs it.
+    return this.accounts.map(({ calendarMeta, ...account }) => {
+      void calendarMeta
+      return account
+    })
+  }
+
+  /**
+   * Which calendar an event comes from, for a meeting row: title (cached), else account email,
+   * else the provider's name; colour from the calendar, else one per account. Pure lookup.
+   */
+  describeEventCalendar(
+    event: Pick<CalendarEvent, 'accountId' | 'provider' | 'calendarId'>,
+    t?: (key: CalendarLabelKey) => string
+  ): ReturnType<typeof describeEventCalendar> {
+    const account = this.accounts.find((a) => a.id === event.accountId)
+    return describeEventCalendar(event, account?.calendarMeta?.calendars, this.accounts, t)
+  }
+
+  /** Saves the account's calendar titles and colours. Not a choice change: no revision bump. */
+  private saveCalendarMeta(accountId: string, calendars: CalendarChoice[]): void {
+    const map: CalendarMetaMap = {}
+    for (const calendar of calendars) {
+      map[calendar.id] = { title: calendar.title, color: calendar.color }
+    }
+    let changed = false
+    this.accounts = this.accounts.map((a) => {
+      if (a.id !== accountId) return a
+      changed = true
+      return { ...a, calendarMeta: { fetchedAt: Date.now(), calendars: map } }
+    })
+    if (changed) this.saveAccounts()
+  }
+
+  /**
+   * After a successful read, for providers that can list calendars: reads the calendar list again
+   * when the cache is missing, older than six hours, or lacks a calendar an event came from. At
+   * most one per account per sync, never more than one at a time, and failures are ignored.
+   */
+  private async refreshCalendarMetaIfNeeded(
+    account: CalendarAccount,
+    events: CalendarEvent[]
+  ): Promise<void> {
+    const provider = this.providers.get(account.provider)
+    // Nothing to label without events (and a read that found none because the choice is gone
+    // must not look at calendars at all).
+    if (!provider?.listCalendars || events.length === 0) return
+    const running = this.calendarMetaRefreshing.get(account.id)
+    if (running) return running
+    const current = this.accounts.find((a) => a.id === account.id) ?? account
+    const meta = current.calendarMeta
+    const now = Date.now()
+    const stale = !meta || now - meta.fetchedAt > CALENDAR_META_MAX_AGE_MS
+    const missing =
+      !stale &&
+      events.some((event) => !((event.calendarId ?? PRIMARY_CALENDAR_META_KEY) in meta.calendars))
+    if (!stale && !missing) return
+    const lastAttempt = this.calendarMetaAttemptAt.get(account.id)
+    if (lastAttempt !== undefined && now - lastAttempt < CALENDAR_META_RETRY_AFTER_MS) return
+    this.calendarMetaAttemptAt.set(account.id, now)
+    const refresh = (async () => {
+      try {
+        const result = await provider.listCalendars!(account.id)
+        if (result.status === 'ok' && this.isLive(account.id)) {
+          this.saveCalendarMeta(account.id, result.calendars)
+        }
+      } catch (error) {
+        logAutodocEvent({
+          area: 'calendar',
+          level: 'warn',
+          message: 'Calendar names could not be refreshed',
+          context: { provider: account.provider, reason: errorName(error) }
+        })
+      }
+    })().finally(() => this.calendarMetaRefreshing.delete(account.id))
+    this.calendarMetaRefreshing.set(account.id, refresh)
+    return refresh
   }
 
   isConnected(): boolean {
@@ -411,6 +504,7 @@ export class CalendarManager {
 
     const result = await provider.listCalendars(accountId)
     if (result.status !== 'ok') return result
+    if (this.isLive(accountId)) this.saveCalendarMeta(accountId, result.calendars)
 
     const known = new Set(result.calendars.map((c) => c.id))
     const defaults = result.calendars.filter((c) => c.defaultSelected).map((c) => c.id)
@@ -570,6 +664,14 @@ export class CalendarManager {
         events.push(...result.value)
         if (mayStore(i)) {
           this.storeGoodRead(account, provider, result.value)
+          // Names are a nicety: a slow calendar list never holds the sync up for long.
+          let capTimer: ReturnType<typeof setTimeout> | undefined
+          await Promise.race([
+            this.refreshCalendarMetaIfNeeded(account, result.value),
+            new Promise<void>((resolve) => {
+              capTimer = setTimeout(resolve, CALENDAR_META_WAIT_MS)
+            })
+          ]).finally(() => clearTimeout(capTimer))
           // Read nothing because every chosen calendar is gone: say so (no saved copy to show),
           // and never switch to other calendars. A later read that finds one clears it again.
           if (this.readOutcomes.get(reads[i])?.savedChoiceGone) {

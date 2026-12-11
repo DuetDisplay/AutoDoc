@@ -21,6 +21,7 @@ import type { RecordingService } from './recording'
 import {
   showNotificationWindow,
   hideNotificationWindow,
+  type NotificationChoiceItem,
   type NotificationKind
 } from '../notification-window'
 import { isEventAutoRecordEnabled } from './auto-record-store'
@@ -299,12 +300,30 @@ function loggablePayload(
   return { ...rest, hasEventId: eventId !== null }
 }
 
+/**
+ * "2:00 – 2:30 PM": start and end through Intl's own range format. Only the start when the end
+ * is missing or not after it; empty when the start is unusable.
+ */
+export function formatTimeRange(
+  formatter: Intl.DateTimeFormat,
+  startTime: number,
+  endTime: number
+): string {
+  if (!Number.isFinite(startTime)) return ''
+  if (!Number.isFinite(endTime) || endTime <= startTime) return formatter.format(startTime)
+  return formatter.formatRange(startTime, endTime)
+}
+
 function toCandidate(event: CalendarEvent): CurrentMeetingCandidate {
   return {
     id: event.id,
     title: event.title,
     startTime: event.startTime,
-    meetingUrl: event.meetingUrl
+    endTime: event.endTime,
+    meetingUrl: event.meetingUrl,
+    provider: event.provider,
+    ...(event.calendarLabel ? { calendarLabel: event.calendarLabel } : {}),
+    ...(event.calendarColor ? { calendarColor: event.calendarColor } : {})
   }
 }
 
@@ -1775,18 +1794,24 @@ export class DetectionService {
     this.showPrompt(event.title, providerId, event, extra)
   }
 
-  private choiceLabels(events: CalendarEvent[]): string[] {
-    const formatTime = new Intl.DateTimeFormat(dateLocaleForUiLanguage(getMainUiLanguage()), {
-      hour: 'numeric',
-      minute: '2-digit'
-    })
-    const titles = events.map((event) => event.title.trim().slice(0, 200))
-    const lowered = titles.map((title) => title.toLowerCase())
-    return events.map((event, index) => {
-      const time = Number.isFinite(event.startTime) ? formatTime.format(event.startTime) : ''
-      const repeated = lowered.filter((title) => title === lowered[index]).length > 1
-      if (!titles[index]) return time
-      return repeated && time ? `${titles[index]} · ${time}` : titles[index]
+  /**
+   * The meetings as banner rows. Titles are other people's text, cut to 200 characters. The time
+   * is the localized start-end range ("2:00 – 2:30 PM"); it also tells apart meetings with the
+   * same title. A meeting with no title shows its time as the title.
+   */
+  private choiceItems(events: CalendarEvent[]): NotificationChoiceItem[] {
+    const locale = dateLocaleForUiLanguage(getMainUiLanguage())
+    const formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
+    return events.map((event) => {
+      const time = formatTimeRange(formatter, event.startTime, event.endTime)
+      const title = event.title.trim().slice(0, 200) || time
+      return {
+        title,
+        time,
+        label: event.calendarLabel ?? '',
+        color: event.calendarColor ?? null,
+        provider: event.provider
+      }
     })
   }
 
@@ -1825,7 +1850,7 @@ export class DetectionService {
         body: text.body,
         primaryActionLabel: '',
         choices: {
-          items: this.choiceLabels(shown),
+          items: this.choiceItems(shown),
           noneLabel: text.noneLabel,
           groupLabel: text.groupLabel
         },

@@ -7,6 +7,7 @@ import { upcomingOverlays } from './upcoming-overlays'
 import { remainingOverlays } from './remaining-overlays'
 import { leftoverOverlays } from './leftover-overlays'
 import { redesignP0aOverlays } from './redesign-p0a-overlays'
+import { redesignP0bOverlays } from './redesign-p0b-overlays'
 
 type LocaleMessages = Partial<MessageCatalog>
 
@@ -1027,7 +1028,8 @@ for (const overlays of [
   leftoverOverlays,
   completeOverlays,
   askAiOverlays,
-  redesignP0aOverlays
+  redesignP0aOverlays,
+  redesignP0bOverlays
 ]) {
   for (const [code, overlay] of Object.entries(overlays) as [UiLanguageCode, LocaleMessages][]) {
     localeCatalogs[code] = { ...localeCatalogs[code], ...overlay }

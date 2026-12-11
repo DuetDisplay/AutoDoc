@@ -427,7 +427,10 @@ describe('CalendarManager with macOS Calendar (local)', () => {
       ])
       expect(cm.getAccounts()[0].selectedCalendarIds).toEqual(['gone-1', 'gone-2'])
       expect(cm.getAccountRevision()).toBe(revision)
-      expect(store.get('accounts')).toBeUndefined()
+      // Only the calendar names were saved; the choice is untouched.
+      expect(store.get('accounts')).toEqual([
+        expect.objectContaining({ selectedCalendarIds: ['gone-1', 'gone-2'] })
+      ])
     })
 
     it('returns only what still exists, without the flag, when part of the choice is left', async () => {
@@ -526,8 +529,12 @@ describe('CalendarManager with macOS Calendar (local)', () => {
         expect(helper.status).toHaveBeenCalledTimes(1)
         expect(cm.getAccounts()[0].syncIssue).toBeUndefined()
         expect(cm.getAccounts()[0].selectedCalendarIds).toEqual(['cal-a'])
+        // The read also saved the calendar names next to the account.
         expect(store.get('accounts')).toEqual([
-          macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'] })
+          {
+            ...macAccount(MAC_ID, { selectedCalendarIds: ['cal-a'] }),
+            calendarMeta: expect.any(Object)
+          }
         ])
         expect(cm.getAccountRevision()).toBeGreaterThan(revision)
         expect(pushed).toHaveLength(1)

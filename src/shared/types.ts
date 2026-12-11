@@ -1,5 +1,6 @@
 import type { MemoryFailure } from './memory-failure'
 import type { MeetingLanguageCode } from './meeting-language'
+import type { CalendarMetaSnapshot } from './calendar-labels'
 
 export type MeetingStatus = 'recording' | 'processing' | 'complete' | 'failed'
 
@@ -77,6 +78,11 @@ export interface CalendarAccount {
    * (Google: the primary calendar only, as before calendar choice existed). Never saved as [].
    */
   selectedCalendarIds?: string[]
+  /**
+   * Titles and colours of the account's calendars, so events can say where they come from.
+   * Saved with the account; main-process only (never sent to the renderer).
+   */
+  calendarMeta?: CalendarMetaSnapshot
 }
 
 /**
@@ -190,6 +196,13 @@ export interface CalendarEvent {
   isCancelled?: boolean
   /** A focus time, out-of-office or working-location block rather than a meeting. */
   isBlock?: boolean
+  /**
+   * Which calendar the event comes from, stamped by main on events sent to the renderer and to
+   * detection (never saved): the calendar's title, else the account email, else the provider name.
+   */
+  calendarLabel?: string
+  /** `#rrggbb` of the calendar, or a `var(--color-…)` token chosen by account; stamped like the label. */
+  calendarColor?: string
 }
 
 /** What is kept of a duplicate that was removed: the keys auto-record may have been saved under. */
@@ -731,7 +744,13 @@ export interface CurrentMeetingCandidate {
   id: string
   title: string
   startTime: number
+  endTime: number
   meetingUrl: string | null
+  provider: CalendarProviderType
+  /** Calendar title, account email or provider name; absent when main did not stamp the event. */
+  calendarLabel?: string
+  /** `#rrggbb` or a `var(--color-…)` token. */
+  calendarColor?: string
 }
 
 /**

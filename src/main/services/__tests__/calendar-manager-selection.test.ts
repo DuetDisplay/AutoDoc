@@ -147,8 +147,8 @@ describe('CalendarManager calendar selection', () => {
       const result = await cm.listCalendars('a1')
 
       expect(result).toMatchObject({ status: 'ok', selectedIds: ['work', 'team'] })
-      // Hidden stale ids are cleaned up on the next save, not here.
-      expect(savedAccounts()).toBeUndefined()
+      // Hidden stale ids are cleaned up on the next save, not here (only the names were saved).
+      expect(savedAccounts()[0].selectedCalendarIds).toEqual(['work', 'gone', 'team'])
       expect(internals(cm).accounts[0].selectedCalendarIds).toEqual(['work', 'gone', 'team'])
     })
 

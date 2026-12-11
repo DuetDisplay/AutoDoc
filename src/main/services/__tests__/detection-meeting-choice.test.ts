@@ -142,11 +142,39 @@ describe('DetectionService meeting choice', () => {
       expect(decisionReasons()).toContain('meeting_choice_required')
     })
 
+    it('builds rich banner items: title, time range, calendar and provider', async () => {
+      events = [
+        makeEvent('a', -20 * MIN, {
+          title: 'Standup',
+          calendarLabel: 'Work',
+          calendarColor: '#336699'
+        }),
+        makeEvent('b', -15 * MIN, { title: 'Standup', provider: 'microsoft' })
+      ]
+      await newService().debugPollNow()
+      const items = shown()[0].choices.items
+      expect(items).toHaveLength(2)
+      const a = items.find((item: { label: string }) => item.label === 'Work')
+      expect(a).toMatchObject({
+        title: 'Standup',
+        color: '#336699',
+        provider: 'google'
+      })
+      // Identical titles are kept as they are: the time range tells them apart.
+      expect(items.map((item: { title: string }) => item.title)).toEqual(['Standup', 'Standup'])
+      expect(a.time).toMatch(/\d.*[–-].*\d/)
+      const b = items.find((item: { label: string }) => item.label === '')
+      expect(b).toMatchObject({ color: null, provider: 'microsoft' })
+      expect(a.time).not.toBe(b.time)
+    })
+
     it('starts the recording for the meeting the user picks, marked as picked', async () => {
       const service = newService()
       await service.debugPollNow()
       const banner = shown()[0]
-      const index = banner.choices.items.findIndex((label: string) => label.includes('b'))
+      const index = banner.choices.items.findIndex((item: { title: string }) =>
+        item.title.includes('b')
+      )
       banner.onChoice(index)
 
       expect(mocks.focusMainWindow).toHaveBeenCalledOnce()
@@ -374,7 +402,9 @@ describe('DetectionService meeting choice', () => {
       const service = newService()
       await service.debugPollNow()
       const banner = shown()[0]
-      const index = banner.choices.items.findIndex((label: string) => label.includes('a'))
+      const index = banner.choices.items.findIndex((item: { title: string }) =>
+        item.title.includes('a')
+      )
       // a ended 10 minutes from now; the click arrives late.
       vi.advanceTimersByTime(11 * MIN)
       banner.onChoice(index)
@@ -386,7 +416,9 @@ describe('DetectionService meeting choice', () => {
       const service = newService()
       await service.debugPollNow()
       const banner = shown()[0]
-      const index = banner.choices.items.findIndex((label: string) => label.includes('b'))
+      const index = banner.choices.items.findIndex((item: { title: string }) =>
+        item.title.includes('b')
+      )
       events = [events[0], { ...events[1], isCancelled: true }]
       banner.onChoice(index)
       expect(sent('detection:auto-record')).toHaveLength(0)
@@ -397,7 +429,9 @@ describe('DetectionService meeting choice', () => {
       const service = newService()
       await service.debugPollNow()
       const banner = shown()[0]
-      const index = banner.choices.items.findIndex((label: string) => label.includes('b'))
+      const index = banner.choices.items.findIndex((item: { title: string }) =>
+        item.title.includes('b')
+      )
       banner.onChoice(index)
       expect(sent('detection:auto-record')).toEqual([expect.objectContaining({ eventId: 'b' })])
     })
@@ -656,6 +690,18 @@ describe('DetectionService meeting choice', () => {
       })
     })
 
+    it('enriches candidates with the calendar label and colour main stamped', async () => {
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      events = [
+        makeEvent('a', -20 * MIN, { calendarLabel: 'Work', calendarColor: '#336699' }),
+        makeEvent('b', -15 * MIN)
+      ]
+      const answer = await newService().getCurrentMeetingSelection()
+      const byId = (id: string) => answer.candidates.find((c) => c.id === id)
+      expect(byId('a')).toMatchObject({ calendarLabel: 'Work', calendarColor: '#336699' })
+      expect(byId('b')).not.toHaveProperty('calendarLabel')
+    })
+
     it('returns up to three candidates for a tie and asks for a window hint when none is known', async () => {
       mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
       events = ['a', 'b', 'c', 'd'].map((id, index) => makeEvent(id, -(20 - index) * MIN))
@@ -672,7 +718,9 @@ describe('DetectionService meeting choice', () => {
         id: expect.any(String),
         title: expect.any(String),
         startTime: expect.any(Number),
-        meetingUrl: null
+        endTime: expect.any(Number),
+        meetingUrl: null,
+        provider: 'google'
       })
       const withHint = await service.getCurrentMeetingSelection('zoom')
       expect(withHint.needsWindowHint).toBe(false)

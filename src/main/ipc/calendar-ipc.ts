@@ -36,6 +36,7 @@ import {
 } from '../services/local-outlook-calendar'
 import { applyRendererTimeZone } from '../services/time-zone'
 import { macCalendarHelper } from '../services/mac-calendar-helper'
+import { tMain } from '../services/ui-locale'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
 
@@ -59,7 +60,7 @@ export function registerCalendarIpc(
     latestEvents = events
     // Before resolving, so a series choice shows on every occurrence of the series.
     learnAutoRecordSeries(events)
-    return applyAutoRecordState(events)
+    return applyEventState(events, calendarManager)
   }
 
   // Use the same saved preferences for startup sync, connection sync, and edits.
@@ -267,7 +268,8 @@ export function registerCalendarIpc(
     const { events, revision } = await fetchCurrentUpcomingAt()
     // A change that landed after the final fetch has its own refresh, which publishes the
     // current list: this late result must not be remembered or handed to detection over it.
-    if (calendarManager.getAccountRevision() !== revision) return applyAutoRecordState(events)
+    if (calendarManager.getAccountRevision() !== revision)
+      return applyEventState(events, calendarManager)
     const enriched = rememberEvents(events)
     // The renderer asked, so it already gets these as the reply and needs no push (that would
     // echo). Main-process detection holds its own copy: without this it keeps the last
@@ -316,9 +318,21 @@ export function registerCalendarIpc(
   return publishEvents
 }
 
-function applyAutoRecordState(events: CalendarEvent[]): CalendarEvent[] {
-  // The same decision detection makes, so Upcoming and auto-record always agree.
-  return events.map((e) => ({ ...e, autoRecord: getEventAutoRecordMode(e) }))
+function applyEventState(
+  events: CalendarEvent[],
+  calendarManager: CalendarManager
+): CalendarEvent[] {
+  return events.map((e) => {
+    // Which calendar the event is on; looked up per send, never saved with the event.
+    const calendar = calendarManager.describeEventCalendar(e, tMain)
+    return {
+      ...e,
+      // The same decision detection makes, so Upcoming and auto-record always agree.
+      autoRecord: getEventAutoRecordMode(e),
+      calendarLabel: calendar.label,
+      calendarColor: calendar.color
+    }
+  })
 }
 
 function pushEventsToRenderer(events: CalendarEvent[]): void {

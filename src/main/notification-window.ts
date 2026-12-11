@@ -3,6 +3,7 @@ import { getMainWindow } from './services/main-window'
 import { isShuttingDown } from './services/shutdown-state'
 import { getMainUiLanguage, tMain } from './services/ui-locale'
 import { htmlLangForUiLanguage } from '../shared/ui-language'
+import type { CalendarProviderType } from '../shared/types'
 
 let notificationWindow: BrowserWindow | null = null
 let notificationLocaleUpdater: (() => void) | null = null
@@ -44,12 +45,24 @@ function escapeHtml(value: string): string {
 /** At most this many meetings are offered; the caller ranks them and the window enforces it. */
 export const MAX_NOTIFICATION_CHOICES = 3
 
+/** One meeting in a chooser. All text is from calendars and is only ever written as text. */
+export interface NotificationChoiceItem {
+  title: string
+  /** Localized start-end range, e.g. "2:00 – 2:30 PM"; empty when the start is unknown. */
+  time: string
+  /** Calendar title, account email or provider name; empty when unknown. */
+  label: string
+  /** `#rrggbb` or a `var(--color-…)` token; null when unknown. */
+  color: string | null
+  provider: CalendarProviderType
+}
+
 /**
- * A chooser: one button per meeting, then "None of these". The labels are meeting titles, which
+ * A chooser: one button per meeting, then "None of these". The titles are meeting titles, which
  * come from other people's invitations, so they are only ever written as text.
  */
 export interface NotificationChoices {
-  items: string[]
+  items: NotificationChoiceItem[]
   noneLabel: string
   /** Names the group of buttons for screen readers. */
   groupLabel: string
@@ -356,10 +369,14 @@ export function showNotificationWindow(options: NotificationOptions): boolean {
   // Meeting titles are other people's text: they are HTML-escaped here and never reach a script.
   const choiceButtons = choices
     ? choices.items
-        .map(
-          (label, index) =>
-            `<button class="btn-choice" type="button" data-index="${index}" title="${escapeHtml(label)}"><span class="choice-label">${escapeHtml(label)}</span></button>`
-        )
+        .map((item, index) => {
+          // Until the banner draws the full row, meetings with the same title say apart by time.
+          const label =
+            item.time && choices.items.filter((other) => other.title === item.title).length > 1
+              ? `${item.title} · ${item.time}`
+              : item.title
+          return `<button class="btn-choice" type="button" data-index="${index}" title="${escapeHtml(label)}"><span class="choice-label">${escapeHtml(label)}</span></button>`
+        })
         .join('') +
       `<button class="btn-choice btn-choice-none" type="button" data-index="-1" id="choice-none">${escapeHtml(choices.noneLabel)}</button>`
     : ''

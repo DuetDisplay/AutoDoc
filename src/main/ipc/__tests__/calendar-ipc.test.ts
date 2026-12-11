@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describeEventCalendar } from '../../../shared/calendar-labels'
 import { registerCalendarIpc } from '../calendar-ipc'
 import { resetReportedTimeZoneForTests } from '../../services/time-zone'
 import { getAutoRecordMode, setAutoRecord } from '../../services/auto-record-store'
@@ -62,7 +63,12 @@ function managerStatusStubs() {
   return {
     onStatusChanged: vi.fn(),
     onAccountsChanged: vi.fn(),
-    getAccountStatuses: vi.fn(() => [])
+    getAccountStatuses: vi.fn(() => []),
+    // Real labelling with no accounts or cached names: the provider's name and an account colour.
+    describeEventCalendar: (
+      event: Parameters<typeof describeEventCalendar>[0],
+      t?: Parameters<typeof describeEventCalendar>[3]
+    ) => describeEventCalendar(event, undefined, [], t)
   }
 }
 
@@ -231,10 +237,22 @@ describe('calendar IPC', () => {
       const expectModes = (modes: AutoRecordMode[]) => {
         expect(send).toHaveBeenLastCalledWith(
           'calendar:events-updated',
-          events.map((event, i) => ({ ...event, autoRecord: modes[i] }))
+          events.map((event, i) => ({
+            ...event,
+            autoRecord: modes[i],
+            // The calendar stamp: no cached names here, so the provider's name and account colour.
+            calendarLabel: expect.any(String),
+            calendarColor: expect.any(String)
+          }))
         )
         expect(onUpdate).toHaveBeenLastCalledWith(
-          events.map((event, i) => ({ ...event, autoRecord: modes[i] }))
+          events.map((event, i) => ({
+            ...event,
+            autoRecord: modes[i],
+            // The calendar stamp: no cached names here, so the provider's name and account colour.
+            calendarLabel: expect.any(String),
+            calendarColor: expect.any(String)
+          }))
         )
       }
       edit({}, events[0].id, 'series', 'series')
@@ -393,6 +411,30 @@ describe('calendar IPC', () => {
       expect(send).toHaveBeenLastCalledWith('calendar:events-updated', [
         expect.objectContaining({ id: 'fresh' })
       ])
+    })
+
+    it('stamps the calendar label and colour on events sent to the renderer and to detection', async () => {
+      const onEventsUpdated = vi.fn()
+      const describe = vi.fn(() => ({ label: 'Work', color: '#336699', provider: 'google' }))
+      const raw = { id: 'e1', accountId: 'a1', provider: 'google' } as CalendarEvent
+      const { asManager } = managerWith({
+        describeEventCalendar: describe,
+        fetchAllUpcomingEvents: vi.fn(async () => [raw])
+      })
+      const publish = registerCalendarIpc(asManager, onEventsUpdated)
+
+      const result = (await handler('calendar:get-events')({})) as CalendarEvent[]
+      publish([raw])
+
+      expect(result[0]).toMatchObject({ calendarLabel: 'Work', calendarColor: '#336699' })
+      expect(onEventsUpdated).toHaveBeenLastCalledWith([
+        expect.objectContaining({ calendarLabel: 'Work', calendarColor: '#336699' })
+      ])
+      expect(send).toHaveBeenCalledWith('calendar:events-updated', [
+        expect.objectContaining({ calendarLabel: 'Work', calendarColor: '#336699' })
+      ])
+      // The stored copy is not touched: the stamp is made per send.
+      expect(raw).not.toHaveProperty('calendarLabel')
     })
 
     it('hands the events from calendar:get-events to main-process detection without pushing them back', async () => {

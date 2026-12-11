@@ -610,8 +610,14 @@ describe('notification window dismiss and hide reasons', () => {
 describe('notification window meeting chooser', () => {
   // A title written to break out of the markup, the way an invitation could.
   const hostileTitle = '<img src=x onerror=alert(1)>"\'&amp;</b>'
-  const choices = (items: string[]) => ({
-    items,
+  const choices = (titles: string[]) => ({
+    items: titles.map((title) => ({
+      title,
+      time: '',
+      label: '',
+      color: null,
+      provider: 'google' as const
+    })),
     noneLabel: 'None of these',
     groupLabel: 'Meetings in progress'
   })
@@ -667,6 +673,29 @@ describe('notification window meeting chooser', () => {
     expect(page.match(/class="btn-choice/g)).toHaveLength(3)
     expect(page).toContain('data-index="-1"')
     expect(page).not.toContain('id="primary-action"')
+  })
+
+  it('draws the title of each rich item, adding the time only to identical titles', () => {
+    const item = (title: string, time: string) => ({
+      title,
+      time,
+      label: 'Work',
+      color: '#336699',
+      provider: 'google' as const
+    })
+    showTestNotification({
+      kind: 'meeting-detection',
+      choices: {
+        items: [item('Sync', '2:00 – 2:30 PM'), item('Sync', '2:15 – 3:00 PM'), item('Solo', '')],
+        noneLabel: 'None of these',
+        groupLabel: 'Meetings in progress'
+      },
+      onChoice: vi.fn()
+    })
+    const page = pageOf()
+    expect(page).toContain('<span class="choice-label">Sync · 2:00 – 2:30 PM</span>')
+    expect(page).toContain('<span class="choice-label">Sync · 2:15 – 3:00 PM</span>')
+    expect(page).toContain('<span class="choice-label">Solo</span>')
   })
 
   it('offers at most three meetings', () => {
