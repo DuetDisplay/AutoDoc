@@ -1826,11 +1826,6 @@ export class DetectionService {
   }
 
   /**
-   * The meetings as banner rows. Titles are other people's text, cut to 200 characters. The time
-   * is the localized start-end range ("2:00 – 2:30 PM"); it also tells apart meetings with the
-   * same title. A meeting with no title shows its time as the title.
-   */
-  /**
    * The calendar's name as stamped on the event. When that is only the provider's name (no
    * calendar title or address was known) it is shown in the current language, so a language
    * change redraws it; a calendar title or an email address is left exactly as it is.
@@ -1843,6 +1838,11 @@ export class DetectionService {
     return isFallback ? tMain(key) : label
   }
 
+  /**
+   * The meetings as banner rows. Titles are other people's text, cut to 200 characters. The time
+   * is the localized start-end range ("2:00 – 2:30 PM"); it also tells apart meetings with the
+   * same title. A meeting with no title shows its time as the title.
+   */
   private choiceItems(events: CalendarEvent[]): NotificationChoiceItem[] {
     const locale = dateLocaleForUiLanguage(getMainUiLanguage())
     const formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' })
@@ -1965,28 +1965,25 @@ export class DetectionService {
   }
 
   /**
-   * A tie settled by a preferred series: the same request the banner pick makes, so the recording
-   * starts the same way. The user did not confirm it this time, so the "started" notice with its
-   * Stop button is shown, as for any recording AutoDoc starts on its own.
+   * A tie settled by a preferred series: that meeting is treated as the only one in progress, so
+   * whether to record follows the same rule as a single meeting (auto-record on records, otherwise
+   * the usual "start AI notes?" prompt). The preference only answers which meeting it is.
    */
   private pickPreferredSeries(
     selection: Extract<CalendarSelection, { kind: 'ambiguous' }>,
     event: CalendarEvent,
     providerId: string
   ): void {
-    this.logDecision('auto_record', 'preferred_series_picked', {
+    this.logDecision('prompt', 'preferred_series_picked', {
       providerId,
       candidateCount: selection.candidates.length
     })
     this.pickedEventIdByKey.set(selection.key, event.id)
     this.setPrompted([selection.key], [`event:${event.id}`])
-    this.requestAutoRecord(
-      event.title,
-      meetingAppFromUrl(event.meetingUrl) ?? providerId,
-      event,
-      false,
-      { calendarLink: 'event', eventChoice: 'preferred_series' }
-    )
+    this.promptForCalendarEvent(event, providerId, {
+      autoRecord: this.isAutoRecordMeeting(event),
+      eventChoice: 'preferred_series'
+    })
   }
 
   /**

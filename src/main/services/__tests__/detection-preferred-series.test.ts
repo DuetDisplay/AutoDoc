@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getSources: vi.fn(async () => []),
   logAutodocEvent: vi.fn(),
   logAutodocFailure: vi.fn(),
+  autoRecordIds: new Set<string>(),
   seriesPick: vi.fn((_event: { id: string }): 'preferred' | 'declined' | 'none' => 'none'),
   setSeriesPick: vi.fn(),
   republishLabels: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock('../../notification-window', () => ({
   hideNotificationWindow: mocks.hideNotificationWindow
 }))
 vi.mock('../auto-record-store', () => ({
-  isEventAutoRecordEnabled: () => false,
+  isEventAutoRecordEnabled: (event: { id: string }) => mocks.autoRecordIds.has(event.id),
   getEventSeriesPick: (event: { id: string }) => mocks.seriesPick(event),
   setEventSeriesPick: mocks.setSeriesPick
 }))
@@ -108,6 +109,7 @@ describe('DetectionService preferred series ("Always pick it")', () => {
     mocks.showNotificationWindow.mockReturnValue(true)
     mocks.getAllWindows.mockReturnValue([{ webContents: { send } }] as never)
     picks = {}
+    mocks.autoRecordIds.clear()
     mocks.seriesPick.mockImplementation((event) => picks[event.id] ?? 'none')
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
     isRecording = false
@@ -120,17 +122,26 @@ describe('DetectionService preferred series ("Always pick it")', () => {
   })
 
   describe('a tie with one preferred series (prompt mode)', () => {
-    it('picks it without asking, through the same request a banner pick makes', async () => {
+    it('treats it as the only meeting in progress: the usual start prompt for that meeting, no chooser, no recording', async () => {
       picks = { b: 'preferred' }
       const service = newService()
       await service.debugPollNow()
 
       expect(choosers()).toHaveLength(0)
+      // Auto-record is off: nothing is recorded; the single-meeting prompt names that meeting.
+      expect(sent('detection:auto-record')).toHaveLength(0)
+      expect(banners()).toHaveLength(1)
+      expect(banners()[0]).toMatchObject({
+        kind: 'meeting-detection',
+        title: 'Review',
+        primaryActionLabel: 'Start AI Notes'
+      })
+      // Starting from that prompt records the preferred meeting, marked as a preferred series.
+      banners()[0].onPrimaryAction()
       expect(sent('detection:auto-record')).toEqual([
         expect.objectContaining({
           eventId: 'b',
           recurringEventId: 'series-b',
-          hasCalendarEvent: true,
           calendarLink: 'event',
           eventChoice: 'preferred_series',
           providerId: 'slack'
@@ -139,19 +150,32 @@ describe('DetectionService preferred series ("Always pick it")', () => {
       // Not asked again for the same tie, and no follow-up for a series that is already chosen.
       await service.debugPollNow()
       vi.advanceTimersByTime(5_000)
-      expect(sent('detection:auto-record')).toHaveLength(1)
-      expect(banners()).toHaveLength(0)
+      expect(banners()).toHaveLength(1)
       const logged = JSON.stringify(mocks.logAutodocEvent.mock.calls)
       expect(logged).toContain('preferred_series_picked')
       expect(logged).not.toContain('Review')
     })
 
-    it('still tells the user a recording started, as for any start they did not confirm', async () => {
+    it('records it when auto-record is on for that meeting, and tells the user a recording started', async () => {
+      // Selection never leaves a tie open while a candidate has auto-record on, so the choice
+      // appears between the selection and the preferred lookup: the branch is defensive.
       picks = { a: 'preferred' }
-      isRecording = false
+      mocks.seriesPick.mockImplementation((event) => {
+        mocks.autoRecordIds.add('a')
+        return picks[event.id] ?? 'none'
+      })
       const service = newService()
       await service.debugPollNow()
+
+      expect(choosers()).toHaveLength(0)
+      expect(banners()).toHaveLength(0)
       const [request] = sent('detection:auto-record')
+      expect(request).toMatchObject({
+        eventId: 'a',
+        calendarLink: 'event',
+        eventChoice: 'preferred_series'
+      })
+      expect(sent('detection:auto-record')).toHaveLength(1)
       isRecording = true
       service.showAutoRecordStartedNotice(request.requestId)
       expect(banners().some((b) => b.kind === 'recording-started')).toBe(true)

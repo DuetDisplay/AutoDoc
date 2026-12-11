@@ -415,23 +415,43 @@ for (const platform of ['darwin', 'win32'] as const) {
           await page.keyboard.press('Escape')
           await expect(page.getByRole('tooltip')).toHaveCount(0)
 
-          // 3. The next tie with that series is picked without a chooser.
+          // 3. The next tie with that series asks no chooser: the preferred meeting is treated as
+          // the only one in progress, so with auto-record off the usual start prompt names it.
           await stopRecording()
-          const windowsBefore = electronApp.windows().length
+          const promptPromise = electronApp.waitForEvent('window')
           await setDetectionState(page, { providerActiveIds: ['us.zoom.xos'], micActive: true })
           await pollDetection(page)
+          const prompt = await promptPromise
+          await expect(prompt.locator('#notification-title')).toHaveText('ZZ demo planning')
+          await expect(prompt.locator('#primary-action')).toBeVisible()
+          await expect(prompt.locator('.btn-choice')).toHaveCount(0)
+          expect(await requests()).toHaveLength(1)
+          const started = prompt.waitForEvent('close')
+          await prompt.locator('#primary-action').click()
+          await started
           await expect.poll(async () => (await requests()).length, { timeout: 20_000 }).toBe(2)
           expect((await requests())[1]).toMatchObject({
             eventId: 'google_planning',
             eventChoice: 'preferred_series'
           })
-          // No chooser window appeared (the only banner allowed is the "recording started" notice).
-          for (const win of electronApp.windows().slice(windowsBefore)) {
-            expect(await win.locator('.btn-choice').count()).toBe(0)
-          }
           await expect(
             page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
           ).toBeVisible({ timeout: 15_000 })
+
+          // The in-app Record during the same kind of tie skips the chooser too.
+          await stopRecording()
+          await setDetectionState(page, { providerActiveIds: ['us.zoom.xos'], micActive: true })
+          await page.getByRole('button', { name: tr('recording.record'), exact: true }).click()
+          // It goes straight to choosing the window to record: no "Which meeting" step.
+          const windowChoice = page.getByRole('button', { name: /Zoom Meeting/ })
+          await expect(windowChoice).toBeVisible({ timeout: 20_000 })
+          await expect(
+            page.getByRole('dialog', { name: tr('recording.whichMeetingTitle') })
+          ).toHaveCount(0)
+          await windowChoice.click()
+          await expect(
+            page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+          ).toBeVisible({ timeout: 20_000 })
 
           // 4. Stop picking automatically (the pin's menu): the pin goes, the next tie asks again.
           await expect(pin).toBeVisible()
