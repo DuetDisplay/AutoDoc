@@ -1,4 +1,5 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { translate } from '../src/shared/i18n'
@@ -11,6 +12,7 @@ import {
   installFakeCaptureDevices,
   killProcessesForUserDataDir,
   launchIsolatedE2EApp,
+  launchIsolatedE2EAppWithEnv,
   pollDetection,
   removeE2EUserDataDir,
   setDetectionState
@@ -268,7 +270,20 @@ for (const platform of ['darwin', 'win32'] as const) {
 
       test('"Always pick it": offered after a pick, remembered per series, shown as a pin, and undone', async () => {
         test.setTimeout(360_000)
-        const session = await launchIsolatedE2EApp(fixture(platform, true))
+        // Five recordings: use the repo's ffmpeg and skip transcription, as the recording specs do.
+        // Otherwise each one downloads ffmpeg into the fresh profile, and processing outlasts the
+        // quit's wait on Windows.
+        const ffmpegPath = path.join(
+          process.cwd(),
+          'node_modules',
+          'ffmpeg-static',
+          process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+        )
+        expect(existsSync(ffmpegPath), `ffmpeg-static binary at ${ffmpegPath}`).toBe(true)
+        const session = await launchIsolatedE2EAppWithEnv(
+          { AUTODOC_E2E_FFMPEG_PATH: ffmpegPath, AUTODOC_E2E_SKIP_LOCAL_PROCESSING: '1' },
+          fixture(platform, true)
+        )
         const { electronApp } = session
         let failed = false
         try {
