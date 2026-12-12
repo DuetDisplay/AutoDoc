@@ -1,4 +1,5 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { translate } from '../src/shared/i18n'
 import type { UiLanguageCode } from '../src/shared/ui-language'
@@ -8,8 +9,10 @@ import {
   bringMainWindowForward,
   completeOnboarding,
   installFakeCaptureDevices,
+  killProcessesForUserDataDir,
   launchIsolatedE2EApp,
   pollDetection,
+  removeE2EUserDataDir,
   setDetectionState
 } from './helpers/electron-app'
 import { setUi } from './helpers/ui-layout'
@@ -264,9 +267,10 @@ for (const platform of ['darwin', 'win32'] as const) {
       })
 
       test('"Always pick it": offered after a pick, remembered per series, shown as a pin, and undone', async () => {
-        test.setTimeout(240_000)
+        test.setTimeout(360_000)
         const session = await launchIsolatedE2EApp(fixture(platform, true))
         const { electronApp } = session
+        let failed = false
         try {
           const page = await electronApp.firstWindow()
           await page.setViewportSize({ width: 900, height: 800 })
@@ -547,10 +551,77 @@ for (const platform of ['darwin', 'win32'] as const) {
             expect(await win.locator('#secondary-action').count()).toBe(0)
           }
           expect(electronApp.windows().length).toBeLessThanOrEqual(windowsAfterChooser)
+
+          // Quitting waits for every recording to be saved and processed (on Windows, a video job
+          // each), so settle that here: a stuck recording fails this step, not the close.
+          await stopRecording()
+          // Twice in a row: a list read just after the stop can miss the not-yet-saved state.
+          let settledReads = 0
+          await expect
+            .poll(
+              async () => {
+                const entries = await page.evaluate(() =>
+                  window.electronAPI.invoke('recording:list')
+                )
+                const busy = entries.some(
+                  (entry) => entry.isFinalizing || entry.videoStatus === 'processing'
+                )
+                settledReads = busy ? 0 : settledReads + 1
+                return settledReads >= 2
+              },
+              { timeout: 60_000, intervals: [1_000] }
+            )
+            .toBe(true)
+        } catch (error) {
+          failed = true
+          await attachAppLog(session.userDataDir).catch(() => {})
+          throw error
         } finally {
-          await session.cleanup()
+          // 90 s: past the quit's own 80 s wait, so the log says why a quit failed. A close
+          // failure must not hide the test's own failure.
+          await closeWithin(session, 90_000).catch((error: unknown) => {
+            if (!failed) throw error
+          })
         }
       })
     })
   }
+}
+
+/** The app's own log, for a failure that the trace alone can't explain. */
+async function attachAppLog(userDataDir: string): Promise<void> {
+  const log = await readFile(path.join(userDataDir, 'logs', 'autodocLog.log')).catch(() => null)
+  if (log) await test.info().attach('autodocLog.log', { body: log, contentType: 'text/plain' })
+}
+
+/** Closes the app, or attaches its log and kills it when the quit takes longer than `ms`. */
+async function closeWithin(
+  session: { userDataDir: string; cleanup: () => Promise<void> },
+  ms: number
+): Promise<void> {
+  const closed = session.cleanup()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = await Promise.race([
+    closed.then(() => false),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), ms)
+    })
+  ]).finally(() => clearTimeout(timer))
+  if (!timedOut) return
+  await attachAppLog(session.userDataDir).catch(() => {})
+  killProcessesForUserDataDir(session.userDataDir)
+  // A child process that outlives the kill can keep Playwright's close pending: don't wait on it.
+  let killTimer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    closed.catch(() => {}),
+    new Promise<void>((resolve) => {
+      killTimer = setTimeout(resolve, 15_000)
+    })
+  ]).finally(() => clearTimeout(killTimer))
+  try {
+    removeE2EUserDataDir(session.userDataDir)
+  } catch {
+    // Best effort: a file still held open stays behind in the temp folder.
+  }
+  throw new Error(`AutoDoc did not quit within ${ms / 1000} s; its log is attached`)
 }
