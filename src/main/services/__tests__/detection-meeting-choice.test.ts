@@ -400,6 +400,57 @@ describe('DetectionService meeting choice', () => {
       expect(shown()).toHaveLength(0)
     })
 
+    it('prompts again for the same meetings once the call ends and a new one starts', async () => {
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
+      isRecording = true
+      const service = newService()
+      await service.debugPollNow()
+      isRecording = false
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(0)
+      expect(decisionReasons()).toContain('suppressed_after_manual_stop')
+
+      // Left the call, then joined again: a new call, so the chooser is offered again.
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(0)
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
+      expect(shown()[0].choices.items).toHaveLength(2)
+    })
+
+    it('prompts again when the call ended before the recording was stopped', async () => {
+      events = [makeEvent('a', -20 * MIN), makeEvent('b', -15 * MIN)]
+      isRecording = true
+      const service = newService()
+      await service.debugPollNow()
+      // Left the call while still recording, then stopped by hand.
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      isRecording = false
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(0)
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
+    })
+
+    it('prompts again for a single meeting after leaving and rejoining its call', async () => {
+      events = [makeEvent('a', -20 * MIN)]
+      isRecording = true
+      const service = newService()
+      await service.debugPollNow()
+      isRecording = false
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(0)
+
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue([])
+      await service.debugPollNow()
+      mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
+      await service.debugPollNow()
+      expect(shown()).toHaveLength(1)
+    })
+
     it('prompts again once a different meeting is in progress during the same call', async () => {
       events = [makeEvent('a', -20 * MIN)]
       isRecording = true

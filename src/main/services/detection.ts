@@ -1647,6 +1647,9 @@ export class DetectionService {
         : { candidateCount: selection.candidates.length }
     if (!providerSignalKey) {
       this.logDecision('skip', 'no_provider_signal', subject)
+      // The call ended: a manual stop only keeps that call quiet, so a rejoin prompts again.
+      this.suppressedProviderSignalKey = ''
+      this.suppressedSelectionIds = null
       if (this.lastProviderSignalKey) {
         this.broadcast('detection:mic-inactive', {})
         this.lastProviderSignalKey = ''

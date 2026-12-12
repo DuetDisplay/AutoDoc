@@ -317,21 +317,59 @@ for (const platform of ['darwin', 'win32'] as const) {
             'ZZ demo planning'
           )
 
-          // After a pick the recording starts; the question is only asked once it really runs,
-          // which main sees on its next poll.
-          const askAfterStart = async (): Promise<void> => {
+          // After a pick the recording starts; the question is only asked once main sees that
+          // recording running on a poll. A poll that comes before main's recording state, or
+          // before the question's short delay ends, leaves it for a later poll, as the app's own
+          // polling would give it. So keep polling until the question opens. Each poll has a time
+          // limit, so a stuck poll fails here with a clear message instead of at the test timeout.
+          const timedPoll = async (): Promise<void> => {
+            let timer: ReturnType<typeof setTimeout> | undefined
+            try {
+              await Promise.race([
+                pollDetection(page),
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(
+                    () => reject(new Error('detection poll did not return within 20 s')),
+                    20_000
+                  )
+                })
+              ])
+            } finally {
+              clearTimeout(timer)
+            }
+          }
+          const askAfterStart = async (pending: Promise<Page>): Promise<Page> => {
             await expect(
               page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
             ).toBeVisible({ timeout: 30_000 })
-            await pollDetection(page)
+            let opened: Page | null = null as Page | null
+            let failure: unknown = null
+            pending.then(
+              (window) => {
+                opened = window
+              },
+              (error: unknown) => {
+                failure = error
+              }
+            )
+            await expect
+              .poll(
+                async () => {
+                  if (failure) throw failure
+                  if (!opened) await timedPoll()
+                  return opened !== null
+                },
+                { timeout: 45_000, intervals: [500] }
+              )
+              .toBe(true)
+            return opened as unknown as Page
           }
 
           // 1. Pick a repeating meeting in the banner: the recording starts, then the question.
           const chooser = await startCall(electronApp, page)
-          const followUpPromise = electronApp.waitForEvent('window')
+          const followUpPromise = electronApp.waitForEvent('window', { timeout: 90_000 })
           await pickPlanning(chooser)
-          await askAfterStart()
-          const followUp = await followUpPromise
+          const followUp = await askAfterStart(followUpPromise)
           await expect(followUp.locator('#notification-title')).toHaveText(planningTitle)
           await expect(followUp.locator('.subtitle')).toHaveText(tr('recording.alwaysPickBody'))
           const no = followUp.locator('#secondary-action')
@@ -478,10 +516,9 @@ for (const platform of ['darwin', 'win32'] as const) {
           expect((await requests()).length).toBe(2)
 
           // 5. "Ask each time": remembered as declined and never offered again.
-          const secondFollowUp = electronApp.waitForEvent('window')
+          const secondFollowUp = electronApp.waitForEvent('window', { timeout: 90_000 })
           await pickPlanning(second)
-          await askAfterStart()
-          const declineWindow = await secondFollowUp
+          const declineWindow = await askAfterStart(secondFollowUp)
           await expect(declineWindow.locator('#notification-title')).toHaveText(planningTitle)
           const declined = declineWindow.waitForEvent('close')
           await declineWindow.locator('#secondary-action').click()
@@ -496,7 +533,14 @@ for (const platform of ['darwin', 'win32'] as const) {
           const windowsAfterChooser = electronApp.windows().length
           await pickPlanning(third)
           await expect.poll(async () => (await requests()).length).toBe(4)
-          await page.waitForTimeout(2_000)
+          await expect(
+            page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
+          ).toBeVisible({ timeout: 30_000 })
+          // Polls as the app's own would: a declined series is never asked about.
+          for (let i = 0; i < 4; i++) {
+            await timedPoll()
+            await page.waitForTimeout(500)
+          }
           // Only the closing chooser: no follow-up window came up.
           for (const win of electronApp.windows()) {
             if (win === page.context().pages()[0]) continue
