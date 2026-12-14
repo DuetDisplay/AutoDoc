@@ -25,6 +25,8 @@ export const useRecordingStore = create<RecordingStore>((set) => ({
   trackedMeetingSourceId: null,
   trackedMeetingSourceName: null,
   trackedMeetingProviderId: null,
+  calendarEventId: null,
+  calendarTitle: null,
   elapsedSeconds: 0,
   videoDisabled: false,
   sources: [],
@@ -33,6 +35,9 @@ export const useRecordingStore = create<RecordingStore>((set) => ({
   setRecordingState: (state) =>
     set((current) => ({
       ...state,
+      // A state without these keys must not keep the last recording's meeting.
+      calendarEventId: state.calendarEventId,
+      calendarTitle: state.calendarTitle ?? null,
       elapsedSeconds: state.startedAt ? Math.floor((Date.now() - state.startedAt) / 1000) : 0,
       videoDisabled:
         state.isRecording && current.isRecording && state.meetingId === current.meetingId
@@ -63,6 +68,8 @@ export const useRecordingStore = create<RecordingStore>((set) => ({
       trackedMeetingSourceId: null,
       trackedMeetingSourceName: null,
       trackedMeetingProviderId: null,
+      calendarEventId: null,
+      calendarTitle: null,
       elapsedSeconds: 0,
       videoDisabled: false
     })

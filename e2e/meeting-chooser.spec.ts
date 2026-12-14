@@ -206,6 +206,10 @@ for (const platform of ['darwin', 'win32'] as const) {
           await expect(
             page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
           ).toBeVisible({ timeout: 15_000 })
+          // With no meeting picked, the recording bar names no meeting.
+          await expect(page.getByTestId('recording-banner')).toBeVisible()
+          await expect(page.getByTestId('recording-banner').locator('span[title]')).toHaveCount(1)
+          await expect(page.getByTestId('recording-banner')).not.toContainText('ZZ demo')
         } finally {
           await session.cleanup()
         }
@@ -443,6 +447,9 @@ for (const platform of ['darwin', 'win32'] as const) {
           await expect(
             page.getByRole('button', { name: tr('recording.stopRecording'), exact: true })
           ).toBeVisible({ timeout: 15_000 })
+          // The recording bar names the picked meeting, not the meeting window.
+          await expect(page.getByTestId('recording-banner')).toContainText('ZZ demo planning')
+          await expect(page.getByTestId('recording-banner')).not.toContainText('(team)')
 
           // 2. The pin shows on the Upcoming card, with its tip on hover and on keyboard focus.
           await page

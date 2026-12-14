@@ -65,4 +65,33 @@ describe('RecordingBanner', () => {
     await userEvent.click(screen.getByText('Stop'))
     expect(onStop).toHaveBeenCalled()
   })
+
+  it('shows the linked meeting title instead of the window name', () => {
+    render(
+      <RecordingBanner
+        isRecording
+        videoDisabled={false}
+        elapsedSeconds={5}
+        sourceName="Zoom Meeting"
+        calendarTitle="  Weekly Planning  "
+        onStop={() => {}}
+      />
+    )
+    expect(screen.getByText('Weekly Planning')).toBeInTheDocument()
+    expect(screen.queryByText('Zoom Meeting')).not.toBeInTheDocument()
+  })
+
+  it.each([null, '', '   '])('falls back to the window name when the title is %j', (title) => {
+    render(
+      <RecordingBanner
+        isRecording
+        videoDisabled={false}
+        elapsedSeconds={5}
+        sourceName="Zoom Meeting"
+        calendarTitle={title}
+        onStop={() => {}}
+      />
+    )
+    expect(screen.getByText('Zoom Meeting')).toBeInTheDocument()
+  })
 })

@@ -348,6 +348,7 @@ export default function App() {
     isRecording,
     meetingId: recordingMeetingId,
     sourceName,
+    calendarTitle,
     videoDisabled,
     elapsedSeconds,
     handleStop,
@@ -1102,6 +1103,7 @@ export default function App() {
             videoDisabled={videoDisabled}
             elapsedSeconds={elapsedSeconds}
             sourceName={sourceName}
+            calendarTitle={calendarTitle}
             onStop={handleStop}
           />
           <AudioOnlyReminderBanner
