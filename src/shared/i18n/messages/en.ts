@@ -432,7 +432,31 @@ export const en = {
   'meeting.confirmDelete': 'Confirm Delete',
 
   'machine.pc': 'PC',
-  'machine.mac': 'Mac'
+  'machine.mac': 'Mac',
+
+  // What's new (1.3.6)
+  'nav.whatsNew': "What's new",
+  'whatsNew.title': "What's new in AutoDoc",
+  'whatsNew.cardTitle': 'New in AutoDoc {version}',
+  'whatsNew.releaseHeading': 'AutoDoc {version}',
+  'whatsNew.allReleaseNotes': 'All release notes',
+  'whatsNew.releaseNotes': 'Release notes',
+  'whatsNew.openUpcoming': 'Open Upcoming',
+  'whatsNew.v136CalendarChoiceTitle': 'Choose your calendars',
+  'whatsNew.v136CalendarChoiceBody':
+    'Pick which Google and Microsoft calendars AutoDoc reads your meetings from.',
+  'whatsNew.v136MacosCalendarTitle': 'macOS Calendar',
+  'whatsNew.v136MacosCalendarBody':
+    'Add the calendars already in the Calendar app, including iCloud and Exchange.',
+  'whatsNew.v136OutlookClassicTitle': 'Outlook (classic)',
+  'whatsNew.v136OutlookClassicBody':
+    'Read meetings straight from Outlook on this PC, without signing in.',
+  'whatsNew.v136MeetingChooserTitle': 'Which meeting is this?',
+  'whatsNew.v136MeetingChooserBody':
+    "When two meetings overlap, AutoDoc asks which one you're in. A repeating meeting can be picked automatically.",
+  'whatsNew.v136UpcomingTitle': 'A clearer Upcoming',
+  'whatsNew.v136UpcomingBody':
+    "Each meeting shows its calendar's colour and source, and stays visible when you're offline."
 } as const
 
 export type MessageKey = keyof typeof en

@@ -15,6 +15,8 @@ import {
   normalizeUiLanguage,
   type UiLanguageCode
 } from '../../shared/ui-language'
+import { baseVersion } from '../../shared/whats-new'
+import { whatsNewAppVersion } from './whats-new'
 
 const isE2E = process.env.AUTODOC_E2E === '1'
 const isRealSetupTest = process.env.AUTODOC_TEST_REAL_SETUP === '1'
@@ -23,6 +25,12 @@ interface PrefsSchema {
   uiAppearanceAnnouncementInitialized?: boolean
   uiAppearanceAnnouncementPending?: boolean
   askAiBetaNoticeDismissed?: boolean
+  // The newest release (x.y.z) whose "What's new" the user has been shown. Absent on a profile
+  // that was already onboarded before this existed, which counts as "has not seen the latest".
+  whatsNewSeenVersion?: string
+  whatsNewLabelsSeen?: string[]
+  // When each in-context "New" pill was first shown (ms since epoch), for its 14-day expiry.
+  whatsNewLabelsFirstShown?: Record<string, number>
   onboardingComplete: boolean
   onboardingLanguageConfirmed: boolean
   meetingLanguageAnnouncementDismissed: boolean
@@ -92,6 +100,12 @@ function initializeUiPreferences(store: Store<PrefsSchema>): void {
     store.set('uiAppearanceAnnouncementPending', store.get('onboardingComplete'))
     store.set('uiAppearanceAnnouncementInitialized', true)
   }
+  // A profile that has not finished onboarding is new: it starts at the current release, so the
+  // card never greets someone who has only just installed. An onboarded profile stays unset.
+  if (!store.has('whatsNewSeenVersion') && !store.get('onboardingComplete')) {
+    const version = baseVersion(whatsNewAppVersion())
+    if (version) store.set('whatsNewSeenVersion', version)
+  }
 }
 
 export function readInitialUiLanguage(): UiLanguageCode {
@@ -120,6 +134,8 @@ export class PrefsStore {
     this.store.set('onboardingComplete', true)
     this.dismissMeetingLanguageAnnouncement()
     this.dismissUiAppearanceAnnouncement()
+    const version = baseVersion(whatsNewAppVersion())
+    if (version) this.setWhatsNewSeenVersion(version)
     this.store.set('onboardingStep', 0)
     this.store.set('onboardingMicSettingsOpened', false)
     this.store.set('onboardingScreenSettingsOpened', false)
@@ -153,6 +169,39 @@ export class PrefsStore {
 
   dismissUiAppearanceAnnouncement(): void {
     this.store.set('uiAppearanceAnnouncementPending', false)
+  }
+
+  getWhatsNewSeenVersion(): string | null {
+    return baseVersion(this.store.get('whatsNewSeenVersion'))
+  }
+
+  setWhatsNewSeenVersion(version: string): void {
+    this.store.set('whatsNewSeenVersion', version)
+  }
+
+  getWhatsNewLabelsSeen(): string[] {
+    const seen = this.store.get('whatsNewLabelsSeen')
+    return Array.isArray(seen) ? seen.filter((label) => typeof label === 'string') : []
+  }
+
+  markWhatsNewLabelSeen(label: string): void {
+    const seen = this.getWhatsNewLabelsSeen()
+    if (!seen.includes(label)) this.store.set('whatsNewLabelsSeen', [...seen, label])
+  }
+
+  getWhatsNewLabelsFirstShown(): Record<string, number> {
+    const shown = this.store.get('whatsNewLabelsFirstShown')
+    if (!shown || typeof shown !== 'object') return {}
+    return Object.fromEntries(
+      Object.entries(shown).filter(([, at]) => typeof at === 'number' && Number.isFinite(at))
+    )
+  }
+
+  /** Records when a pill first appeared; later calls keep the original time. */
+  recordWhatsNewLabelShown(label: string, at: number): void {
+    const shown = this.getWhatsNewLabelsFirstShown()
+    if (label in shown) return
+    this.store.set('whatsNewLabelsFirstShown', { ...shown, [label]: at })
   }
 
   // Shown on the first open of Ask AI, new installs included. Test runs skip it like the others.

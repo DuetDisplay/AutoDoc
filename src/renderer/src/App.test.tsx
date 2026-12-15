@@ -831,6 +831,30 @@ describe('App', () => {
     })
   })
 
+  it('offers the release notes from the restart prompt, before Later', async () => {
+    const api = installMockElectronApi({
+      'prefs:get-onboarding-complete': true,
+      'prefs:get-analytics-consent': false,
+      'calendar:get-accounts': [],
+      'calendar:get-events': [],
+      'updater:get-status': createUpdateStatus(),
+      'whats-new:open-release-notes': true
+    })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Release notes' })).not.toBeInTheDocument()
+    act(() => {
+      api.emit('updater:status', createUpdateStatus({ state: 'downloaded', version: '1.3.7' }))
+    })
+    const link = await screen.findByRole('link', { name: 'Release notes' })
+    const later = screen.getByRole('button', { name: 'Later' })
+    expect(link.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(link)
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:open-release-notes')
+    // Reading the notes leaves the prompt up.
+    expect(screen.getByText('Update ready')).toBeInTheDocument()
+  })
+
   it('keeps Restart disabled until the main process clears its recording or processing block', async () => {
     const api = installMockElectronApi({
       'prefs:get-onboarding-complete': true,

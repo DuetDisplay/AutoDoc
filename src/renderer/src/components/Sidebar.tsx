@@ -12,6 +12,8 @@ import { useAskAiAvailable } from '../stores/ask-ai-availability'
 import { useT } from '../services/i18n'
 import { AppearanceSwitch } from './AppearanceSwitch'
 import { BetaBadge } from './BetaBadge'
+import { WhatsNewSheet } from './WhatsNewSheet'
+import { markWhatsNewSeen, useWhatsNewPending } from '../stores/whats-new'
 import { getOllamaSetupLabel, getWhisperSetupLabel } from '../services/setup-status-labels'
 
 const SUPPORT_SURFACE = 'sidebar' as const
@@ -51,6 +53,8 @@ export function Sidebar() {
   const [supportCopyStatus, setSupportCopyStatus] = useState<
     'idle' | 'copying' | 'copied' | 'failed'
   >('idle')
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false)
+  const whatsNew = useWhatsNewPending()
   const supportRequestPendingRef = useRef(false)
   const setupPhaseRef = useRef<string | null>(null)
   setupPhaseRef.current = setupPhase
@@ -306,6 +310,26 @@ export function Sidebar() {
           <div className="px-2.5 py-2">
             <AppearanceSwitch />
           </div>
+
+          <button
+            type="button"
+            data-whats-new-entry
+            onClick={() => {
+              setWhatsNewOpen(true)
+              // Reopening the list counts as having read it.
+              void markWhatsNewSeen()
+            }}
+            className="flex w-full items-center gap-2 px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium leading-snug text-pretty [overflow-wrap:anywhere] text-ink-muted hover:text-ink hover:bg-bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage transition-colors"
+          >
+            <span className="min-w-0">{t('nav.whatsNew')}</span>
+            {(whatsNew.pending?.length ?? 0) > 0 && (
+              <>
+                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-sage" />
+                <span className="sr-only">{t('ui.new')}</span>
+              </>
+            )}
+          </button>
+          <WhatsNewSheet open={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} />
 
           <NavLink
             to={ROUTES.settings}

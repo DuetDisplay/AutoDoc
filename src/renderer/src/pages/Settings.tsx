@@ -65,6 +65,8 @@ import { CalendarProviderIcon } from '../components/CalendarProviderIcon'
 import { ConnectErrorAlert } from '../components/ConnectErrorAlert'
 import { toConnectErrorKind } from '../lib/calendar-connect-errors'
 import { supportsCalendarChoice } from '../services/calendar-provider-labels'
+import { NewPill } from '../components/NewPill'
+import { useWhatsNewLabel } from '../hooks/useWhatsNewLabel'
 
 const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
   ? lazy(() =>
@@ -123,12 +125,18 @@ export function Settings() {
   const { appearance, setAppearance } = useAppearance()
   const [uiLanguageOffer, setUiLanguageOffer] = useState<MeetingLanguageCode | null>(null)
   const meetingLanguageSection = useRef<HTMLDivElement>(null)
+  const calendarsSection = useRef<HTMLDivElement>(null)
+  const calendarsNew = useWhatsNewLabel<HTMLDivElement>('settings-calendars')
   useEffect(() => {
     const focusLanguage = () => {
       const query = new URLSearchParams(window.location.hash.split('?')[1])
       if (query.get('section') === 'meeting-language') {
         meetingLanguageSection.current?.scrollIntoView({ block: 'center' })
         meetingLanguageSection.current?.focus({ preventScroll: true })
+      }
+      if (query.get('section') === 'calendars') {
+        calendarsSection.current?.scrollIntoView({ block: 'start' })
+        calendarsSection.current?.focus({ preventScroll: true })
       }
     }
     focusLanguage()
@@ -632,8 +640,11 @@ export function Settings() {
               />
             </div>
           </div>
-          <div>
-            <h3 className="text-[13px] font-semibold text-ink mb-2">{t('settings.calendars')}</h3>
+          <div ref={calendarsSection} tabIndex={-1} className="scroll-mt-4 outline-none">
+            <div ref={calendarsNew.targetRef} className="mb-2 flex flex-wrap items-center gap-2">
+              <h3 className="text-[13px] font-semibold text-ink">{t('settings.calendars')}</h3>
+              {calendarsNew.visible && <NewPill />}
+            </div>
 
             {accounts.length > 0 && (
               <div className="flex flex-col gap-2.5 mb-3">

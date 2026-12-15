@@ -1,0 +1,44 @@
+import { RELEASE_NOTES_URL } from '../../../shared/whats-new'
+import { openReleaseNotes } from '../stores/whats-new'
+
+/**
+ * A link to the public release notes. The click goes through the main process, which opens only
+ * the fixed release-notes address in the user's browser; the page itself never navigates.
+ */
+export function ReleaseNotesLink({
+  label,
+  external = false,
+  className = ''
+}: {
+  label: string
+  /** Draw the external-link glyph after the label. */
+  external?: boolean
+  className?: string
+}) {
+  return (
+    <a
+      href={RELEASE_NOTES_URL}
+      onClick={(event) => {
+        event.preventDefault()
+        void openReleaseNotes()
+      }}
+      className={`i18n-btn inline-flex items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage ${className}`}
+    >
+      {label}
+      {external && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="size-3 shrink-0"
+        >
+          <path d="M7 17 17 7M8 7h9v9" />
+        </svg>
+      )}
+    </a>
+  )
+}

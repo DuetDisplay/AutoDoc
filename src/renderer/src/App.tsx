@@ -36,6 +36,7 @@ import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { PermissionToast } from './components/PermissionToast'
 import { LowSpecMacProcessingBanner } from './components/LowSpecMacProcessingBanner'
 import { AnnouncementQueue } from './components/AnnouncementQueue'
+import { ReleaseNotesLink } from './components/ReleaseNotesLink'
 import { NotesEngineUpgradeBanner } from './components/NotesEngineUpgradeBanner'
 import { Onboarding } from './pages/Onboarding'
 import type { UpdateStatus } from '../../preload/ipc.d'
@@ -310,6 +311,12 @@ function UpdateReadyPrompt({
           </p>
         </div>
         <div className="app-banner-actions">
+          {!isInstalling && (
+            <ReleaseNotesLink
+              label={t('whatsNew.releaseNotes')}
+              className="text-[12px] font-medium text-ink-muted hover:text-ink transition-colors"
+            />
+          )}
           {!isInstalling && (
             <button
               type="button"

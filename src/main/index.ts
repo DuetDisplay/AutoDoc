@@ -4,6 +4,8 @@ import {
   isSuccessfulStarMeeting
 } from './services/github-star-prompt'
 import { registerGithubStarIpc } from './ipc/github-star-ipc'
+import { registerWhatsNewIpc } from './ipc/whats-new-ipc'
+import { WhatsNewService } from './services/whats-new'
 import { hasMeetingExportNotes } from './services/meeting-export'
 import { loadMeetingExportSnapshot } from './services/meeting-export-sources'
 import {
@@ -2304,6 +2306,13 @@ app.whenReady().then(async () => {
   })
 
   registerGithubStarIpc(githubStarPromptService, isTrustedMainWindowSender)
+  registerWhatsNewIpc(
+    new WhatsNewService(prefsStore, {
+      getPlatform: () => (isE2E ? getE2EPlatform() : process.platform)
+    }),
+    isTrustedMainWindowSender
+  )
+
   registerFeedbackPromptIpc(feedbackPromptService, {
     isTrustedSender: isTrustedMainWindowSender,
     observeForeground: () => feedbackSessionTracker.observeActive()
