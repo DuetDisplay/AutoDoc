@@ -344,6 +344,7 @@ export function CalendarPicker({
         ) : (
           <>
             <Alert
+              role="status"
               tone="info"
               title={t('settings.alertReconnectGoogleTitle')}
               body={t('settings.alertReconnectGoogleBody')}

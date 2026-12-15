@@ -396,7 +396,8 @@ describe('CalendarPicker', () => {
       {},
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
-    const alert = await screen.findByRole('alert')
+    const title = await screen.findByText('Choose more of your Google calendars')
+    const alert = title.closest('[role="status"]') as HTMLElement
     expect(alert).toHaveTextContent('Choose more of your Google calendars')
     expect(alert).toHaveTextContent(
       'Sign in to Google once more to pick which calendars AutoDoc reads, like shared or team calendars.'

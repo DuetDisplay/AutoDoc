@@ -34,9 +34,10 @@ Add a `WhatsNewRelease` at the top of `WHATS_NEW` (newest first):
 
 `calendar-picker-google` goes to `#/settings?section=calendars&picker=google`. Settings tries the
 connected Google accounts in list order and opens the "Calendars AutoDoc uses" sheet of the first
-whose calendar list can be shown right now. If there is none (no Google account, one that still has
-to reconnect, or the list is unavailable) the user is left on the Calendars section (focused),
-where the Reconnect prompt and Add buttons are. It never starts a reconnect or sign-in.
+whose calendar list can be shown right now. If none can, the first account that still needs the new
+calendar-list permission opens instead, and its sheet offers "Sign in to Google". With neither (no
+Google account, or only accounts whose list is unavailable) the user is left on the Calendars
+section (focused), where the Add buttons are. It never starts a reconnect or sign-in itself.
 
 The list is a network call, so a late answer is dropped unless it is still wanted: Settings is
 still shown, no sheet is open, no connect is running, focus is still in the Calendars section, and

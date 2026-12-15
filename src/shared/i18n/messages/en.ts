@@ -41,7 +41,6 @@ export const en = {
   'settings.addMicrosoft': 'Add Microsoft Outlook',
   'settings.connecting': 'Connecting...',
   'settings.calendarsLoading': 'Loading calendars…',
-  'settings.reconnect': 'Reconnect',
   'settings.calendarsLimit': 'You can choose up to {count} calendars.',
   'onboarding.chooseCalendarsHint': 'You can change this later in Settings.',
   // redesign P34: Settings calendars, picker sheet and onboarding

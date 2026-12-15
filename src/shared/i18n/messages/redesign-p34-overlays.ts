@@ -626,10 +626,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Nepavyko išsaugoti jūsų pasirinkimo',
     'settings.alertListUnavailableTitle': 'Tik jūsų pagrindinis kalendorius',
     'settings.alertListUnavailableBody': 'AutoDoc nemato šios paskyros kalendorių sąrašo.',
-    'settings.alertReconnectGoogleTitle': 'Pasirinkite daugiau savo Google kalendorių',
+    'settings.alertReconnectGoogleTitle': 'Pasirinkite daugiau savo „Google“ kalendorių',
     'settings.alertReconnectGoogleBody':
-      'Dar kartą prisijunkite prie Google, kad pasirinktumėte, kuriuos kalendorius skaito AutoDoc, pavyzdžiui, bendrinamus ar komandos kalendorius.',
-    'settings.signInToGoogle': 'Prisijungti prie Google',
+      'Dar kartą prisijunkite prie „Google“, kad pasirinktumėte, kuriuos kalendorius skaito AutoDoc, pavyzdžiui, bendrinamus ar komandos kalendorius.',
+    'settings.signInToGoogle': 'Prisijungti prie „Google“',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc negali perskaityti jūsų kalendorių',
     'settings.alertNoCalendarAccessBody':
       'Leiskite prieigą skiltyje Sistemos nustatymai › Privatumas ir sauga › Kalendoriai.',

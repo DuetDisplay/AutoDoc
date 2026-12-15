@@ -287,12 +287,21 @@ describe('the Google calendar picker deep link', () => {
         google('acct-b', 'b@gmail.com'),
         google('acct-c', 'c@gmail.com')
       ],
-      'calendar:list-calendars': (accountId: string): CalendarChoiceList | Promise<never> =>
+      'calendar:list-calendars': (accountId: string): CalendarChoiceList =>
+        accountId === 'acct-a' ? { status: 'unavailable' } : { status: 'needs-reconnect' }
+    })
+    render(<Settings />)
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(within(dialog).getByText('b@gmail.com')).toBeInTheDocument()
+  })
+
+  it('opens the account that needs to sign in again when an earlier one cannot be asked', async () => {
+    mock({
+      'calendar:get-accounts': [google('acct-a', 'a@gmail.com'), google('acct-b', 'b@gmail.com')],
+      'calendar:list-calendars': (accountId: string) =>
         accountId === 'acct-a'
-          ? { status: 'unavailable' }
-          : accountId === 'acct-b'
-            ? { status: 'needs-reconnect' }
-            : { status: 'needs-reconnect' }
+          ? Promise.reject(new Error('offline'))
+          : { status: 'needs-reconnect' }
     })
     render(<Settings />)
     const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
@@ -377,6 +386,39 @@ describe('the Google calendar picker deep link', () => {
       document.body.appendChild(elsewhere)
       elsewhere.focus()
       await act(async () => slow.resolve(ready))
+      await settle()
+      expect(sheet()).toBeNull()
+      expect(elsewhere).toHaveFocus()
+    })
+
+    it('does not open a sign-in offer that arrives after a sheet was opened', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      mock({
+        'calendar:get-accounts': [google('acct-a', 'a@gmail.com'), google('acct-b', 'b@gmail.com')],
+        'calendar:list-calendars': (accountId: string) =>
+          accountId === 'acct-a' ? slow.promise : ready
+      })
+      render(<Settings />)
+      await screen.findByText('b@gmail.com')
+      const rows = await screen.findAllByRole('button', { name: /calendars autodoc uses/i })
+      await act(async () => fireEvent.click(rows[1]))
+      await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      await act(async () => slow.resolve({ status: 'needs-reconnect' }))
+      await settle()
+      expect(within(sheet()!).getByText('b@gmail.com')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).not.toHaveTextContent('Choose more of your Google')
+    })
+
+    it('does not open a sign-in offer that arrives after focus left the section', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      mock({ 'calendar:list-calendars': () => slow.promise })
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      const elsewhere = document.createElement('button')
+      elsewhere.setAttribute('data-test-outside', '')
+      document.body.appendChild(elsewhere)
+      elsewhere.focus()
+      await act(async () => slow.resolve({ status: 'needs-reconnect' }))
       await settle()
       expect(sheet()).toBeNull()
       expect(elsewhere).toHaveFocus()

@@ -466,9 +466,10 @@ export function Settings() {
     if (sheetKey !== null && accountsLoaded && sheetAccount === null) closeCalendarSheet()
   }, [sheetKey, accountsLoaded, sheetAccount, closeCalendarSheet])
   // A deep link asked for a Google account's picker. Open the first Google account (in list order)
-  // whose calendar list can be shown right now. An account that still has to reconnect, or whose
-  // list is unavailable, is skipped; with none left the Calendars section stays as it is, so its
-  // Reconnect and Add buttons are what the user sees. Nothing here reconnects or starts a sign-in.
+  // whose calendar list can be shown right now. If none can, open the first account that still
+  // needs the new calendar-list permission: its sheet offers "Sign in to Google". Any other
+  // account (list unavailable, errors) is skipped; with none left the Calendars section stays as
+  // it is. Nothing here reconnects or starts a sign-in itself.
   //
   // The list is a network call and can arrive late, so the answer is only used if it is still
   // wanted: this page is still shown, no sheet is open (an Upcoming alert, a macOS notice or the

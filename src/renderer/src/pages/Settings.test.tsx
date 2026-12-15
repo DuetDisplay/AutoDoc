@@ -1376,7 +1376,7 @@ describe('Settings Windows meeting languages', () => {
     expect(screen.queryByRole('button', { name: 'Sign in to Google' })).not.toBeInTheDocument()
   })
 
-  it('keeps a failed Microsoft connect out of the Google Reconnect button', async () => {
+  it('keeps a failed Microsoft connect out of the Google sign-in button', async () => {
     const account = createCalendarAccount()
     let release!: () => void
     const gate = new Promise<void>((resolve) => {
