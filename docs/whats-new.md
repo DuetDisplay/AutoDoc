@@ -58,6 +58,9 @@ Stored in the prefs file (`autodoc-prefs.json`), written by the main process:
 - The card, Esc and any button on a row all mark the release seen. Opening the sidebar entry
   marks everything seen too. The sidebar dot shows while any release is unseen.
 - If saving fails the card closes anyway and the failure is logged.
+- The sheet and the pills only ever list releases up to the running app's version. After a
+  downgrade, or on an older build, a newer release's features are not described, even though
+  its version was already recorded as seen.
 
 The card waits while the app is recording, a meeting is current or about to start, another dialog
 is open, or the languages and appearance card is pending (it follows that card in the same launch).
@@ -68,8 +71,14 @@ It never opens during onboarding.
 `newLabel: 'settings-calendars'` puts a "New" pill beside the Calendars heading in Settings. The
 clock starts when the user is told (card or sidebar), not at install. The pill goes once Settings
 has been opened with that heading on screen, or 14 days after it was first shown, whichever is
-first (`whatsNewLabelsSeen`, `whatsNewLabelsFirstShown`). A new label needs a name in
-`WhatsNewLabel`, an entry in `WHATS_NEW_LABELS`, and a `useWhatsNewLabel` call where it is drawn.
+first.
+
+The state is kept **per item id**, not per place: `whatsNewLabelsSeen` holds the ids of items whose
+section the user reached, and `whatsNewLabelsFirstShown` maps an item id to the time it was first
+shown (for example `1.3.6-calendar-choice`). `newLabel` only says where the pill is drawn, so a
+later release can reuse `'settings-calendars'` for its own item and its pill shows, even though
+the 1.3.6 pill was long gone. A new place needs a name in `WhatsNewLabel`, an entry in
+`WHATS_NEW_LABELS`, and a `useWhatsNewLabel` call where it is drawn.
 
 ## Release notes link
 
@@ -81,7 +90,10 @@ first (`whatsNewLabelsSeen`, `whatsNewLabelsFirstShown`). A new label needs a na
 `package.json` stays at the public base version and the release workflow stamps the real one, so
 `app.getVersion()` does not name the release in development. E2E runs only read
 `AUTODOC_E2E_APP_VERSION` (for example `1.3.6`); without it an E2E run announces nothing, because
-Electron reports its own version when launched from `out/`. A real build ignores the variable.
+Electron reports its own version when launched from `out/`. A packaged build (`app.isPackaged`)
+ignores the variable and always uses `app.getVersion()`, even if `AUTODOC_E2E=1` is set.
 `e2e/whats-new.spec.ts` shows the pattern: seed `autodoc-prefs.json` with `onboardingComplete`
 and no `whatsNewSeenVersion`, launch with the variable set, and dismiss the "Connect a calendar"
-toast, which holds back announcements until it is closed.
+toast, which holds back announcements until it is closed. A test that expects nothing to be
+announced must dismiss that toast too, and wait for `whats-new:get-pending` to answer, or it
+passes whether or not the card would have shown.

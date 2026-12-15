@@ -7,14 +7,18 @@ import { WhatsNewReleases } from './WhatsNewReleases'
 import { Sheet } from './ui/Sheet'
 import { PRIMARY_BUTTON } from './ui/buttons'
 
-/** Every release for this platform, newest first, so a user can reread what the card said. */
+/**
+ * Every release for this platform, newest first, so a user can reread what the card said. The
+ * sheet opens once the list has arrived, so on every open the focus trap starts from the rows
+ * (the first button, or the first link when the content has none) and never from the footer.
+ */
 export function WhatsNewSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT()
   const [releases, setReleases] = useState<WhatsNewRelease[] | null>(null)
   useEffect(() => {
     if (!open) return
     let active = true
-    void window.electronAPI.invoke('whats-new:get-all').then(
+    void Promise.resolve(window.electronAPI.invoke('whats-new:get-all')).then(
       (value) => {
         if (active) setReleases(Array.isArray(value) ? value : [])
       },
@@ -25,6 +29,8 @@ export function WhatsNewSheet({ open, onClose }: { open: boolean; onClose: () =>
     )
     return () => {
       active = false
+      // Read the list afresh on every open, so focus always starts from loaded rows.
+      setReleases(null)
     }
   }, [open])
   const act = (target: WhatsNewActionTarget) => {
@@ -33,7 +39,7 @@ export function WhatsNewSheet({ open, onClose }: { open: boolean; onClose: () =>
   }
   return (
     <Sheet
-      open={open}
+      open={open && releases !== null}
       onClose={onClose}
       title={t('whatsNew.title')}
       action={
@@ -49,7 +55,7 @@ export function WhatsNewSheet({ open, onClose }: { open: boolean; onClose: () =>
         </>
       }
     >
-      {releases && <WhatsNewReleases releases={releases} showVersions onAction={act} />}
+      <WhatsNewReleases releases={releases ?? []} showVersions onAction={act} />
     </Sheet>
   )
 }

@@ -71,15 +71,36 @@ describe("What's new store", () => {
     expect(latest).toEqual({ pending: [], hasCard: false })
   })
 
-  it('goes to Calendars in Settings, or to Upcoming, and re-reads a hash it is already on', () => {
-    goToWhatsNewTarget('settings-calendars')
-    expect(window.location.hash).toBe('#/settings?section=calendars')
-    const changed = vi.fn()
-    window.addEventListener('hashchange', changed)
-    goToWhatsNewTarget('settings-calendars')
-    expect(changed).toHaveBeenCalledTimes(1)
-    window.removeEventListener('hashchange', changed)
-    goToWhatsNewTarget('upcoming')
-    expect(window.location.hash).toBe('#/')
+  it('goes to Calendars in Settings, or to Upcoming, after the card or sheet has closed', () => {
+    vi.useFakeTimers()
+    try {
+      goToWhatsNewTarget('settings-calendars')
+      expect(window.location.hash).toBe('#/')
+      vi.runAllTimers()
+      expect(window.location.hash).toBe('#/settings?section=calendars')
+      goToWhatsNewTarget('upcoming')
+      vi.runAllTimers()
+      expect(window.location.hash).toBe('#/')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('re-reads a hash it is already on, only after the sheet has closed', async () => {
+    window.location.hash = '#/settings?section=calendars'
+    // Let jsdom deliver the hashchange for the assignment above before counting.
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    vi.useFakeTimers()
+    try {
+      const changed = vi.fn()
+      window.addEventListener('hashchange', changed)
+      goToWhatsNewTarget('settings-calendars')
+      expect(changed).not.toHaveBeenCalled()
+      vi.runAllTimers()
+      expect(changed).toHaveBeenCalledTimes(1)
+      window.removeEventListener('hashchange', changed)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

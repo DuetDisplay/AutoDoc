@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import {
 } from './helpers/electron-app'
 import { setContentSize, setUi, settleLayout } from './helpers/ui-layout'
 import type { UiLanguageCode } from '../src/shared/ui-language'
+import { translate } from '../src/shared/i18n'
 
 // "What's new": the card an upgrading user sees once, the sidebar entry that reopens it, and the
 // "New" pill beside Calendars in Settings. package.json stays at the public base version, so the
@@ -64,17 +65,44 @@ const scenarioFor = (platform: 'darwin' | 'win32') => ({
   permissions: { microphone: true, screen: true }
 })
 
-async function launch(userDataDir: string, platform: 'darwin' | 'win32') {
-  const session = await relaunchIsolatedE2EApp(userDataDir, scenarioFor(platform), RELEASE_ENV)
-  const page = await session.electronApp.firstWindow()
-  await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
-  // With no calendar connected the app shows a "Connect a calendar" toast, and announcements
-  // wait for it. Dismiss it, as a user would, so the cases below test the card and not the toast.
+/**
+ * With no calendar connected the app shows a "Connect a calendar" toast, and announcements wait
+ * for it. Dismiss it, as a user would, so the cases below test the card and not the toast. The
+ * toast arrives after the calendar status is read, so wait for it rather than look once.
+ */
+async function dismissConnectToast(page: Page) {
   await page
     .getByTitle('Dismiss', { exact: true })
-    .click({ timeout: 3000 })
+    .click({ timeout: 8000 })
     .catch(() => {})
+}
+
+async function launch(
+  userDataDir: string,
+  platform: 'darwin' | 'win32',
+  env: Record<string, string> = RELEASE_ENV
+) {
+  const session = await relaunchIsolatedE2EApp(userDataDir, scenarioFor(platform), env)
+  const page = await session.electronApp.firstWindow()
+  await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
+  await dismissConnectToast(page)
   return { ...session, page }
+}
+
+/**
+ * Nothing is announced: the main process says so (so the answer is in, not still pending), and
+ * only then is the screen checked for a card, any dialog and the sidebar dot. The toast is out of
+ * the way first, so a card that was going to show has had every chance to.
+ */
+async function expectNothingAnnounced(page: Page) {
+  await dismissConnectToast(page)
+  await expect
+    .poll(() => page.evaluate(() => window.electronAPI.invoke('whats-new:get-pending')))
+    .toEqual({ releases: [], hasCard: false })
+  await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
+  await expect(entry(page)).toHaveAccessibleName("What's new")
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+  await expect(entry(page).locator('.bg-sage')).toHaveCount(0)
 }
 
 async function restart(
@@ -138,6 +166,8 @@ for (const platform of ['darwin', 'win32'] as const) {
           await expect(sheet.getByRole('heading', { name: 'AutoDoc 1.3.6' })).toBeVisible()
           expect(await rowTitles(sheet.locator('[data-whats-new-release]'))).toEqual(ROWS[platform])
           await expect(sheet.getByRole('link', { name: 'All release notes' })).toBeVisible()
+          // Focus starts in the rows on every open, not on the footer link.
+          await expect(sheet.getByRole('button', { name: 'Choose calendars' })).toBeFocused()
           await bringMainWindowForward(session.electronApp, page)
           await sheet.screenshot({
             animations: 'disabled',
@@ -161,6 +191,7 @@ for (const platform of ['darwin', 'win32'] as const) {
         await card(page).getByRole('button', { name: 'Choose calendars' }).click()
         await expect(page.locator('dialog[open]')).toHaveCount(0)
         await expect(page).toHaveURL(/#\/settings\?section=calendars$/)
+        await expect(page.getByRole('group', { name: 'Calendars', exact: true })).toBeFocused()
         const heading = page.getByRole('heading', { name: 'Calendars', exact: true })
         await expect(heading).toBeVisible()
         await expect(heading.locator('xpath=..').locator('[data-new-pill]')).toHaveText('New')
@@ -181,8 +212,8 @@ for (const platform of ['darwin', 'win32'] as const) {
         await expect(heading.locator('xpath=..').locator('[data-new-pill]')).toHaveCount(0)
         const saved = JSON.parse(readFileSync(path.join(dir, 'autodoc-prefs.json'), 'utf8'))
         expect(saved.whatsNewSeenVersion).toBe('1.3.6')
-        expect(saved.whatsNewLabelsSeen).toEqual(['settings-calendars'])
-        expect(typeof saved.whatsNewLabelsFirstShown['settings-calendars']).toBe('number')
+        expect(saved.whatsNewLabelsSeen).toEqual(['1.3.6-calendar-choice'])
+        expect(typeof saved.whatsNewLabelsFirstShown['1.3.6-calendar-choice']).toBe('number')
 
         session = await restart(session, platform)
         page = session.page
@@ -218,47 +249,31 @@ for (const platform of ['darwin', 'win32'] as const) {
 
     test('a profile at the current release gets neither card nor dot, and a patch release adds nothing', async () => {
       const dir = upgradedProfile('1.3.6')
-      const session = await launch(dir, platform)
+      let session = await launch(dir, platform)
       try {
-        const { page } = session
-        await expect(entry(page)).toHaveAccessibleName("What's new")
-        await expect(page.locator('dialog[open]')).toHaveCount(0)
+        await expectNothingAnnounced(session.page)
         await closeE2EAppKeepingUserData(session.electronApp, dir)
         // 1.3.7 has no entry of its own.
-        const patch = await relaunchIsolatedE2EApp(dir, scenarioFor(platform), {
-          ...RELEASE_ENV,
-          AUTODOC_E2E_APP_VERSION: '1.3.7'
-        })
-        const patchPage = await patch.electronApp.firstWindow()
-        await expect(
-          patchPage.getByRole('heading', { name: 'Upcoming', exact: true })
-        ).toBeVisible()
-        await expect(entry(patchPage)).toHaveAccessibleName("What's new")
-        await expect(patchPage.locator('dialog[open]')).toHaveCount(0)
-        session.electronApp = patch.electronApp
+        session = await launch(dir, platform, { ...RELEASE_ENV, AUTODOC_E2E_APP_VERSION: '1.3.7' })
+        await expectNothingAnnounced(session.page)
       } finally {
         await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
         removeE2EUserDataDir(dir)
       }
     })
 
-    test('the card fits the smallest window, light and dark, in English and German', async () => {
+    test('the card, sheet, sidebar entry and update banner fit the smallest window, in English and German', async () => {
       const dir = upgradedProfile()
       const session = await launch(dir, platform)
       try {
         const { page, electronApp } = session
         await expect(card(page)).toBeVisible()
-        for (const [language, theme] of [
+        const cases: [UiLanguageCode, 'light' | 'dark'][] = [
           ['en', 'light'],
           ['de', 'dark']
-        ] as [UiLanguageCode, 'light' | 'dark'][]) {
-          await setContentSize(electronApp, page, 800, 600, 1)
-          await setUi(page, language, theme)
-          await settleLayout(page)
-          await bringMainWindowForward(electronApp, page)
-          const dialog = page.locator('dialog[data-announcement="whats-new"]')
-          await expect(dialog).toBeVisible()
-          const overflow = await dialog.evaluate((element) => {
+        ]
+        const fit = async (scope: Locator, label: string) => {
+          const overflow = await scope.evaluate((element) => {
             const wide = Array.from(element.querySelectorAll<HTMLElement>('*')).filter(
               (child) => child.scrollWidth > child.clientWidth + 1 && child.clientWidth > 0
             )
@@ -270,15 +285,67 @@ for (const platform of ['darwin', 'win32'] as const) {
               wide: wide.map((child) => (child.textContent ?? '').trim().slice(0, 40))
             }
           })
-          expect(overflow, `${language} ${theme}`).toEqual({
-            sideways: 0,
-            outside: false,
-            wide: []
-          })
+          expect(overflow, label).toEqual({ sideways: 0, outside: false, wide: [] })
+        }
+        const prepare = async (language: UiLanguageCode, theme: 'light' | 'dark') => {
+          await setContentSize(electronApp, page, 800, 600, 1)
+          await setUi(page, language, theme)
+          await settleLayout(page)
+          await bringMainWindowForward(electronApp, page)
+        }
+
+        for (const [language, theme] of cases) {
+          await prepare(language, theme)
+          const dialog = page.locator('dialog[data-announcement="whats-new"]')
+          await expect(dialog).toBeVisible()
+          await fit(dialog, `card ${language} ${theme}`)
           await dialog.screenshot({
             animations: 'disabled',
             path: path.join(SHOTS, `card-800-${language}-${theme}-${platform}.png`)
           })
+        }
+
+        // Once the card is dismissed the entry, the sheet it reopens and the update banner remain.
+        await setUi(page, 'en', 'light')
+        await page.evaluate(() => window.electronAPI.invoke('whats-new:mark-seen'))
+        await page.reload()
+        await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
+        await dismissConnectToast(page)
+        await expect(page.locator('dialog[open]')).toHaveCount(0)
+        await electronApp.evaluate(({ BrowserWindow }) => {
+          for (const window of BrowserWindow.getAllWindows())
+            window.webContents.send('updater:status', { state: 'downloaded', version: '1.3.7' })
+        })
+        for (const [language, theme] of cases) {
+          await prepare(language, theme)
+          const localEntry = page.getByRole('button', {
+            name: new RegExp(`^${translate(language, 'nav.whatsNew')}`)
+          })
+          // The sidebar entry must stay inside the sidebar, whatever its label's length.
+          const inSidebar = await localEntry.evaluate((element) => {
+            const box = element.getBoundingClientRect()
+            const bar = element.closest('aside, nav')?.getBoundingClientRect()
+            return {
+              sideways: element.scrollWidth - element.clientWidth,
+              inside: !bar || box.right <= bar.right + 1
+            }
+          })
+          expect(inSidebar, `entry ${language} ${theme}`).toEqual({ sideways: 0, inside: true })
+          const banner = page.locator('.app-banner')
+          await expect(banner).toBeVisible()
+          await fit(banner, `banner ${language} ${theme}`)
+          await localEntry.click()
+          const sheet = page
+            .getByRole('dialog')
+            .filter({ has: page.locator('[data-whats-new-release]') })
+          await expect(sheet).toBeVisible()
+          await fit(sheet, `sheet ${language} ${theme}`)
+          await sheet.screenshot({
+            animations: 'disabled',
+            path: path.join(SHOTS, `sheet-800-${language}-${theme}-${platform}.png`)
+          })
+          await page.keyboard.press('Escape')
+          await expect(sheet).toHaveCount(0)
         }
       } finally {
         await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
@@ -308,15 +375,7 @@ test.describe("What's new for a new install", () => {
           .whatsNewSeenVersion
       ).toBe('1.3.6')
       await completeOnboarding(page)
-      await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
-      await expect(entry(page)).toHaveAccessibleName("What's new")
-      await expect(page.locator('dialog[open]')).toHaveCount(0)
-      expect(await page.evaluate(() => window.electronAPI.invoke('whats-new:get-pending'))).toEqual(
-        {
-          releases: [],
-          hasCard: false
-        }
-      )
+      await expectNothingAnnounced(page)
       // Nothing to flag in Settings either.
       await page.getByRole('link', { name: 'Settings', exact: true }).click()
       const heading = page.getByRole('heading', { name: 'Calendars', exact: true })

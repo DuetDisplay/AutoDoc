@@ -29,7 +29,8 @@ interface PrefsSchema {
   // that was already onboarded before this existed, which counts as "has not seen the latest".
   whatsNewSeenVersion?: string
   whatsNewLabelsSeen?: string[]
-  // When each in-context "New" pill was first shown (ms since epoch), for its 14-day expiry.
+  // "New" pills are tracked per item id (e.g. '1.3.6-calendar-choice'): the ids the user has
+  // reached, and when each was first shown (ms since epoch) for the 14-day expiry.
   whatsNewLabelsFirstShown?: Record<string, number>
   onboardingComplete: boolean
   onboardingLanguageConfirmed: boolean
@@ -184,9 +185,9 @@ export class PrefsStore {
     return Array.isArray(seen) ? seen.filter((label) => typeof label === 'string') : []
   }
 
-  markWhatsNewLabelSeen(label: string): void {
+  markWhatsNewLabelSeen(itemId: string): void {
     const seen = this.getWhatsNewLabelsSeen()
-    if (!seen.includes(label)) this.store.set('whatsNewLabelsSeen', [...seen, label])
+    if (!seen.includes(itemId)) this.store.set('whatsNewLabelsSeen', [...seen, itemId])
   }
 
   getWhatsNewLabelsFirstShown(): Record<string, number> {
@@ -197,11 +198,11 @@ export class PrefsStore {
     )
   }
 
-  /** Records when a pill first appeared; later calls keep the original time. */
-  recordWhatsNewLabelShown(label: string, at: number): void {
+  /** Records when an item's pill first appeared; later calls keep the original time. */
+  recordWhatsNewLabelShown(itemId: string, at: number): void {
     const shown = this.getWhatsNewLabelsFirstShown()
-    if (label in shown) return
-    this.store.set('whatsNewLabelsFirstShown', { ...shown, [label]: at })
+    if (itemId in shown) return
+    this.store.set('whatsNewLabelsFirstShown', { ...shown, [itemId]: at })
   }
 
   // Shown on the first open of Ask AI, new installs included. Test runs skip it like the others.

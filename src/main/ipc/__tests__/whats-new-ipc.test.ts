@@ -20,7 +20,9 @@ describe('What is new IPC', () => {
     getPending: vi.fn(() => ({ releases: [{ version: '1.3.6' }], hasCard: true })),
     getAll: vi.fn(() => [{ version: '1.3.6' }]),
     markSeen: vi.fn(),
-    getVisibleLabels: vi.fn(() => ['settings-calendars']),
+    getVisibleLabels: vi.fn(() => [
+      { itemId: '1.3.6-calendar-choice', label: 'settings-calendars' }
+    ]),
     markLabelSeen: vi.fn()
   }
   const openExternal = vi.fn().mockResolvedValue(undefined)
@@ -37,11 +39,13 @@ describe('What is new IPC', () => {
       hasCard: true
     })
     expect(handlers.get('whats-new:get-all')!(trusted)).toEqual([{ version: '1.3.6' }])
-    expect(handlers.get('whats-new:get-labels')!(trusted)).toEqual(['settings-calendars'])
+    expect(handlers.get('whats-new:get-labels')!(trusted)).toEqual([
+      { itemId: '1.3.6-calendar-choice', label: 'settings-calendars' }
+    ])
     handlers.get('whats-new:mark-seen')!(trusted)
     expect(service.markSeen).toHaveBeenCalledTimes(1)
-    handlers.get('whats-new:mark-label-seen')!(trusted, 'settings-calendars')
-    expect(service.markLabelSeen).toHaveBeenCalledWith('settings-calendars')
+    handlers.get('whats-new:mark-label-seen')!(trusted, '1.3.6-calendar-choice')
+    expect(service.markLabelSeen).toHaveBeenCalledWith('1.3.6-calendar-choice')
   })
 
   it('tells any other sender that nothing is new, and changes nothing', async () => {
@@ -52,7 +56,7 @@ describe('What is new IPC', () => {
     expect(handlers.get('whats-new:get-all')!(untrusted)).toEqual([])
     expect(handlers.get('whats-new:get-labels')!(untrusted)).toEqual([])
     handlers.get('whats-new:mark-seen')!(untrusted)
-    handlers.get('whats-new:mark-label-seen')!(untrusted, 'settings-calendars')
+    handlers.get('whats-new:mark-label-seen')!(untrusted, '1.3.6-calendar-choice')
     expect(await handlers.get('whats-new:open-release-notes')!(untrusted)).toBe(false)
     expect(service.markSeen).not.toHaveBeenCalled()
     expect(service.markLabelSeen).not.toHaveBeenCalled()

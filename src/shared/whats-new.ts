@@ -152,6 +152,15 @@ export interface WhatsNewPending {
   hasCard: boolean
 }
 
+/**
+ * A "New" pill that is currently due: the item that announced it and the place it is drawn.
+ * State is kept per item, so a later release may reuse the same place for its own feature.
+ */
+export interface WhatsNewVisibleLabel {
+  itemId: string
+  label: WhatsNewLabel
+}
+
 export const WHATS_NEW_LABELS: readonly WhatsNewLabel[] = ['settings-calendars']
 
 export function isWhatsNewLabel(value: unknown): value is WhatsNewLabel {

@@ -58,7 +58,10 @@ describe('Settings "New" pill beside Calendars', () => {
   })
 
   it('shows a text pill, and counts the section as reached once it is on screen', async () => {
-    const api = installMockElectronApi({ ...base, 'whats-new:get-labels': ['settings-calendars'] })
+    const api = installMockElectronApi({
+      ...base,
+      'whats-new:get-labels': [{ itemId: '1.3.6-calendar-choice', label: 'settings-calendars' }]
+    })
     render(<Settings />)
     await screen.findByRole('heading', { name: 'Calendars' })
     await waitFor(() => expect(pill()).not.toBeNull())
@@ -68,18 +71,21 @@ describe('Settings "New" pill beside Calendars', () => {
     await act(async () => observers.forEach((notify) => notify([{ isIntersecting: false }])))
     expect(api.invoke).not.toHaveBeenCalledWith('whats-new:mark-label-seen', expect.anything())
     await act(async () => observers.forEach((notify) => notify([{ isIntersecting: true }])))
-    expect(api.invoke).toHaveBeenCalledWith('whats-new:mark-label-seen', 'settings-calendars')
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:mark-label-seen', '1.3.6-calendar-choice')
     // It stays for this visit.
     expect(pill()).not.toBeNull()
   })
 
   it('scrolls to the section when asked for it', async () => {
     window.location.hash = '#/settings?section=calendars'
-    installMockElectronApi({ ...base, 'whats-new:get-labels': ['settings-calendars'] })
+    installMockElectronApi({
+      ...base,
+      'whats-new:get-labels': [{ itemId: '1.3.6-calendar-choice', label: 'settings-calendars' }]
+    })
     render(<Settings />)
     await screen.findByRole('heading', { name: 'Calendars' })
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
-    const section = heading().closest('[tabindex="-1"]')
+    const section = screen.getByRole('group', { name: 'Calendars' })
     expect(section).toHaveFocus()
   })
 

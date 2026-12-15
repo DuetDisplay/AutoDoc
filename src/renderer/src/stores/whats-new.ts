@@ -74,16 +74,23 @@ export async function openReleaseNotes(): Promise<boolean> {
   }
 }
 
-/** Takes the user where an item's button points. Settings scrolls itself to the Calendars section. */
+/**
+ * Takes the user where an item's button points. Settings scrolls and focuses the Calendars
+ * section itself when it sees the hash. The move waits one tick so the card or sheet the button
+ * was in has closed first: a closing dialog gives focus back to where it came from, and an open
+ * sheet traps focus, and either would pull focus off the section we are going to.
+ */
 export function goToWhatsNewTarget(target: WhatsNewActionTarget): void {
   const hash =
     target === 'upcoming' ? `#${ROUTES.upcoming}` : `#${ROUTES.settings}?section=calendars`
-  if (window.location.hash === hash) {
-    // Already there: assigning the same hash fires nothing, so nudge the page to look again.
-    window.dispatchEvent(new HashChangeEvent('hashchange'))
-    return
-  }
-  window.location.hash = hash
+  window.setTimeout(() => {
+    if (window.location.hash === hash) {
+      // Already there: assigning the same hash fires nothing, so nudge the page to look again.
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      return
+    }
+    window.location.hash = hash
+  }, 0)
 }
 
 /** Test seam: forget what was loaded so the next hook asks again. */

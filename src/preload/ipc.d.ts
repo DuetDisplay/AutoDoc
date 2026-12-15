@@ -68,7 +68,7 @@ import type {
   VideoStatus
 } from '../shared/types'
 import type { AppearanceMode } from '../shared/appearance'
-import type { WhatsNewLabel, WhatsNewPending, WhatsNewRelease } from '../shared/whats-new'
+import type { WhatsNewPending, WhatsNewRelease, WhatsNewVisibleLabel } from '../shared/whats-new'
 import type {
   MeetingLanguageAvailability,
   MeetingLanguageCode,
@@ -180,7 +180,7 @@ export interface IpcInvokeEvents {
   'whats-new:get-all': []
   'whats-new:mark-seen': []
   'whats-new:get-labels': []
-  'whats-new:mark-label-seen': [label: WhatsNewLabel]
+  'whats-new:mark-label-seen': [itemId: string]
   'whats-new:open-release-notes': []
   'feedback:observe-foreground': []
   'feedback:reserve-prompt': [surface: FeedbackPromptSurface]
@@ -412,7 +412,7 @@ export interface IpcInvokeReturns {
   'whats-new:get-pending': WhatsNewPending
   'whats-new:get-all': WhatsNewRelease[]
   'whats-new:mark-seen': void
-  'whats-new:get-labels': WhatsNewLabel[]
+  'whats-new:get-labels': WhatsNewVisibleLabel[]
   'whats-new:mark-label-seen': void
   'whats-new:open-release-notes': boolean
   'feedback:observe-foreground': void

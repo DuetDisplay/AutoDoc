@@ -5,11 +5,10 @@ import {
   WHATS_NEW_LABEL_LIFETIME_MS,
   baseVersion,
   compareVersions,
-  isWhatsNewLabel,
   releasesFor,
   unseenReleases,
-  type WhatsNewLabel,
   type WhatsNewPending,
+  type WhatsNewVisibleLabel,
   type WhatsNewRelease
 } from '../../shared/whats-new'
 
@@ -20,11 +19,12 @@ import {
  * E2E runs launch the compiled app from out/, where Electron cannot find package.json and
  * app.getVersion() is Electron's own version (a number far above any release). So an E2E run
  * announces nothing unless the test names a version with AUTODOC_E2E_APP_VERSION, which stands in
- * for a release without building one. Both rules apply to E2E runs only; a real build always
- * reports its own version and never reads the variable.
+ * for a release without building one. Both rules apply to unpackaged E2E runs only; a packaged
+ * build always reports its own version and never reads the variable.
  */
 export function whatsNewAppVersion(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.AUTODOC_E2E === '1') {
+  // A packaged build always reports its own version, whatever the environment says.
+  if (env.AUTODOC_E2E === '1' && !app.isPackaged) {
     const override = env.AUTODOC_E2E_APP_VERSION?.trim()
     return override && baseVersion(override) ? override : '0.0.0'
   }
@@ -55,9 +55,17 @@ export class WhatsNewService {
     this.releases = options.releases ?? WHATS_NEW
   }
 
-  /** Every release for this platform, newest first, for the sheet that reopens them. */
+  /**
+   * Every release for this platform that this build has, newest first, for the sheet that
+   * reopens them. A release newer than the running app (a downgrade, an older build) is left
+   * out: it would list features the user does not have.
+   */
   getAll(): WhatsNewRelease[] {
-    return releasesFor(this.getPlatform(), this.releases)
+    const current = baseVersion(this.getAppVersion())
+    if (!current) return []
+    return releasesFor(this.getPlatform(), this.releases).filter(
+      (release) => compareVersions(release.version, current) <= 0
+    )
   }
 
   getPending(): WhatsNewPending {
@@ -79,7 +87,7 @@ export class WhatsNewService {
     // The "New" pills start their clock when the user is told about the feature, not before.
     for (const release of this.getPending().releases) {
       for (const item of release.items) {
-        if (item.newLabel) this.prefs.recordWhatsNewLabelShown(item.newLabel, this.now())
+        if (item.newLabel) this.prefs.recordWhatsNewLabelShown(item.id, this.now())
       }
     }
     const seen = this.prefs.getWhatsNewSeenVersion()
@@ -89,26 +97,32 @@ export class WhatsNewService {
     }
   }
 
-  /** Pills to show now: announced, not yet reached by the user, and younger than 14 days. */
-  getVisibleLabels(): WhatsNewLabel[] {
+  /**
+   * Pills to show now: announced, not yet reached by the user, and younger than 14 days. State is
+   * kept per item id, not per place, so a later release can reuse a place for a new feature.
+   */
+  getVisibleLabels(): WhatsNewVisibleLabel[] {
     const shown = this.prefs.getWhatsNewLabelsFirstShown()
     const seen = new Set(this.prefs.getWhatsNewLabelsSeen())
-    const available = new Set(
-      this.getAll().flatMap((release) => release.items.flatMap((item) => item.newLabel ?? []))
-    )
     const now = this.now()
-    return Object.entries(shown)
-      .filter(
-        ([label, at]) =>
-          isWhatsNewLabel(label) &&
-          available.has(label) &&
-          !seen.has(label) &&
-          now - at < WHATS_NEW_LABEL_LIFETIME_MS
+    return this.getAll().flatMap((release) =>
+      release.items.flatMap((item) =>
+        item.newLabel &&
+        item.id in shown &&
+        !seen.has(item.id) &&
+        now - shown[item.id] < WHATS_NEW_LABEL_LIFETIME_MS
+          ? [{ itemId: item.id, label: item.newLabel }]
+          : []
       )
-      .map(([label]) => label as WhatsNewLabel)
+    )
   }
 
-  markLabelSeen(label: unknown): void {
-    if (isWhatsNewLabel(label)) this.prefs.markWhatsNewLabelSeen(label)
+  /** The user reached the place a pill was drawn. Only an item that has a pill can be marked. */
+  markLabelSeen(itemId: unknown): void {
+    if (typeof itemId !== 'string') return
+    const known = this.releases.some((release) =>
+      release.items.some((item) => item.id === itemId && item.newLabel)
+    )
+    if (known) this.prefs.markWhatsNewLabelSeen(itemId)
   }
 }

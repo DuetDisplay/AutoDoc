@@ -168,12 +168,12 @@ describe('PrefsStore', () => {
     })
 
     it('remembers which pills were reached, and when each was first shown', () => {
-      store.markWhatsNewLabelSeen('settings-calendars')
-      store.markWhatsNewLabelSeen('settings-calendars')
-      expect(store.getWhatsNewLabelsSeen()).toEqual(['settings-calendars'])
-      store.recordWhatsNewLabelShown('settings-calendars', 100)
-      store.recordWhatsNewLabelShown('settings-calendars', 200)
-      expect(store.getWhatsNewLabelsFirstShown()).toEqual({ 'settings-calendars': 100 })
+      store.markWhatsNewLabelSeen('1.3.6-calendar-choice')
+      store.markWhatsNewLabelSeen('1.3.6-calendar-choice')
+      expect(store.getWhatsNewLabelsSeen()).toEqual(['1.3.6-calendar-choice'])
+      store.recordWhatsNewLabelShown('1.3.6-calendar-choice', 100)
+      store.recordWhatsNewLabelShown('1.3.6-calendar-choice', 200)
+      expect(store.getWhatsNewLabelsFirstShown()).toEqual({ '1.3.6-calendar-choice': 100 })
     })
 
     it('ignores damaged saved values', () => {

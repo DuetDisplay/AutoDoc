@@ -97,7 +97,21 @@ describe("Sidebar What's new entry", () => {
       fireEvent.click(await within(sheet).findByRole('button', { name: 'Choose calendars' }))
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(window.location.hash).toBe('#/settings?section=calendars')
+    await waitFor(() => expect(window.location.hash).toBe('#/settings?section=calendars'))
+  })
+
+  it('opens only once the rows are loaded, so focus starts in the content, not the footer', async () => {
+    await renderSidebar()
+    await act(async () => fireEvent.click(entry()))
+    const sheet = await screen.findByRole('dialog')
+    // The rows are already there on the first open, and focus is on the first of them.
+    const first = within(sheet).getByRole('button', { name: 'Choose calendars' })
+    expect(first).toBeInTheDocument()
+    expect(sheet).toContainElement(document.activeElement as HTMLElement)
+    expect(document.activeElement).not.toBe(
+      within(sheet).getByRole('link', { name: 'All release notes' })
+    )
+    expect(document.activeElement).not.toBe(within(sheet).getByRole('button', { name: 'Done' }))
   })
 
   it('opens the release notes through the app', async () => {

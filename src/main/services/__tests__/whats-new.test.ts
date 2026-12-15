@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ app: { getVersion: () => '1.3.0' } }))
+const appState = vi.hoisted(() => ({ isPackaged: false }))
+vi.mock('electron', () => ({
+  app: {
+    getVersion: () => '1.3.0',
+    get isPackaged() {
+      return appState.isPackaged
+    }
+  }
+}))
 
 import { WhatsNewService, whatsNewAppVersion } from '../whats-new'
 import { WHATS_NEW_LABEL_LIFETIME_MS, type WhatsNewRelease } from '../../../shared/whats-new'
@@ -55,6 +63,16 @@ const releases: WhatsNewRelease[] = [
 ].sort((a, b) => (a.version < b.version ? 1 : -1)) as WhatsNewRelease[]
 
 describe('whatsNewAppVersion', () => {
+  beforeEach(() => {
+    appState.isPackaged = false
+  })
+
+  it('always uses the app version in a packaged build, whatever the environment says', () => {
+    appState.isPackaged = true
+    expect(whatsNewAppVersion({ AUTODOC_E2E: '1', AUTODOC_E2E_APP_VERSION: '1.3.6' })).toBe('1.3.0')
+    expect(whatsNewAppVersion({ AUTODOC_E2E: '1' })).toBe('1.3.0')
+  })
+
   it('uses the app version, and ignores the override outside E2E runs', () => {
     expect(whatsNewAppVersion({})).toBe('1.3.0')
     expect(whatsNewAppVersion({ AUTODOC_E2E_APP_VERSION: '1.3.6' })).toBe('1.3.0')
@@ -158,6 +176,17 @@ describe('WhatsNewService', () => {
     expect(prefs.firstShown).toEqual({})
   })
 
+  it('leaves releases newer than the running app out of the sheet and the pills', () => {
+    prefs.seen = '1.4.0'
+    version = '1.3.6'
+    const s = service()
+    expect(s.getAll().map((r) => r.version)).toEqual(['1.3.6'])
+    s.markSeen()
+    version = '1.2.0'
+    expect(service().getAll()).toEqual([])
+    expect(service().getVisibleLabels()).toEqual([])
+  })
+
   it('lists every release for the platform for the sheet, seen or not', () => {
     prefs.seen = '1.4.0'
     version = '1.4.0'
@@ -173,8 +202,8 @@ describe('WhatsNewService', () => {
       const s = service()
       expect(s.getVisibleLabels()).toEqual([])
       s.markSeen()
-      expect(prefs.firstShown).toEqual({ 'settings-calendars': now })
-      expect(s.getVisibleLabels()).toEqual(['settings-calendars'])
+      expect(prefs.firstShown).toEqual({ '1.3.6-a': now })
+      expect(s.getVisibleLabels()).toEqual([{ itemId: '1.3.6-a', label: 'settings-calendars' }])
     })
 
     it('never appear for a profile that was already at the release (a new install)', () => {
@@ -187,7 +216,7 @@ describe('WhatsNewService', () => {
     it('go once the user has reached the section', () => {
       const s = service()
       s.markSeen()
-      s.markLabelSeen('settings-calendars')
+      s.markLabelSeen('1.3.6-a')
       expect(s.getVisibleLabels()).toEqual([])
     })
 
@@ -195,7 +224,7 @@ describe('WhatsNewService', () => {
       const s = service()
       s.markSeen()
       now += WHATS_NEW_LABEL_LIFETIME_MS - 1
-      expect(s.getVisibleLabels()).toEqual(['settings-calendars'])
+      expect(s.getVisibleLabels()).toEqual([{ itemId: '1.3.6-a', label: 'settings-calendars' }])
       now += 1
       expect(s.getVisibleLabels()).toEqual([])
     })
@@ -207,12 +236,46 @@ describe('WhatsNewService', () => {
       now += 1000
       prefs.seen = null
       s.markSeen()
-      expect(prefs.firstShown['settings-calendars']).toBe(first)
+      expect(prefs.firstShown['1.3.6-a']).toBe(first)
     })
 
-    it('ignore a label the app does not know', () => {
+    it('ignore an item the app does not know, or one without a pill', () => {
       service().markLabelSeen('something-else')
+      service().markLabelSeen('1.3.6-mac')
+      service().markLabelSeen(42)
       expect(prefs.labelsSeen).toEqual([])
+    })
+
+    it('are tracked per item, so a later release can reuse the place for a new feature', () => {
+      const reuse: WhatsNewRelease[] = [
+        {
+          version: '1.5.0',
+          prompt: 'card',
+          items: [
+            {
+              id: '1.5.0-b',
+              icon: 'calendar',
+              titleKey: 'nav.upcoming',
+              bodyKey: 'nav.upcoming',
+              newLabel: 'settings-calendars'
+            }
+          ]
+        },
+        ...releases
+      ]
+      prefs.labelsSeen = ['1.3.6-a']
+      prefs.firstShown = { '1.3.6-a': now }
+      version = '1.5.0'
+      prefs.seen = '1.3.6'
+      const s = new WhatsNewService(prefs as unknown as PrefsStore, {
+        getAppVersion: () => version,
+        getPlatform: () => platform,
+        now: () => now,
+        releases: reuse
+      })
+      expect(s.getVisibleLabels()).toEqual([])
+      s.markSeen()
+      expect(s.getVisibleLabels()).toEqual([{ itemId: '1.5.0-b', label: 'settings-calendars' }])
     })
   })
 })

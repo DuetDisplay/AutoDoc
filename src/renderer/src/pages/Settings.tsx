@@ -2,7 +2,7 @@ import { updateInstallBlockMessage } from '../services/update-install-status'
 import { AUTODOC_GITHUB_URL } from '../../../shared/constants'
 import type { MessageKey } from '../../../shared/i18n'
 import { meetingLanguageName } from '../services/meeting-language-name'
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, useId } from 'react'
 import { CALENDAR_CONNECT_BUTTON_CLASS } from '../components/ConnectCalendar'
 import { PageHeader } from '../components/PageHeader'
 import { SpeechLicenses } from '../components/SpeechLicenses'
@@ -126,6 +126,7 @@ export function Settings() {
   const [uiLanguageOffer, setUiLanguageOffer] = useState<MeetingLanguageCode | null>(null)
   const meetingLanguageSection = useRef<HTMLDivElement>(null)
   const calendarsSection = useRef<HTMLDivElement>(null)
+  const calendarsHeadingId = useId()
   const calendarsNew = useWhatsNewLabel<HTMLDivElement>('settings-calendars')
   useEffect(() => {
     const focusLanguage = () => {
@@ -640,9 +641,17 @@ export function Settings() {
               />
             </div>
           </div>
-          <div ref={calendarsSection} tabIndex={-1} className="scroll-mt-4 outline-none">
+          <div
+            ref={calendarsSection}
+            tabIndex={-1}
+            role="group"
+            aria-labelledby={calendarsHeadingId}
+            className="scroll-mt-4 outline-none"
+          >
             <div ref={calendarsNew.targetRef} className="mb-2 flex flex-wrap items-center gap-2">
-              <h3 className="text-[13px] font-semibold text-ink">{t('settings.calendars')}</h3>
+              <h3 id={calendarsHeadingId} className="text-[13px] font-semibold text-ink">
+                {t('settings.calendars')}
+              </h3>
               {calendarsNew.visible && <NewPill />}
             </div>
 
