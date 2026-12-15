@@ -349,7 +349,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Täydellinen muutoshistoria GitHubissa',
     'whatsNew.releaseNotes': 'Julkaisutiedot',
     'whatsNew.openUpcoming': 'Avaa Tulevat',
-    'whatsNew.contributedBy': 'Kehittänyt {name}',
+    'whatsNew.contributedBy': 'Tekijä: {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Valitse kalenterisi',
     'whatsNew.v136CalendarChoiceBody':
       'Valitse, mistä Google-kalentereista AutoDoc lukee kokouksesi.',
