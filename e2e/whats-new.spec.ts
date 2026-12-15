@@ -281,26 +281,45 @@ for (const platform of ['darwin', 'win32'] as const) {
         await picker.getByRole('button', { name: 'Done' }).click()
         await expect(picker).toHaveCount(0)
         await expect(page.getByRole('button', { name: /calendars autodoc uses/i })).toBeFocused()
+
+        // Asked for again while already in Settings (from the sidebar sheet): it opens again,
+        // without adding a step to Back.
+        const steps = await page.evaluate(() => history.length)
+        await entry(page).click()
+        await page
+          .getByRole('dialog', { name: "What's new in AutoDoc" })
+          .getByRole('button', { name: 'Choose calendars' })
+          .click()
+        await expect(picker).toBeVisible()
+        expect(await page.evaluate(() => history.length)).toBe(steps)
+        await picker.getByRole('button', { name: 'Done' }).click()
+        await expect(picker).toHaveCount(0)
       } finally {
         await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
         removeE2EUserDataDir(dir)
       }
     })
 
-    test('Choose calendars falls back to the Calendars section when the account cannot show its list', async () => {
+    test('Choose calendars stays on the Calendars section when the account has no calendar list (list not available)', async () => {
       const dir = upgradedProfile()
-      // No choices for the account: the calendar list is not available, as for an account that
-      // still has to reconnect. Nothing is reconnected for the user.
+      // The scenario gives the account no calendar choices, so listing them is "unsupported": the
+      // same fallback as a list that cannot be read. (The fixtures cannot make an account that
+      // needs to reconnect; that case is covered in Settings.whatsNew.test.tsx.)
       const session = await launch(dir, platform, RELEASE_ENV, { accounts: [GOOGLE] })
       try {
         const { page } = session
         await expect(card(page)).toBeVisible()
         await card(page).getByRole('button', { name: 'Choose calendars' }).click()
         await expect(page).toHaveURL(/#\/settings\?section=calendars$/)
+        // The account's own row has answered "no list" (an info notice instead of the picker row)...
+        await expect(page.getByText('Only your main calendar')).toBeVisible()
+        // ...and after that answer was handled, nothing opened and the section kept focus.
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        )
+        await expect(page.getByRole('dialog')).toHaveCount(0)
         await expect(page.getByRole('group', { name: 'Calendars', exact: true })).toBeFocused()
         await expect(page.getByText('demo@example.com')).toBeVisible()
-        await page.waitForTimeout(500)
-        await expect(page.getByRole('dialog')).toHaveCount(0)
       } finally {
         await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
         removeE2EUserDataDir(dir)

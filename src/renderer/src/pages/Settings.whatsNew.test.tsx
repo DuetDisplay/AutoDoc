@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HashRouter } from 'react-router-dom'
 import { Settings } from './Settings'
 import type { CalendarChoiceList } from '../../../shared/types'
 import {
@@ -103,128 +104,270 @@ describe('Settings "New" pill beside Calendars', () => {
 })
 
 describe('the Google calendar picker deep link', () => {
-  const PICKER = '#/settings?section=calendars&picker=google'
-  const ready: CalendarChoiceList = {
-    status: 'ok',
-    calendars: [
-      {
-        id: 'work',
-        title: 'Work',
-        color: '#3366aa',
-        sourceTitle: 'team@example.com',
-        kind: 'primary',
-        defaultSelected: true
-      }
-    ],
-    selectedIds: ['work']
+  const PLAIN = '#/settings?section=calendars'
+  const PICKER = `${PLAIN}&picker=google`
+  const choice = {
+    id: 'work',
+    title: 'Work',
+    color: '#3366aa',
+    sourceTitle: 'team@example.com',
+    kind: 'primary',
+    defaultSelected: true
+  } as const
+  const ready: CalendarChoiceList = { status: 'ok', calendars: [choice], selectedIds: ['work'] }
+  const google = (id: string, email: string) => createCalendarAccount({ id, email })
+
+  /** A reply the test releases by hand, to land at the moment it chooses. */
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => {}
+    const promise = new Promise<T>((done) => (resolve = done))
+    return { promise, resolve }
   }
 
-  beforeEach(() => {
-    resetRendererStores()
-    Element.prototype.scrollIntoView = vi.fn()
-    window.location.hash = PICKER
-  })
-  afterEach(() => {
-    window.location.hash = '#/'
-  })
-
+  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 20))))
   const sheet = () => screen.queryByRole('dialog', { name: 'Calendars AutoDoc uses' })
   const section = () => screen.getByRole('group', { name: 'Calendars' })
-
-  it('opens the sheet of a Google account that can choose calendars, and returns focus to its row', async () => {
-    const api = installMockElectronApi({
+  const mock = (extra: Record<string, unknown> = {}) =>
+    installMockElectronApi({
       ...base,
       'calendar:get-accounts': [createCalendarAccount()],
       'calendar:list-calendars': ready,
-      'whats-new:get-labels': []
+      'whats-new:get-labels': [],
+      ...extra
     })
+  /** Settings as the app mounts it: inside the router that owns the address bar. */
+  const page = () => (
+    <HashRouter>
+      <Settings />
+    </HashRouter>
+  )
+
+  beforeEach(async () => {
+    resetRendererStores()
+    Element.prototype.scrollIntoView = vi.fn()
+    window.location.hash = PICKER
+    // jsdom delivers hashchange later: let the ones from this and the last test pass before mounting.
+    await new Promise((done) => setTimeout(done, 20))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.querySelectorAll('[data-test-outside]').forEach((node) => node.remove())
+    window.location.hash = '#/'
+  })
+
+  it('opens the sheet of a Google account that can choose, and Done returns focus to its row', async () => {
+    const api = mock()
     render(<Settings />)
     const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
     expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-google')
-    // The request is used up, so returning to Settings later does not open it again.
-    expect(window.location.hash).toBe('#/settings?section=calendars')
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Done' })))
     expect(sheet()).toBeNull()
+    // Not the section the link focused: the row, which the sheet handed focus back to.
     expect(screen.getByRole('button', { name: /calendars autodoc uses/i })).toHaveFocus()
   })
 
-  it('opens the first Google account in the list, skipping other providers', async () => {
-    installMockElectronApi({
-      ...base,
+  it('opens a picker asked for while Settings is already showing', async () => {
+    window.location.hash = PLAIN
+    mock()
+    render(page())
+    await screen.findByText('team@example.com')
+    await settle()
+    expect(sheet()).toBeNull()
+    await act(async () => void (window.location.hash = PICKER))
+    expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+    // Asked for again after closing it: it opens again.
+    await act(async () => fireEvent.click(within(sheet()!).getByRole('button', { name: 'Done' })))
+    expect(sheet()).toBeNull()
+    await act(async () => void (window.location.hash = PICKER))
+    expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+  })
+
+  it('takes the request out of the address, and does not reopen on a remount or a plain hashchange', async () => {
+    mock()
+    const first = render(page())
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    await waitFor(() => expect(window.location.hash).toBe(PLAIN))
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Done' })))
+    // Another look at the same address (the section link) is not a request.
+    await act(async () => void window.dispatchEvent(new HashChangeEvent('hashchange')))
+    await settle()
+    expect(sheet()).toBeNull()
+    first.unmount()
+    render(page())
+    await screen.findByText('team@example.com')
+    await settle()
+    expect(sheet()).toBeNull()
+  })
+
+  it('opens the first Google account whose list is ready, trying them in order', async () => {
+    mock({
       'calendar:get-accounts': [
         createCalendarAccount({ id: 'acct-ms', provider: 'microsoft', email: 'p@contoso.com' }),
-        createCalendarAccount({ id: 'acct-a', email: 'a@gmail.com' }),
-        createCalendarAccount({ id: 'acct-b', email: 'b@gmail.com' })
+        google('acct-a', 'a@gmail.com'),
+        google('acct-b', 'b@gmail.com'),
+        google('acct-c', 'c@gmail.com')
       ],
-      'calendar:list-calendars': ready,
-      'whats-new:get-labels': []
+      'calendar:list-calendars': (accountId: string): CalendarChoiceList =>
+        accountId === 'acct-a'
+          ? { status: 'needs-reconnect' }
+          : accountId === 'acct-ms'
+            ? ready
+            : accountId === 'acct-b'
+              ? ready
+              : { status: 'ok', calendars: [choice], selectedIds: ['work'] }
+    })
+    render(<Settings />)
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(within(dialog).getByText('b@gmail.com')).toBeInTheDocument()
+  })
+
+  it('opens the first Google account in the list when it is ready', async () => {
+    mock({
+      'calendar:get-accounts': [google('acct-a', 'a@gmail.com'), google('acct-b', 'b@gmail.com')]
     })
     render(<Settings />)
     const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
     expect(within(dialog).getByText('a@gmail.com')).toBeInTheDocument()
   })
 
-  it('leaves the section focused, with no sheet, when the account still has to reconnect', async () => {
-    const api = installMockElectronApi({
-      ...base,
-      'calendar:get-accounts': [createCalendarAccount()],
-      'calendar:list-calendars': { status: 'needs-reconnect' },
-      'whats-new:get-labels': []
-    })
-    render(<Settings />)
-    await screen.findByText('team@example.com')
-    await waitFor(() =>
-      expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-google')
-    )
-    // Nothing starts a reconnect or a sign-in.
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(sheet()).toBeNull()
-    expect(section()).toHaveFocus()
-    expect(api.invoke).not.toHaveBeenCalledWith('calendar:connect', expect.anything())
-  })
-
-  it('leaves the section focused when the calendar list is unavailable', async () => {
-    installMockElectronApi({
-      ...base,
-      'calendar:get-accounts': [createCalendarAccount()],
-      'calendar:list-calendars': { status: 'unavailable' },
-      'whats-new:get-labels': []
-    })
-    render(<Settings />)
-    await screen.findByText('team@example.com')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(sheet()).toBeNull()
-    expect(section()).toHaveFocus()
-  })
+  it.each([
+    ['still has to reconnect', { status: 'needs-reconnect' }],
+    ['has no calendar list', { status: 'unavailable' }],
+    ['does not support choosing', { status: 'unsupported' }],
+    ['cannot be asked', () => Promise.reject(new Error('offline'))]
+  ])(
+    'leaves the section focused, with no sheet and no sign-in, when the account %s',
+    async (_n, reply) => {
+      const api = mock({ 'calendar:list-calendars': reply })
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      await waitFor(() =>
+        expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'acct-google')
+      )
+      await settle()
+      expect(sheet()).toBeNull()
+      expect(section()).toHaveFocus()
+      expect(api.invoke).not.toHaveBeenCalledWith('calendar:connect', expect.anything())
+    }
+  )
 
   it('leaves the section focused when no Google account is connected', async () => {
-    installMockElectronApi({
-      ...base,
+    mock({
       'calendar:get-accounts': [
         createCalendarAccount({ id: 'acct-ms', provider: 'microsoft', email: 'p@contoso.com' })
-      ],
-      'calendar:list-calendars': ready,
-      'whats-new:get-labels': []
+      ]
     })
     render(<Settings />)
     await screen.findByText('p@contoso.com')
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await settle()
     expect(sheet()).toBeNull()
     expect(section()).toHaveFocus()
   })
 
   it('does nothing extra for the plain Calendars link (the add actions)', async () => {
-    window.location.hash = '#/settings?section=calendars'
-    installMockElectronApi({
-      ...base,
-      'calendar:get-accounts': [createCalendarAccount()],
-      'calendar:list-calendars': ready,
-      'whats-new:get-labels': []
-    })
+    window.location.hash = PLAIN
+    mock()
     render(<Settings />)
     await screen.findByText('team@example.com')
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await settle()
     expect(sheet()).toBeNull()
     expect(section()).toHaveFocus()
+  })
+
+  describe('when the calendar list arrives late', () => {
+    it('does not replace a sheet that was opened in the meantime', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      mock({
+        'calendar:get-accounts': [google('acct-a', 'a@gmail.com'), google('acct-b', 'b@gmail.com')],
+        'calendar:list-calendars': (accountId: string) =>
+          accountId === 'acct-a' ? slow.promise : ready
+      })
+      render(<Settings />)
+      await screen.findByText('b@gmail.com')
+      // The user (or an Upcoming alert) opens the other account's sheet first.
+      const rows = await screen.findAllByRole('button', { name: /calendars autodoc uses/i })
+      await act(async () => fireEvent.click(rows[1]))
+      const other = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      expect(within(other).getByText('b@gmail.com')).toBeInTheDocument()
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+      await act(async () => slow.resolve(ready))
+      await settle()
+      expect(within(sheet()!).getByText('b@gmail.com')).toBeInTheDocument()
+      // Nor did the late reply pull focus to the first account's row behind the open sheet.
+      expect(
+        focus.mock.contexts.some(
+          (element) => (element as HTMLElement).getAttribute('data-calendar-row') === 'acct-a'
+        )
+      ).toBe(false)
+      expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    })
+
+    it('does nothing once the page was left', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      mock({ 'calendar:list-calendars': () => slow.promise })
+      const first = render(<Settings />)
+      await screen.findByText('team@example.com')
+      first.unmount()
+      // Back in Settings, with nothing asked for this time.
+      window.location.hash = '#/settings'
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+      await act(async () => slow.resolve(ready))
+      await settle()
+      expect(sheet()).toBeNull()
+      expect(focus).not.toHaveBeenCalled()
+    })
+
+    it('does nothing once focus has left the Calendars section', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      mock({ 'calendar:list-calendars': () => slow.promise })
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      const elsewhere = document.createElement('button')
+      elsewhere.setAttribute('data-test-outside', '')
+      document.body.appendChild(elsewhere)
+      elsewhere.focus()
+      await act(async () => slow.resolve(ready))
+      await settle()
+      expect(sheet()).toBeNull()
+      expect(elsewhere).toHaveFocus()
+    })
+
+    it('gives up after five seconds', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      const api = mock({ 'calendar:list-calendars': () => slow.promise })
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      // The picker has asked (the row's own summary asks too, so two calls) before the clock moves.
+      await waitFor(() =>
+        expect(
+          api.invoke.mock.calls.filter(([channel]) => channel === 'calendar:list-calendars')
+        ).toHaveLength(2)
+      )
+      const start = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(start + 5001)
+      await act(async () => slow.resolve(ready))
+      await settle()
+      expect(sheet()).toBeNull()
+      expect(section()).toHaveFocus()
+    })
+
+    it('still opens when the reply lands within five seconds', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      const api = mock({ 'calendar:list-calendars': () => slow.promise })
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      // The picker has asked (the row's own summary asks too, so two calls) before the clock moves.
+      await waitFor(() =>
+        expect(
+          api.invoke.mock.calls.filter(([channel]) => channel === 'calendar:list-calendars')
+        ).toHaveLength(2)
+      )
+      const start = Date.now()
+      vi.spyOn(Date, 'now').mockReturnValue(start + 4000)
+      await act(async () => slow.resolve(ready))
+      expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+    })
   })
 })

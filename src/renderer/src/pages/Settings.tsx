@@ -3,6 +3,7 @@ import { AUTODOC_GITHUB_URL } from '../../../shared/constants'
 import type { MessageKey } from '../../../shared/i18n'
 import { meetingLanguageName } from '../services/meeting-language-name'
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useId } from 'react'
+import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom'
 import { CALENDAR_CONNECT_BUTTON_CLASS } from '../components/ConnectCalendar'
 import { PageHeader } from '../components/PageHeader'
 import { SpeechLicenses } from '../components/SpeechLicenses'
@@ -112,6 +113,28 @@ const CONNECTING_TEXT = {
   'macos-calendar': 'settings.connectingMacos'
 } as const satisfies Record<CalendarProviderType, MessageKey>
 
+/** How long a late calendar list may take before a deep link's request to open the picker lapses. */
+const GOOGLE_PICKER_PATIENCE_MS = 5000
+
+/**
+ * Removes `picker` from the address once Settings has acted on it, through the router so its
+ * state matches the address bar (and with a replace, so Back does not step through it). Coming
+ * back to Settings later therefore does not open the picker again.
+ */
+function ConsumePickerParam({ handled }: { handled: number }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (handled === 0) return
+    const params = new URLSearchParams(location.search)
+    if (!params.has('picker')) return
+    params.delete('picker')
+    const search = params.toString()
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true })
+  }, [handled, location, navigate])
+  return null
+}
+
 export function Settings() {
   const [githubOpenFailed, setGithubOpenFailed] = useState(false)
   const openGithub = () => {
@@ -127,6 +150,7 @@ export function Settings() {
   const meetingLanguageSection = useRef<HTMLDivElement>(null)
   const calendarsSection = useRef<HTMLDivElement>(null)
   const pendingGooglePicker = useRef(false)
+  const inRouter = useInRouterContext()
   const [googlePickerRequests, setGooglePickerRequests] = useState(0)
   const calendarsHeadingId = useId()
   const calendarsNew = useWhatsNewLabel<HTMLDivElement>('settings-calendars')
@@ -145,12 +169,6 @@ export function Settings() {
           // account can show it, once the accounts are known; otherwise the section stays as is.
           pendingGooglePicker.current = true
           setGooglePickerRequests((count) => count + 1)
-          // Consume the request, so coming back to Settings later does not open it again.
-          window.history.replaceState(
-            window.history.state,
-            '',
-            window.location.hash.replace(/&picker=google/, '')
-          )
         }
       }
     }
@@ -424,24 +442,55 @@ export function Settings() {
   useEffect(() => {
     if (sheetKey !== null && accountsLoaded && sheetAccount === null) closeCalendarSheet()
   }, [sheetKey, accountsLoaded, sheetAccount, closeCalendarSheet])
-  // A deep link asked for the first Google account's picker. Open it only when the calendar list
-  // can be shown right now; an account that still has to reconnect, or whose list is unavailable,
-  // leaves the Calendars section as it is, so its Reconnect and Add buttons are what the user sees.
-  // Nothing here reconnects or starts a sign-in.
+  // A deep link asked for a Google account's picker. Open the first Google account (in list order)
+  // whose calendar list can be shown right now. An account that still has to reconnect, or whose
+  // list is unavailable, is skipped; with none left the Calendars section stays as it is, so its
+  // Reconnect and Add buttons are what the user sees. Nothing here reconnects or starts a sign-in.
+  //
+  // The list is a network call and can arrive late, so the answer is only used if it is still
+  // wanted: this page is still shown, no sheet is open (an Upcoming alert, a macOS notice or the
+  // user may have opened one), no connect is running, focus is still in the Calendars section
+  // (the user has not moved on), and it did not take longer than GOOGLE_PICKER_PATIENCE_MS.
+  const pickerGuards = useRef({ sheetOpen: false, connecting: false })
+  useEffect(() => {
+    pickerGuards.current = { sheetOpen: sheetKey !== null, connecting: connectingProvider !== null }
+  })
+  const settingsMounted = useRef(true)
+  useEffect(() => {
+    settingsMounted.current = true
+    return () => {
+      settingsMounted.current = false
+    }
+  }, [])
   useEffect(() => {
     if (googlePickerRequests === 0 || !accountsLoaded || !pendingGooglePicker.current) return
     pendingGooglePicker.current = false
-    const account = accounts.find((candidate) => candidate.provider === 'google')
-    if (!account) return
-    window.electronAPI.invoke('calendar:list-calendars', account.id).then(
-      (list) => {
-        if (!list || list.status !== 'ok') return
+    const candidates = accounts.filter((candidate) => candidate.provider === 'google')
+    const startedAt = Date.now()
+    const stillWanted = (): boolean =>
+      settingsMounted.current &&
+      !pickerGuards.current.sheetOpen &&
+      !pickerGuards.current.connecting &&
+      Date.now() - startedAt <= GOOGLE_PICKER_PATIENCE_MS &&
+      calendarsSection.current?.contains(document.activeElement) === true
+    void (async () => {
+      for (const account of candidates) {
+        let list
+        try {
+          list = await window.electronAPI.invoke('calendar:list-calendars', account.id)
+        } catch {
+          list = null
+        }
+        if (!stillWanted()) return
+        if (list?.status !== 'ok') continue
         // The sheet hands focus back to what was focused when it opened: make that the row.
-        document.querySelector<HTMLElement>(`[data-calendar-row="${account.id}"]`)?.focus()
-        setSheetKey(calendarAccountKey(account))
-      },
-      () => {}
-    )
+        calendarsSection.current
+          ?.querySelector<HTMLElement>(`[data-calendar-row="${account.id}"]`)
+          ?.focus()
+        setSheetKey((current) => current ?? calendarAccountKey(account))
+        return
+      }
+    })()
   }, [googlePickerRequests, accountsLoaded, accounts])
   // While a connect runs, Cancel takes focus (the pressed Add button disappears). When it ends
   // without a sheet opening, focus goes back to that provider's Add button.
@@ -626,6 +675,7 @@ export function Settings() {
 
   return (
     <div className="flex flex-col h-full">
+      {inRouter && <ConsumePickerParam handled={googlePickerRequests} />}
       <PageHeader title={t('settings.title')} />
       <div className="flex-1 overflow-y-auto p-6">
         <div className="flex flex-col gap-6 min-h-full">

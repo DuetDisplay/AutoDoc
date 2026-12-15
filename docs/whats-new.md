@@ -31,12 +31,17 @@ Add a `WhatsNewRelease` at the top of `WHATS_NEW` (newest first):
     (`src/renderer/src/stores/whats-new.ts`) for a new destination.
   - `newLabel`, the name of an in-context "New" pill (see below).
 
-`calendar-picker-google` goes to `#/settings?section=calendars&picker=google`. Settings opens the
-"Calendars AutoDoc uses" sheet of the first connected Google account, but only when that account's
-calendar list can be shown right now. If there is no Google account, it still has to reconnect, or
-the list is unavailable, the user is left on the Calendars section (focused), where the Reconnect
-prompt and Add buttons are. It never starts a reconnect or sign-in. The `picker` parameter is
-removed from the address once handled, so it does not reopen later.
+`calendar-picker-google` goes to `#/settings?section=calendars&picker=google`. Settings tries the
+connected Google accounts in list order and opens the "Calendars AutoDoc uses" sheet of the first
+whose calendar list can be shown right now. If there is none (no Google account, one that still has
+to reconnect, or the list is unavailable) the user is left on the Calendars section (focused),
+where the Reconnect prompt and Add buttons are. It never starts a reconnect or sign-in.
+
+The list is a network call, so a late answer is dropped unless it is still wanted: Settings is
+still shown, no sheet is open, no connect is running, focus is still in the Calendars section, and
+it came within five seconds. The `picker` parameter is removed from the address through the
+router (a replace) once handled, so it does not reopen later; asking again while already in
+Settings replaces the address instead of adding a Back step.
 
 ## Writing items
 

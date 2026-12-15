@@ -94,7 +94,9 @@ export function goToWhatsNewTarget(target: WhatsNewActionTarget): void {
       window.dispatchEvent(new HashChangeEvent('hashchange'))
       return
     }
-    window.location.hash = hash
+    // Already in Settings: replace the entry, so each click does not add a step to Back.
+    if (window.location.hash.startsWith(`#${ROUTES.settings}`)) window.location.replace(hash)
+    else window.location.hash = hash
   }, 0)
 }
 
