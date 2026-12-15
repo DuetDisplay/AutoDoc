@@ -1,12 +1,12 @@
 import { useT } from '../services/i18n'
 
-/** The four-point sparkle the "New" markers share. Decorative, so hidden from assistive tech. */
+/** The four-point sparkle in the "New" pill. Decorative, so hidden from assistive tech. */
 function Sparkle({
   className = '',
   twinkle = false
 }: {
   className?: string
-  /** Twinkle once when it appears. Ignored when the user prefers reduced motion. */
+  /** Twinkle once when it appears. The caller leaves it off for reduced motion. */
   twinkle?: boolean
 }) {
   return (
@@ -14,7 +14,7 @@ function Sparkle({
       aria-hidden="true"
       viewBox="0 0 24 24"
       fill="currentColor"
-      className={`${twinkle && !prefersReducedMotion() ? 'new-sparkle--twinkle ' : ''}${className}`}
+      className={`${twinkle ? 'new-sparkle--twinkle ' : ''}${className}`}
     >
       <path d="M12 2c.5 4.8 2.7 7.5 8 10-5.3 2.5-7.5 5.2-8 10-.5-4.8-2.7-7.5-8-10 5.3-2.5 7.5-5.2 8-10Z" />
     </svg>

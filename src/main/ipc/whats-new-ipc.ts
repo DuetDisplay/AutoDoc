@@ -34,16 +34,21 @@ export function registerWhatsNewIpc(
   })
   // The renderer cannot choose the address: only the fixed changelog opens, anchored to a version
   // heading when one is named ('installed' means this build's version).
+  let opening = false
   ipcMain.handle(
     'whats-new:open-release-notes',
     async (event, version?: unknown): Promise<boolean> => {
-      if (!isTrustedSender(event.sender)) return false
+      // Repeated clicks while the page is being looked up must not open several tabs.
+      if (!isTrustedSender(event.sender) || opening) return false
+      opening = true
       try {
         const wanted = version === 'installed' ? service.getInstalledVersion() : version
         await openExternal(await changelogUrlFor(wanted, readText))
         return true
       } catch {
         return false
+      } finally {
+        opening = false
       }
     }
   )

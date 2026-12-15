@@ -475,6 +475,14 @@ describe("the What's new link in Settings > About", () => {
     await waitFor(() => expect(window.location.hash).toBe('#/'))
   })
 
+  it('hides the link when this platform has no releases', async () => {
+    const api = mockAbout({ 'whats-new:get-all': [] })
+    render(<Settings />)
+    await screen.findByRole('heading', { name: 'Calendars' })
+    await waitFor(() => expect(api.invoke).toHaveBeenCalledWith('whats-new:get-all'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: "What's new" })).toBeNull())
+  })
+
   it('still opens, with no rows, when the list cannot be read', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     mockAbout({ 'whats-new:get-all': () => Promise.reject(new Error('nope')) })

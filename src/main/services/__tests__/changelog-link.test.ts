@@ -38,7 +38,7 @@ describe('changelogUrlFor', () => {
     expect(await changelogUrlFor('1.3.4', read)).toBe(`${CHANGELOG_URL}#134---2026-11-17`)
     expect(read).toHaveBeenCalledWith(
       'https://raw.githubusercontent.com/DuetDisplay/AutoDoc/main/CHANGELOG.md',
-      3000
+      1500
     )
   })
 
@@ -71,8 +71,15 @@ describe('changelogUrlFor', () => {
 
   it('opens the top when the page is too slow', async () => {
     vi.useFakeTimers()
-    const result = changelogUrlFor('1.3.5', () => new Promise<string>(() => {}))
-    await vi.advanceTimersByTimeAsync(3001)
+    const read = vi.fn(
+      (_url: string, timeoutMs: number) =>
+        new Promise<string>((_, reject) =>
+          setTimeout(() => reject(new Error('Timed out')), timeoutMs)
+        )
+    )
+    const result = changelogUrlFor('1.3.5', read)
+    expect(read).toHaveBeenCalledWith(expect.any(String), 1500)
+    await vi.advanceTimersByTimeAsync(1500)
     expect(await result).toBe(CHANGELOG_URL)
   })
 })

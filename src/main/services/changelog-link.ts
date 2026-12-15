@@ -1,7 +1,7 @@
 import { CHANGELOG_URL, baseVersion } from '../../shared/whats-new'
 
 const CHANGELOG_RAW_URL = 'https://raw.githubusercontent.com/DuetDisplay/AutoDoc/main/CHANGELOG.md'
-const FETCH_TIMEOUT_MS = 3000
+const FETCH_TIMEOUT_MS = 1500
 
 /** Reads a text page. Injectable so tests never reach the network. */
 export type FetchText = (url: string, timeoutMs: number) => Promise<string>
@@ -34,19 +34,11 @@ export async function changelogUrlFor(
     typeof version === 'string' && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version.trim())
   const base = valid ? baseVersion(version) : null
   if (!base) return CHANGELOG_URL
-  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const text = await Promise.race([
-      read(CHANGELOG_RAW_URL, FETCH_TIMEOUT_MS),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Timed out')), FETCH_TIMEOUT_MS)
-      })
-    ])
+    const text = await read(CHANGELOG_RAW_URL, FETCH_TIMEOUT_MS)
     const heading = text.split(/\r?\n/).find((line) => line.startsWith(`## [${base}]`))
     return heading ? `${CHANGELOG_URL}#${changelogHeadingSlug(heading.slice(3))}` : CHANGELOG_URL
   } catch {
     return CHANGELOG_URL
-  } finally {
-    clearTimeout(timer)
   }
 }

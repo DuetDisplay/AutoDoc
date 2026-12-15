@@ -103,6 +103,18 @@ describe('What is new IPC', () => {
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(CHANGELOG_URL)
   })
 
+  it('ignores further requests while one is still opening', async () => {
+    let release: (text: string) => void = () => {}
+    readText.mockImplementationOnce(() => new Promise<string>((done) => (release = done)))
+    const first = open('1.3.5')
+    expect(await open('1.3.5')).toBe(false)
+    release('## [1.3.5] — 2026-12-08\n')
+    expect(await first).toBe(true)
+    expect(openExternal).toHaveBeenCalledTimes(1)
+    // Free again afterwards.
+    expect(await open('1.3.5')).toBe(true)
+  })
+
   it('reports a browser that would not open', async () => {
     openExternal.mockRejectedValueOnce(new Error('No browser'))
     expect(await open('1.3.5')).toBe(false)

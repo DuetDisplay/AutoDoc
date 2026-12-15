@@ -16,7 +16,7 @@ import type { CalendarAccount, CalendarChoice } from '../src/shared/types'
 import type { UiLanguageCode } from '../src/shared/ui-language'
 import { translate } from '../src/shared/i18n'
 
-// "What's new": the card an upgrading user sees once, the sidebar entry that reopens it, and the
+// "What's new": the card an upgrading user sees once, the Settings link that reopens it, and the
 // "New" pill beside Calendars in Settings. package.json stays at the public base version, so the
 // E2E-only override stands in for the 1.3.6 release.
 const SHOTS = path.join(process.cwd(), 'test-results', 'whats-new')
@@ -411,7 +411,7 @@ for (const platform of ['darwin', 'win32'] as const) {
       }
     })
 
-    test('the card, sheet, sidebar entry and update banner fit the smallest window, in English and German', async () => {
+    test('the card, sheet, Settings link and update banner fit the smallest window, in English and German', async () => {
       const dir = upgradedProfile()
       const session = await launch(dir, platform)
       try {
