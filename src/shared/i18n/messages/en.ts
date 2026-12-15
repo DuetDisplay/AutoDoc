@@ -444,7 +444,7 @@ export const en = {
   'whatsNew.openUpcoming': 'Open Upcoming',
   'whatsNew.v136CalendarChoiceTitle': 'Choose your calendars',
   'whatsNew.v136CalendarChoiceBody':
-    'Pick which Google and Microsoft calendars AutoDoc reads your meetings from.',
+    'Pick which of your Google calendars AutoDoc reads your meetings from.',
   'whatsNew.v136MacosCalendarTitle': 'macOS Calendar',
   'whatsNew.v136MacosCalendarBody':
     'Add the calendars already in the Calendar app, including iCloud and Exchange.',
