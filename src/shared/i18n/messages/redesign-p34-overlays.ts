@@ -24,6 +24,7 @@ export const REDESIGN_P34_KEYS = [
   'settings.alertListUnavailableBody',
   'settings.alertReconnectGoogleTitle',
   'settings.alertReconnectGoogleBody',
+  'settings.signInToGoogle',
   'settings.alertNoCalendarAccessTitle',
   'settings.alertNoCalendarAccessBody',
   'settings.alertChoiceGoneTitle',
@@ -63,9 +64,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Изборът ви не можа да се запише',
     'settings.alertListUnavailableTitle': 'Само основният ви календар',
     'settings.alertListUnavailableBody': 'AutoDoc не вижда списъка с календари за този акаунт.',
-    'settings.alertReconnectGoogleTitle': 'Свържете отново, за да изберете календари',
+    'settings.alertReconnectGoogleTitle': 'Изберете още от вашите календари в Google',
     'settings.alertReconnectGoogleBody':
-      'Разрешете на AutoDoc да вижда списъка с вашите календари в Google.',
+      'Влезте в Google още веднъж, за да изберете кои календари чете AutoDoc, например споделени или екипни.',
+    'settings.signInToGoogle': 'Вход в Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc не може да чете вашите календари',
     'settings.alertNoCalendarAccessBody':
       'Разрешете достъп в Системни настройки › Поверителност и сигурност › Календари.',
@@ -102,8 +104,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Váš výběr se nepodařilo uložit',
     'settings.alertListUnavailableTitle': 'Pouze váš hlavní kalendář',
     'settings.alertListUnavailableBody': 'AutoDoc nevidí seznam kalendářů tohoto účtu.',
-    'settings.alertReconnectGoogleTitle': 'Pro výběr kalendářů se znovu připojte',
-    'settings.alertReconnectGoogleBody': 'Povolte AutoDoc zobrazit seznam vašich kalendářů Google.',
+    'settings.alertReconnectGoogleTitle': 'Vyberte více svých kalendářů Google',
+    'settings.alertReconnectGoogleBody':
+      'Přihlaste se ještě jednou ke Googlu a vyberte, které kalendáře AutoDoc čte, třeba sdílené nebo týmové.',
+    'settings.signInToGoogle': 'Přihlásit se ke Googlu',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc nemůže číst vaše kalendáře',
     'settings.alertNoCalendarAccessBody':
       'Povolte přístup v části Nastavení systému › Soukromí a zabezpečení › Kalendáře.',
@@ -140,8 +144,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Dit valg kunne ikke gemmes',
     'settings.alertListUnavailableTitle': 'Kun din hovedkalender',
     'settings.alertListUnavailableBody': 'AutoDoc kan ikke se kalenderlisten for denne konto.',
-    'settings.alertReconnectGoogleTitle': 'Tilslut igen for at vælge kalendere',
-    'settings.alertReconnectGoogleBody': 'Giv AutoDoc lov til at se din Google-kalenderliste.',
+    'settings.alertReconnectGoogleTitle': 'Vælg flere af dine Google-kalendere',
+    'settings.alertReconnectGoogleBody':
+      'Log ind på Google én gang til for at vælge, hvilke kalendere AutoDoc læser, f.eks. delte kalendere eller teamkalendere.',
+    'settings.signInToGoogle': 'Log ind på Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc kan ikke læse dine kalendere',
     'settings.alertNoCalendarAccessBody':
       'Giv adgang i Systemindstillinger › Anonymitet og sikkerhed › Kalendere.',
@@ -178,8 +184,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Nur dein Hauptkalender',
     'settings.alertListUnavailableBody':
       'AutoDoc kann die Kalenderliste dieses Kontos nicht sehen.',
-    'settings.alertReconnectGoogleTitle': 'Erneut verbinden, um Kalender auszuwählen',
-    'settings.alertReconnectGoogleBody': 'Erlaube AutoDoc, deine Google-Kalenderliste zu sehen.',
+    'settings.alertReconnectGoogleTitle': 'Mehr deiner Google-Kalender auswählen',
+    'settings.alertReconnectGoogleBody':
+      'Melde dich noch einmal bei Google an, um zu wählen, welche Kalender AutoDoc liest, etwa geteilte oder Team-Kalender.',
+    'settings.signInToGoogle': 'Bei Google anmelden',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc kann deine Kalender nicht lesen',
     'settings.alertNoCalendarAccessBody':
       'Erlaube den Zugriff unter Systemeinstellungen › Datenschutz & Sicherheit › Kalender.',
@@ -217,9 +225,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Μόνο το κύριο ημερολόγιό σας',
     'settings.alertListUnavailableBody':
       'Το AutoDoc δεν μπορεί να δει τη λίστα ημερολογίων αυτού του λογαριασμού.',
-    'settings.alertReconnectGoogleTitle': 'Επανασυνδεθείτε για να επιλέξετε ημερολόγια',
+    'settings.alertReconnectGoogleTitle': 'Επιλέξτε περισσότερα από τα ημερολόγιά σας Google',
     'settings.alertReconnectGoogleBody':
-      'Επιτρέψτε στο AutoDoc να βλέπει τη λίστα ημερολογίων σας στο Google.',
+      'Συνδεθείτε ξανά στο Google για να επιλέξετε ποια ημερολόγια διαβάζει το AutoDoc, όπως κοινόχρηστα ή ημερολόγια ομάδας.',
+    'settings.signInToGoogle': 'Σύνδεση στο Google',
     'settings.alertNoCalendarAccessTitle': 'Το AutoDoc δεν μπορεί να διαβάσει τα ημερολόγιά σας',
     'settings.alertNoCalendarAccessBody':
       'Επιτρέψτε την πρόσβαση στο Ρυθμίσεις συστήματος › Απόρρητο και ασφάλεια › Ημερολόγια.',
@@ -257,9 +266,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Solo tu calendario principal',
     'settings.alertListUnavailableBody':
       'AutoDoc no puede ver la lista de calendarios de esta cuenta.',
-    'settings.alertReconnectGoogleTitle': 'Vuelve a conectar para elegir calendarios',
+    'settings.alertReconnectGoogleTitle': 'Elige más de tus calendarios de Google',
     'settings.alertReconnectGoogleBody':
-      'Permite que AutoDoc vea tu lista de calendarios de Google.',
+      'Inicia sesión en Google una vez más para elegir qué calendarios lee AutoDoc, como los compartidos o los de equipo.',
+    'settings.signInToGoogle': 'Iniciar sesión en Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc no puede leer tus calendarios',
     'settings.alertNoCalendarAccessBody':
       'Permite el acceso en Ajustes del Sistema › Privacidad y seguridad › Calendarios.',
@@ -295,8 +305,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Sinu valikut ei õnnestunud salvestada',
     'settings.alertListUnavailableTitle': 'Ainult sinu põhikalender',
     'settings.alertListUnavailableBody': 'AutoDoc ei näe selle konto kalendriloendit.',
-    'settings.alertReconnectGoogleTitle': 'Kalendrite valimiseks ühenda uuesti',
-    'settings.alertReconnectGoogleBody': 'Luba AutoDocil näha oma Google’i kalendriloendit.',
+    'settings.alertReconnectGoogleTitle': 'Vali rohkem oma Google’i kalendreid',
+    'settings.alertReconnectGoogleBody':
+      'Logi Google’i uuesti sisse, et valida, milliseid kalendreid AutoDoc loeb, näiteks jagatud või meeskonna kalendreid.',
+    'settings.signInToGoogle': 'Logi Google’i sisse',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc ei saa sinu kalendreid lugeda',
     'settings.alertNoCalendarAccessBody':
       'Luba juurdepääs jaotises Süsteemisätted › Privaatsus ja turvalisus › Kalendrid.',
@@ -333,8 +345,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Valintaasi ei voitu tallentaa',
     'settings.alertListUnavailableTitle': 'Vain pääkalenterisi',
     'settings.alertListUnavailableBody': 'AutoDoc ei näe tämän tilin kalenteriluetteloa.',
-    'settings.alertReconnectGoogleTitle': 'Yhdistä uudelleen valitaksesi kalentereita',
-    'settings.alertReconnectGoogleBody': 'Salli AutoDocin nähdä Google-kalenteriluettelosi.',
+    'settings.alertReconnectGoogleTitle': 'Valitse lisää Google-kalentereitasi',
+    'settings.alertReconnectGoogleBody':
+      'Kirjaudu Googleen vielä kerran valitaksesi, mitä kalentereita AutoDoc lukee, esimerkiksi jaettuja tai tiimin kalentereita.',
+    'settings.signInToGoogle': 'Kirjaudu Googleen',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc ei voi lukea kalenteriasi',
     'settings.alertNoCalendarAccessBody':
       'Salli pääsy kohdassa Järjestelmäasetukset › Yksityisyys ja suojaus › Kalenterit.',
@@ -372,9 +386,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Uniquement votre calendrier principal',
     'settings.alertListUnavailableBody':
       'AutoDoc ne peut pas voir la liste des calendriers de ce compte.',
-    'settings.alertReconnectGoogleTitle': 'Reconnectez-vous pour choisir des calendriers',
+    'settings.alertReconnectGoogleTitle': 'Choisissez d’autres calendriers Google',
     'settings.alertReconnectGoogleBody':
-      'Autorisez AutoDoc à voir votre liste de calendriers Google.',
+      'Connectez-vous à Google une fois de plus pour choisir les calendriers qu’AutoDoc lit, comme les calendriers partagés ou d’équipe.',
+    'settings.signInToGoogle': 'Se connecter à Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc ne peut pas lire vos calendriers',
     'settings.alertNoCalendarAccessBody':
       'Autorisez-le dans Réglages Système › Confidentialité et sécurité › Calendriers.',
@@ -411,8 +426,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Vaš odabir nije bilo moguće spremiti',
     'settings.alertListUnavailableTitle': 'Samo vaš glavni kalendar',
     'settings.alertListUnavailableBody': 'AutoDoc ne vidi popis kalendara za ovaj račun.',
-    'settings.alertReconnectGoogleTitle': 'Ponovno se povežite za odabir kalendara',
-    'settings.alertReconnectGoogleBody': 'Dopustite AutoDocu da vidi popis vaših Google kalendara.',
+    'settings.alertReconnectGoogleTitle': 'Odaberite više svojih Google kalendara',
+    'settings.alertReconnectGoogleBody':
+      'Prijavite se u Google još jednom kako biste odabrali koje kalendare AutoDoc čita, primjerice dijeljene ili timske.',
+    'settings.signInToGoogle': 'Prijava u Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc ne može čitati vaše kalendare',
     'settings.alertNoCalendarAccessBody':
       'Dopustite pristup u odjeljku Postavke sustava › Privatnost i sigurnost › Kalendari.',
@@ -449,9 +466,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'A választását nem sikerült menteni',
     'settings.alertListUnavailableTitle': 'Csak az elsődleges naptár',
     'settings.alertListUnavailableBody': 'Az AutoDoc nem látja ennek a fióknak a naptárlistáját.',
-    'settings.alertReconnectGoogleTitle': 'Csatlakozzon újra a naptárak kiválasztásához',
+    'settings.alertReconnectGoogleTitle': 'Válasszon több Google-naptárat',
     'settings.alertReconnectGoogleBody':
-      'Engedélyezze, hogy az AutoDoc lássa a Google-naptárlistáját.',
+      'Jelentkezzen be még egyszer a Google-be, hogy kiválaszthassa, mely naptárakat olvassa az AutoDoc, például a megosztott vagy csapatnaptárakat.',
+    'settings.signInToGoogle': 'Bejelentkezés a Google-be',
     'settings.alertNoCalendarAccessTitle': 'Az AutoDoc nem tudja olvasni a naptárait',
     'settings.alertNoCalendarAccessBody':
       'Engedélyezze a hozzáférést itt: Rendszerbeállítások › Adatvédelem és biztonság › Naptárak.',
@@ -489,9 +507,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Solo il tuo calendario principale',
     'settings.alertListUnavailableBody':
       'AutoDoc non riesce a vedere l’elenco dei calendari di questo account.',
-    'settings.alertReconnectGoogleTitle': 'Ricollega per scegliere i calendari',
+    'settings.alertReconnectGoogleTitle': 'Scegli altri tuoi calendari Google',
     'settings.alertReconnectGoogleBody':
-      'Consenti ad AutoDoc di vedere l’elenco dei tuoi calendari Google.',
+      'Accedi di nuovo a Google per scegliere quali calendari legge AutoDoc, come quelli condivisi o del team.',
+    'settings.signInToGoogle': 'Accedi a Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc non riesce a leggere i tuoi calendari',
     'settings.alertNoCalendarAccessBody':
       'Consenti l’accesso in Impostazioni di Sistema › Privacy e sicurezza › Calendari.',
@@ -528,9 +547,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'メインのカレンダーのみ',
     'settings.alertListUnavailableBody':
       'AutoDoc はこのアカウントのカレンダー一覧を参照できません。',
-    'settings.alertReconnectGoogleTitle': 'カレンダーを選ぶには再接続してください',
+    'settings.alertReconnectGoogleTitle': 'Google カレンダーをもっと選べます',
     'settings.alertReconnectGoogleBody':
-      'AutoDoc が Google カレンダーの一覧を参照することを許可してください。',
+      'もう一度 Google にログインすると、共有カレンダーやチームのカレンダーなど、AutoDoc が読み取るカレンダーを選べます。',
+    'settings.signInToGoogle': 'Google にログイン',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc がカレンダーを読み取れません',
     'settings.alertNoCalendarAccessBody':
       'システム設定 › プライバシーとセキュリティ › カレンダーで許可してください。',
@@ -567,8 +587,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': '선택을 저장하지 못했습니다',
     'settings.alertListUnavailableTitle': '기본 캘린더만 사용',
     'settings.alertListUnavailableBody': 'AutoDoc이 이 계정의 캘린더 목록을 볼 수 없습니다.',
-    'settings.alertReconnectGoogleTitle': '캘린더를 선택하려면 다시 연결하세요',
-    'settings.alertReconnectGoogleBody': 'AutoDoc이 Google 캘린더 목록을 볼 수 있도록 허용하세요.',
+    'settings.alertReconnectGoogleTitle': '더 많은 Google 캘린더 선택',
+    'settings.alertReconnectGoogleBody':
+      'Google에 한 번 더 로그인하면 공유 캘린더나 팀 캘린더 등 AutoDoc이 읽을 캘린더를 고를 수 있습니다.',
+    'settings.signInToGoogle': 'Google에 로그인',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc에서 캘린더를 읽을 수 없습니다',
     'settings.alertNoCalendarAccessBody':
       '시스템 설정 › 개인정보 보호 및 보안 › 캘린더에서 허용하세요.',
@@ -604,8 +626,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Nepavyko išsaugoti jūsų pasirinkimo',
     'settings.alertListUnavailableTitle': 'Tik jūsų pagrindinis kalendorius',
     'settings.alertListUnavailableBody': 'AutoDoc nemato šios paskyros kalendorių sąrašo.',
-    'settings.alertReconnectGoogleTitle': 'Prisijunkite iš naujo, kad pasirinktumėte kalendorius',
-    'settings.alertReconnectGoogleBody': 'Leiskite AutoDoc matyti jūsų „Google“ kalendorių sąrašą.',
+    'settings.alertReconnectGoogleTitle': 'Pasirinkite daugiau savo Google kalendorių',
+    'settings.alertReconnectGoogleBody':
+      'Dar kartą prisijunkite prie Google, kad pasirinktumėte, kuriuos kalendorius skaito AutoDoc, pavyzdžiui, bendrinamus ar komandos kalendorius.',
+    'settings.signInToGoogle': 'Prisijungti prie Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc negali perskaityti jūsų kalendorių',
     'settings.alertNoCalendarAccessBody':
       'Leiskite prieigą skiltyje Sistemos nustatymai › Privatumas ir sauga › Kalendoriai.',
@@ -642,8 +666,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Neizdevās saglabāt jūsu izvēli',
     'settings.alertListUnavailableTitle': 'Tikai jūsu galvenais kalendārs',
     'settings.alertListUnavailableBody': 'AutoDoc neredz šī konta kalendāru sarakstu.',
-    'settings.alertReconnectGoogleTitle': 'Pievienojiet atkārtoti, lai izvēlētos kalendārus',
-    'settings.alertReconnectGoogleBody': 'Atļaujiet AutoDoc redzēt jūsu Google kalendāru sarakstu.',
+    'settings.alertReconnectGoogleTitle': 'Izvēlieties vairāk savu Google kalendāru',
+    'settings.alertReconnectGoogleBody':
+      'Pierakstieties Google vēlreiz, lai izvēlētos, kurus kalendārus AutoDoc lasa, piemēram, koplietotos vai komandas kalendārus.',
+    'settings.signInToGoogle': 'Pierakstīties Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc nevar lasīt jūsu kalendārus',
     'settings.alertNoCalendarAccessBody':
       'Atļaujiet piekļuvi sadaļā Sistēmas iestatījumi › Privātums un drošība › Kalendāri.',
@@ -680,8 +706,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Je keuze kon niet worden opgeslagen',
     'settings.alertListUnavailableTitle': 'Alleen je hoofdagenda',
     'settings.alertListUnavailableBody': 'AutoDoc kan de agendalijst van dit account niet zien.',
-    'settings.alertReconnectGoogleTitle': 'Verbind opnieuw om agenda’s te kiezen',
-    'settings.alertReconnectGoogleBody': 'Geef AutoDoc toestemming je Google-agendalijst te zien.',
+    'settings.alertReconnectGoogleTitle': 'Kies meer van je Google-agenda’s',
+    'settings.alertReconnectGoogleBody':
+      'Meld je nog een keer aan bij Google om te kiezen welke agenda’s AutoDoc leest, zoals gedeelde agenda’s of teamagenda’s.',
+    'settings.signInToGoogle': 'Aanmelden bij Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc kan je agenda’s niet lezen',
     'settings.alertNoCalendarAccessBody':
       'Geef toegang via Systeeminstellingen › Privacy en beveiliging › Agenda’s.',
@@ -717,9 +745,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Nie udało się zapisać Twojego wyboru',
     'settings.alertListUnavailableTitle': 'Tylko Twój kalendarz główny',
     'settings.alertListUnavailableBody': 'AutoDoc nie widzi listy kalendarzy tego konta.',
-    'settings.alertReconnectGoogleTitle': 'Połącz ponownie, aby wybrać kalendarze',
+    'settings.alertReconnectGoogleTitle': 'Wybierz więcej swoich kalendarzy Google',
     'settings.alertReconnectGoogleBody':
-      'Zezwól AutoDoc na wyświetlanie listy Twoich kalendarzy Google.',
+      'Zaloguj się w Google jeszcze raz, aby wybrać, które kalendarze czyta AutoDoc, na przykład udostępnione lub zespołowe.',
+    'settings.signInToGoogle': 'Zaloguj się w Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc nie może odczytać Twoich kalendarzy',
     'settings.alertNoCalendarAccessBody':
       'Zezwól na dostęp w Ustawienia systemowe › Prywatność i ochrona › Kalendarze.',
@@ -757,9 +786,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Apenas o seu calendário principal',
     'settings.alertListUnavailableBody':
       'O AutoDoc não consegue ver a lista de calendários desta conta.',
-    'settings.alertReconnectGoogleTitle': 'Volte a ligar para escolher calendários',
+    'settings.alertReconnectGoogleTitle': 'Escolha mais dos seus calendários Google',
     'settings.alertReconnectGoogleBody':
-      'Permita que o AutoDoc veja a sua lista de calendários do Google.',
+      'Inicie sessão no Google mais uma vez para escolher que calendários o AutoDoc lê, como os partilhados ou os da equipa.',
+    'settings.signInToGoogle': 'Iniciar sessão no Google',
     'settings.alertNoCalendarAccessTitle': 'O AutoDoc não consegue ler os seus calendários',
     'settings.alertNoCalendarAccessBody':
       'Permita o acesso em Definições do Sistema › Privacidade e Segurança › Calendários.',
@@ -797,8 +827,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Doar calendarul tău principal',
     'settings.alertListUnavailableBody':
       'AutoDoc nu poate vedea lista de calendare a acestui cont.',
-    'settings.alertReconnectGoogleTitle': 'Reconectează-te pentru a alege calendare',
-    'settings.alertReconnectGoogleBody': 'Permite AutoDoc să vadă lista ta de calendare Google.',
+    'settings.alertReconnectGoogleTitle': 'Alege mai multe dintre calendarele tale Google',
+    'settings.alertReconnectGoogleBody':
+      'Conectează-te încă o dată la Google pentru a alege ce calendare citește AutoDoc, precum cele partajate sau ale echipei.',
+    'settings.signInToGoogle': 'Conectează-te la Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc nu poate citi calendarele tale',
     'settings.alertNoCalendarAccessBody':
       'Permite accesul în Setări de sistem › Confidențialitate și securitate › Calendare.',
@@ -834,8 +866,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Не удалось сохранить ваш выбор',
     'settings.alertListUnavailableTitle': 'Только ваш основной календарь',
     'settings.alertListUnavailableBody': 'AutoDoc не видит список календарей этого аккаунта.',
-    'settings.alertReconnectGoogleTitle': 'Подключите заново, чтобы выбрать календари',
-    'settings.alertReconnectGoogleBody': 'Разрешите AutoDoc видеть список ваших календарей Google.',
+    'settings.alertReconnectGoogleTitle': 'Выберите больше календарей Google',
+    'settings.alertReconnectGoogleBody':
+      'Войдите в Google ещё раз, чтобы выбрать, какие календари читает AutoDoc, например общие или командные.',
+    'settings.signInToGoogle': 'Войти в Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc не может прочитать ваши календари',
     'settings.alertNoCalendarAccessBody':
       'Разрешите доступ в разделе Системные настройки › Конфиденциальность и безопасность › Календари.',
@@ -872,9 +906,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Váš výber sa nepodarilo uložiť',
     'settings.alertListUnavailableTitle': 'Iba váš hlavný kalendár',
     'settings.alertListUnavailableBody': 'AutoDoc nevidí zoznam kalendárov tohto účtu.',
-    'settings.alertReconnectGoogleTitle': 'Na výber kalendárov sa znova pripojte',
+    'settings.alertReconnectGoogleTitle': 'Vyberte viac svojich kalendárov Google',
     'settings.alertReconnectGoogleBody':
-      'Povoľte AutoDoc zobraziť zoznam vašich kalendárov Google.',
+      'Prihláste sa do Googlu ešte raz a vyberte, ktoré kalendáre AutoDoc číta, napríklad zdieľané alebo tímové.',
+    'settings.signInToGoogle': 'Prihlásiť sa do Googlu',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc nemôže čítať vaše kalendáre',
     'settings.alertNoCalendarAccessBody':
       'Povoľte prístup v časti Nastavenia systému › Súkromie a bezpečnosť › Kalendáre.',
@@ -911,8 +946,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Vaše izbire ni bilo mogoče shraniti',
     'settings.alertListUnavailableTitle': 'Samo vaš glavni koledar',
     'settings.alertListUnavailableBody': 'AutoDoc ne vidi seznama koledarjev za ta račun.',
-    'settings.alertReconnectGoogleTitle': 'Znova se povežite za izbiro koledarjev',
-    'settings.alertReconnectGoogleBody': 'AutoDoc dovolite ogled seznama vaših koledarjev Google.',
+    'settings.alertReconnectGoogleTitle': 'Izberite več svojih koledarjev Google',
+    'settings.alertReconnectGoogleBody':
+      'Znova se prijavite v Google, da izberete, katere koledarje bere AutoDoc, na primer skupne ali ekipne.',
+    'settings.signInToGoogle': 'Prijava v Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc ne more brati vaših koledarjev',
     'settings.alertNoCalendarAccessBody':
       'Dovolite dostop v razdelku Sistemske nastavitve › Zasebnost in varnost › Koledarji.',
@@ -949,8 +986,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': 'Det gick inte att spara ditt val',
     'settings.alertListUnavailableTitle': 'Bara din huvudkalender',
     'settings.alertListUnavailableBody': 'AutoDoc kan inte se kalenderlistan för det här kontot.',
-    'settings.alertReconnectGoogleTitle': 'Anslut igen för att välja kalendrar',
-    'settings.alertReconnectGoogleBody': 'Tillåt AutoDoc att se din Google-kalenderlista.',
+    'settings.alertReconnectGoogleTitle': 'Välj fler av dina Google-kalendrar',
+    'settings.alertReconnectGoogleBody':
+      'Logga in på Google en gång till för att välja vilka kalendrar AutoDoc läser, till exempel delade kalendrar eller teamkalendrar.',
+    'settings.signInToGoogle': 'Logga in på Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc kan inte läsa dina kalendrar',
     'settings.alertNoCalendarAccessBody':
       'Tillåt det i Systeminställningar › Integritet och säkerhet › Kalendrar.',
@@ -988,8 +1027,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertListUnavailableTitle': 'Лише ваш основний календар',
     'settings.alertListUnavailableBody':
       'AutoDoc не бачить список календарів цього облікового запису.',
-    'settings.alertReconnectGoogleTitle': 'Підключіть повторно, щоб вибрати календарі',
-    'settings.alertReconnectGoogleBody': 'Дозвольте AutoDoc бачити список ваших календарів Google.',
+    'settings.alertReconnectGoogleTitle': 'Оберіть більше календарів Google',
+    'settings.alertReconnectGoogleBody':
+      'Увійдіть у Google ще раз, щоб обрати, які календарі читає AutoDoc, наприклад спільні або командні.',
+    'settings.signInToGoogle': 'Увійти в Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc не може прочитати ваші календарі',
     'settings.alertNoCalendarAccessBody':
       'Дозвольте доступ у розділі Системні параметри › Конфіденційність і безпека › Календарі.',
@@ -1025,8 +1066,10 @@ export const redesignP34Overlays: Record<Exclude<UiLanguageCode, 'en'>, Redesign
     'settings.alertSaveFailedTitle': '无法保存你的选择',
     'settings.alertListUnavailableTitle': '仅使用你的主日历',
     'settings.alertListUnavailableBody': 'AutoDoc 无法查看此账户的日历列表。',
-    'settings.alertReconnectGoogleTitle': '重新连接以选择日历',
-    'settings.alertReconnectGoogleBody': '请允许 AutoDoc 查看你的 Google 日历列表。',
+    'settings.alertReconnectGoogleTitle': '选择更多 Google 日历',
+    'settings.alertReconnectGoogleBody':
+      '再次登录 Google，即可选择 AutoDoc 读取哪些日历，例如共享日历或团队日历。',
+    'settings.signInToGoogle': '登录 Google',
     'settings.alertNoCalendarAccessTitle': 'AutoDoc 无法读取你的日历',
     'settings.alertNoCalendarAccessBody': '请在系统设置 › 隐私与安全性 › 日历中允许访问。',
     'settings.alertChoiceGoneTitle': '你的日历已更改',

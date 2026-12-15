@@ -169,7 +169,9 @@ describe('Settings calendars', () => {
       await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
 
       const dialog = screen.getByRole('dialog')
-      expect(await within(dialog).findByText('Reconnect to choose calendars')).toBeInTheDocument()
+      expect(
+        await within(dialog).findByText('Choose more of your Google calendars')
+      ).toBeInTheDocument()
     })
 
     it('puts the sync issue and the macOS privacy button in an alert inside the group', async () => {

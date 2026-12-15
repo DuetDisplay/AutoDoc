@@ -391,15 +391,23 @@ describe('CalendarPicker', () => {
     })
   })
 
-  it('asks to reconnect when the Google scope is missing', async () => {
+  it('offers to sign in to Google when the Google scope is missing', async () => {
     const { onReconnect } = renderPicker(
       {},
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Reconnect to choose calendars')
-    expect(alert).toHaveTextContent('Allow AutoDoc to see your Google calendar list.')
-    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    expect(alert).toHaveTextContent('Choose more of your Google calendars')
+    expect(alert).toHaveTextContent(
+      'Sign in to Google once more to pick which calendars AutoDoc reads, like shared or team calendars.'
+    )
+    // An offer, not a problem: the info tone with its circle icon, not the warning lock.
+    expect(alert.querySelector('.bg-mist-light')).not.toBeNull()
+    expect(alert.querySelector('.bg-clay-light')).toBeNull()
+    expect(alert.querySelector('rect')).toBeNull()
+    expect(alert.querySelector('circle')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to Google' }))
     expect(onReconnect).toHaveBeenCalledTimes(1)
   })
 
@@ -412,7 +420,7 @@ describe('CalendarPicker', () => {
     expect(status.closest('[role="status"]')).toHaveTextContent(
       'AutoDoc can’t see the calendar list for this account.'
     )
-    expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in to Google' })).not.toBeInTheDocument()
   })
 
   it('renders nothing for providers without a picker', async () => {
@@ -478,7 +486,7 @@ describe('CalendarPicker', () => {
       { reconnectErrorKind: 'generic', onReconnect },
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
-    await screen.findByRole('button', { name: 'Reconnect' })
+    await screen.findByRole('button', { name: 'Sign in to Google' })
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(onReconnect).toHaveBeenCalledTimes(1)
   })
@@ -488,7 +496,7 @@ describe('CalendarPicker', () => {
       { reconnectErrorKind: 'permission-denied' },
       { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     )
-    await screen.findByRole('button', { name: 'Reconnect' })
+    await screen.findByRole('button', { name: 'Sign in to Google' })
     // Only macOS Calendar has the permission wording; a Google account gets the plain failure.
     expect(screen.queryByRole('button', { name: 'Open Privacy Settings' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
@@ -508,7 +516,7 @@ describe('CalendarPicker', () => {
   it('does not move focus into the list after a reconnect that was cancelled', async () => {
     const handlers = { 'calendar:list-calendars': { status: 'needs-reconnect' } }
     const { rerenderWith, api } = renderPicker({}, handlers)
-    const reconnect = await screen.findByRole('button', { name: 'Reconnect' })
+    const reconnect = await screen.findByRole('button', { name: 'Sign in to Google' })
     fireEvent.click(reconnect)
     rerenderWith({ reconnecting: true })
     rerenderWith({ reconnecting: false })
@@ -630,7 +638,7 @@ describe('CalendarPicker', () => {
           id === 'acct-google' ? { status: 'needs-reconnect' } : okList(calendars, ['primary'])
       }
     )
-    const reconnect = await screen.findByRole('button', { name: 'Reconnect' })
+    const reconnect = await screen.findByRole('button', { name: 'Sign in to Google' })
     reconnect.focus()
     fireEvent.click(reconnect)
     rerenderWith({ account: createCalendarAccount({ id: 'acct-new' }) })

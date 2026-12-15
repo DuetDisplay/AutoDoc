@@ -66,8 +66,10 @@ export const en = {
   'settings.alertSaveFailedTitle': 'Couldn’t save your choice',
   'settings.alertListUnavailableTitle': 'Only your main calendar',
   'settings.alertListUnavailableBody': 'AutoDoc can’t see the calendar list for this account.',
-  'settings.alertReconnectGoogleTitle': 'Reconnect to choose calendars',
-  'settings.alertReconnectGoogleBody': 'Allow AutoDoc to see your Google calendar list.',
+  'settings.alertReconnectGoogleTitle': 'Choose more of your Google calendars',
+  'settings.alertReconnectGoogleBody':
+    'Sign in to Google once more to pick which calendars AutoDoc reads, like shared or team calendars.',
+  'settings.signInToGoogle': 'Sign in to Google',
   'settings.alertNoCalendarAccessTitle': 'AutoDoc can’t read your calendars',
   'settings.alertNoCalendarAccessBody':
     'Allow it in System Settings › Privacy & Security › Calendars.',

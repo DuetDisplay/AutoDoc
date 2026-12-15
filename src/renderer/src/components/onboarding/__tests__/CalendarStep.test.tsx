@@ -156,12 +156,12 @@ describe('CalendarStep', () => {
     })
     const user = userEvent.setup()
     render(<CalendarStep onNext={vi.fn()} />)
-    await user.click(await screen.findByRole('button', { name: 'Reconnect' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign in to Google' }))
 
     expect(screen.getByRole('button', { name: 'Connecting...' })).toBeDisabled()
     await act(async () => release())
     expect(await screen.findByText(/couldn.t connect/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Sign in to Google' })).toBeEnabled()
   })
 
   it('falls back to the connect heading when a just-connected account cannot list calendars', async () => {

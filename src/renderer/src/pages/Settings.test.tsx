@@ -559,7 +559,7 @@ describe('Settings', () => {
     )
     await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
     const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
-    expect(await within(dialog).findByRole('button', { name: 'Reconnect' })).toBeEnabled()
+    expect(await within(dialog).findByRole('button', { name: 'Sign in to Google' })).toBeEnabled()
     expect(within(dialog).queryByTestId('calendar-primary-missing')).not.toBeInTheDocument()
   })
 
@@ -1307,10 +1307,12 @@ describe('Settings Windows meeting languages', () => {
     render(<Settings />)
     await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
     expect(
-      await screen.findByText('Allow AutoDoc to see your Google calendar list.')
+      await screen.findByText(
+        'Sign in to Google once more to pick which calendars AutoDoc reads, like shared or team calendars.'
+      )
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Reconnect' }))
+    await user.click(screen.getByRole('button', { name: 'Sign in to Google' }))
 
     const team = await screen.findByRole('checkbox', { name: /Team calendar/ })
     expect(screen.getByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeInTheDocument()
@@ -1365,13 +1367,13 @@ describe('Settings Windows meeting languages', () => {
     const user = userEvent.setup()
     render(<Settings />)
     await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
-    await user.click(await screen.findByRole('button', { name: 'Reconnect' }))
+    await user.click(await screen.findByRole('button', { name: 'Sign in to Google' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
     expect(
       await within(dialog).findByText('AutoDoc can’t see the calendar list for this account.')
     ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in to Google' })).not.toBeInTheDocument()
   })
 
   it('keeps a failed Microsoft connect out of the Google Reconnect button', async () => {
@@ -1397,11 +1399,11 @@ describe('Settings Windows meeting languages', () => {
     const user = userEvent.setup()
     render(<Settings />)
     await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
-    await screen.findByRole('button', { name: 'Reconnect' })
+    await screen.findByRole('button', { name: 'Sign in to Google' })
 
     await user.click(screen.getByRole('button', { name: /add microsoft/i }))
     // Only a Google connect relabels the Google button.
-    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Sign in to Google' })).toBeEnabled()
     await act(async () => release())
     await screen.findByRole('button', { name: /add microsoft/i })
     expect(screen.queryByText(/couldn.t connect/i)).not.toBeInTheDocument()

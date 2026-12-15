@@ -496,7 +496,17 @@ export function Settings() {
       !pickerGuards.current.connecting &&
       Date.now() - startedAt <= GOOGLE_PICKER_PATIENCE_MS &&
       calendarsSection.current?.contains(document.activeElement) === true
+    const openPicker = (account: (typeof candidates)[number]): void => {
+      // The sheet hands focus back to what was focused when it opened: make that the row.
+      calendarsSection.current
+        ?.querySelector<HTMLElement>(`[data-calendar-row="${account.id}"]`)
+        ?.focus()
+      setSheetKey((current) => current ?? calendarAccountKey(account))
+    }
     void (async () => {
+      // An account that still needs Google's calendar-list permission is the fallback: its picker
+      // offers the sign-in, but an account that is ready wins even when it comes later.
+      let needsReconnect: (typeof candidates)[number] | undefined
       for (const account of candidates) {
         let list
         try {
@@ -505,14 +515,12 @@ export function Settings() {
           list = null
         }
         if (!stillWanted()) return
+        if (list?.status === 'needs-reconnect') needsReconnect ??= account
         if (list?.status !== 'ok') continue
-        // The sheet hands focus back to what was focused when it opened: make that the row.
-        calendarsSection.current
-          ?.querySelector<HTMLElement>(`[data-calendar-row="${account.id}"]`)
-          ?.focus()
-        setSheetKey((current) => current ?? calendarAccountKey(account))
+        openPicker(account)
         return
       }
+      if (needsReconnect) openPicker(needsReconnect)
     })()
   }, [googlePickerRequests, accountsLoaded, accounts])
   // While a connect runs, Cancel takes focus (the pressed Add button disappears). When it ends

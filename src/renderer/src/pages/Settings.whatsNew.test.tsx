@@ -238,7 +238,6 @@ describe('the Google calendar picker deep link', () => {
   })
 
   it.each([
-    ['still has to reconnect', { status: 'needs-reconnect' }],
     ['has no calendar list', { status: 'unavailable' }],
     ['does not support choosing', { status: 'unsupported' }],
     ['cannot be asked', () => Promise.reject(new Error('offline'))]
@@ -257,6 +256,48 @@ describe('the Google calendar picker deep link', () => {
       expect(api.invoke).not.toHaveBeenCalledWith('calendar:connect', expect.anything())
     }
   )
+
+  it('opens the picker of an account that only needs to sign in again, offering the sign-in', async () => {
+    const api = mock({ 'calendar:list-calendars': { status: 'needs-reconnect' } })
+    render(<Settings />)
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(
+      await within(dialog).findByText('Choose more of your Google calendars')
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Sign in to Google' })).toBeEnabled()
+    expect(api.invoke).not.toHaveBeenCalledWith('calendar:connect', expect.anything())
+  })
+
+  it('prefers an account that is ready over an earlier one that needs to sign in again', async () => {
+    mock({
+      'calendar:get-accounts': [google('acct-a', 'a@gmail.com'), google('acct-b', 'b@gmail.com')],
+      'calendar:list-calendars': (accountId: string): CalendarChoiceList =>
+        accountId === 'acct-a' ? { status: 'needs-reconnect' } : ready
+    })
+    render(<Settings />)
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(within(dialog).getByText('b@gmail.com')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Choose more of your Google calendars')).toBeNull()
+  })
+
+  it('opens the first account that needs to sign in again when none is ready', async () => {
+    mock({
+      'calendar:get-accounts': [
+        google('acct-a', 'a@gmail.com'),
+        google('acct-b', 'b@gmail.com'),
+        google('acct-c', 'c@gmail.com')
+      ],
+      'calendar:list-calendars': (accountId: string): CalendarChoiceList | Promise<never> =>
+        accountId === 'acct-a'
+          ? { status: 'unavailable' }
+          : accountId === 'acct-b'
+            ? { status: 'needs-reconnect' }
+            : { status: 'needs-reconnect' }
+    })
+    render(<Settings />)
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(within(dialog).getByText('b@gmail.com')).toBeInTheDocument()
+  })
 
   it('leaves the section focused when no Google account is connected', async () => {
     mock({

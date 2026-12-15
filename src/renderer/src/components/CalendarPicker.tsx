@@ -344,8 +344,7 @@ export function CalendarPicker({
         ) : (
           <>
             <Alert
-              tone="warn"
-              icon={<LockIcon />}
+              tone="info"
               title={t('settings.alertReconnectGoogleTitle')}
               body={t('settings.alertReconnectGoogleBody')}
               action={
@@ -356,7 +355,7 @@ export function CalendarPicker({
                     disabled={reconnecting}
                     className={SECONDARY_BUTTON}
                   >
-                    {reconnecting ? t('settings.connecting') : t('settings.reconnect')}
+                    {reconnecting ? t('settings.connecting') : t('settings.signInToGoogle')}
                   </button>
                   {reconnecting && onCancelReconnect && (
                     <button type="button" onClick={onCancelReconnect} className={SECONDARY_BUTTON}>
