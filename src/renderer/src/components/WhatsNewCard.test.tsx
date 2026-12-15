@@ -88,6 +88,24 @@ it('opens once for an unseen release, with the rows for this platform and no gre
   expect(visibility).toHaveBeenLastCalledWith(true)
 })
 
+it('credits a contributor only on the row that has one, and opens their page by item id', async () => {
+  platform = 'win32'
+  pending = releasesFor(platform)
+  render(<Queue />)
+  const card = await cardOf()
+  expect(within(card).getAllByText(/Contributed by/)).toHaveLength(1)
+  const link = within(card).getByRole('link', { name: '@Indigo744' })
+  expect(link.closest('p')).toHaveTextContent('Contributed by @Indigo744')
+  expect(fireEvent.click(link)).toBe(false)
+  expect(invoke).toHaveBeenCalledWith('whats-new:open-credit', '1.3.6-outlook-classic')
+})
+
+it('shows no credit on macOS', async () => {
+  render(<Queue />)
+  const card = await cardOf()
+  expect(within(card).queryByText(/Contributed by/)).not.toBeInTheDocument()
+})
+
 it('shows the Windows rows on Windows', async () => {
   platform = 'win32'
   pending = releasesFor(platform)

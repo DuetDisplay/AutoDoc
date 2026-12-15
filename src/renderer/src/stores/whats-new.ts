@@ -76,6 +76,16 @@ export async function openReleaseNotes(version?: string): Promise<boolean> {
   }
 }
 
+/** Opens an item's contributor profile in the user's browser; the main process owns the address. */
+export async function openCredit(itemId: string): Promise<boolean> {
+  try {
+    return (await window.electronAPI.invoke('whats-new:open-credit', itemId)) === true
+  } catch (error) {
+    console.error('Could not open the contributor page:', error)
+    return false
+  }
+}
+
 /**
  * Takes the user where an item's button points. Settings scrolls and focuses the Calendars
  * section itself when it sees the hash, and for `picker=google` it also opens the Google

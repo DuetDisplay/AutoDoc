@@ -4,7 +4,8 @@ import type { WhatsNewService } from '../services/whats-new'
 import {
   type WhatsNewVisibleLabel,
   type WhatsNewPending,
-  type WhatsNewRelease
+  type WhatsNewRelease,
+  WHATS_NEW
 } from '../../shared/whats-new'
 
 const NOTHING_PENDING: WhatsNewPending = { releases: [] }
@@ -52,4 +53,17 @@ export function registerWhatsNewIpc(
       }
     }
   )
+  // Only a known item's own credit address opens; the renderer sends the item id, never a URL.
+  ipcMain.handle('whats-new:open-credit', async (event, itemId: unknown): Promise<boolean> => {
+    if (!isTrustedSender(event.sender) || typeof itemId !== 'string') return false
+    const url = WHATS_NEW.flatMap((release) => release.items).find((item) => item.id === itemId)
+      ?.credit?.url
+    if (!url) return false
+    try {
+      await openExternal(url)
+      return true
+    } catch {
+      return false
+    }
+  })
 }

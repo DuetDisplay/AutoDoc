@@ -1,7 +1,44 @@
 import { useId } from 'react'
 import { useT } from '../services/i18n'
 import type { WhatsNewActionTarget, WhatsNewRelease } from '../../../shared/whats-new'
+import { openCredit } from '../stores/whats-new'
 import { AnnouncementGroup, AnnouncementRow } from './AnnouncementRow'
+
+const NAME = '\u0001'
+
+/** "Contributed by @name", the name a link that opens their GitHub profile through the main process. */
+function Credit({ id, name, url }: { id: string; name: string; url: string }) {
+  const t = useT()
+  const [before, after] = t('whatsNew.contributedBy', { name: NAME }).split(NAME)
+  return (
+    <p className="mt-1 text-[12px] leading-relaxed text-ink-muted [overflow-wrap:anywhere]">
+      {before}
+      <a
+        href={url}
+        onClick={(event) => {
+          event.preventDefault()
+          void openCredit(id)
+        }}
+        className="inline-flex items-center gap-0.5 rounded-sm font-medium text-sage-dark hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage"
+      >
+        {name}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="size-3 shrink-0"
+        >
+          <path d="M7 17 17 7M8 7h9v9" />
+        </svg>
+      </a>
+      {after}
+    </p>
+  )
+}
 
 /**
  * The rows of one or more releases, in the announcement card's style. Used by the first-launch
@@ -63,6 +100,9 @@ export function WhatsNewReleases({
                   <p className="mt-1 text-[13px] leading-relaxed text-ink-secondary [overflow-wrap:anywhere]">
                     {t(item.bodyKey)}
                   </p>
+                  {item.credit && (
+                    <Credit id={item.id} name={item.credit.name} url={item.credit.url} />
+                  )}
                 </AnnouncementRow>
               ))}
             </AnnouncementGroup>

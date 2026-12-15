@@ -411,6 +411,42 @@ for (const platform of ['darwin', 'win32'] as const) {
       }
     })
 
+    test('credits the Outlook contributor on Windows only, and opens nothing itself', async () => {
+      const dir = upgradedProfile()
+      const session = await launch(dir, platform)
+      try {
+        const { page, electronApp } = session
+        await expect(card(page)).toBeVisible()
+        const credit = card(page).getByText(/Contributed by/)
+        if (platform === 'darwin') {
+          await expect(credit).toHaveCount(0)
+        } else {
+          await expect(credit).toHaveText('Contributed by @Indigo744')
+          // Record the request instead of opening a browser.
+          await electronApp.evaluate(({ ipcMain }) => {
+            const asked: unknown[] = []
+            ;(globalThis as { __creditAsked?: unknown[] }).__creditAsked = asked
+            ipcMain.removeHandler('whats-new:open-credit')
+            ipcMain.handle('whats-new:open-credit', (_event, id: unknown) => {
+              asked.push(id)
+              return true
+            })
+          })
+          await card(page).getByRole('link', { name: '@Indigo744' }).click()
+          await expect
+            .poll(() =>
+              electronApp.evaluate(
+                () => (globalThis as { __creditAsked?: unknown[] }).__creditAsked ?? []
+              )
+            )
+            .toEqual(['1.3.6-outlook-classic'])
+        }
+      } finally {
+        await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
+        removeE2EUserDataDir(dir)
+      }
+    })
+
     test('the card, sheet, Settings link and update banner fit the smallest window, in English and German', async () => {
       const dir = upgradedProfile()
       const session = await launch(dir, platform)

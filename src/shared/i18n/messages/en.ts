@@ -442,6 +442,7 @@ export const en = {
   'whatsNew.allReleaseNotes': 'Full changelog on GitHub',
   'whatsNew.releaseNotes': 'Release notes',
   'whatsNew.openUpcoming': 'Open Upcoming',
+  'whatsNew.contributedBy': 'Contributed by {name}',
   'whatsNew.v136CalendarChoiceTitle': 'Choose your calendars',
   'whatsNew.v136CalendarChoiceBody':
     'Pick which of your Google calendars AutoDoc reads your meetings from.',

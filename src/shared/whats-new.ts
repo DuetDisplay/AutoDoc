@@ -26,6 +26,8 @@ export interface WhatsNewItem {
   platforms?: WhatsNewPlatform[]
   action?: WhatsNewAction
   newLabel?: WhatsNewLabel
+  /** A community contributor: `name` is their GitHub handle as shown, `url` their GitHub profile. */
+  credit?: { name: string; url: string }
 }
 
 export interface WhatsNewRelease {
@@ -67,7 +69,8 @@ export const WHATS_NEW: WhatsNewRelease[] = [
         titleKey: 'whatsNew.v136OutlookClassicTitle',
         bodyKey: 'whatsNew.v136OutlookClassicBody',
         platforms: ['win32'],
-        action: { labelKey: 'settings.addLocalOutlookClassic', target: 'settings-calendars' }
+        action: { labelKey: 'settings.addLocalOutlookClassic', target: 'settings-calendars' },
+        credit: { name: '@Indigo744', url: 'https://github.com/Indigo744' }
       },
       {
         id: '1.3.6-meeting-chooser',

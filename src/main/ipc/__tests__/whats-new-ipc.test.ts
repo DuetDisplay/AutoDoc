@@ -115,6 +115,33 @@ describe('What is new IPC', () => {
     expect(await open('1.3.5')).toBe(true)
   })
 
+  describe('contributor links', () => {
+    const credit = (id?: unknown, from: unknown = trusted) =>
+      handlers.get('whats-new:open-credit')!(from, id)
+
+    it("opens only the named item's own credit address", async () => {
+      expect(await credit('1.3.6-outlook-classic')).toBe(true)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://github.com/Indigo744')
+    })
+
+    it('opens nothing for an unknown id, an item without a credit, or garbage', async () => {
+      for (const id of ['nope', '1.3.6-upcoming', 'https://evil.example', '', 7, null, undefined]) {
+        expect(await credit(id)).toBe(false)
+      }
+      expect(openExternal).not.toHaveBeenCalled()
+    })
+
+    it('ignores an untrusted sender', async () => {
+      expect(await credit('1.3.6-outlook-classic', untrusted)).toBe(false)
+      expect(openExternal).not.toHaveBeenCalled()
+    })
+
+    it('reports a browser that would not open', async () => {
+      openExternal.mockRejectedValueOnce(new Error('No browser'))
+      expect(await credit('1.3.6-outlook-classic')).toBe(false)
+    })
+  })
+
   it('reports a browser that would not open', async () => {
     openExternal.mockRejectedValueOnce(new Error('No browser'))
     expect(await open('1.3.5')).toBe(false)

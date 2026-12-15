@@ -118,6 +118,15 @@ describe('unseenReleases', () => {
 })
 
 describe('the release data', () => {
+  it('gives every credit a GitHub profile address that matches its handle', () => {
+    const credits = WHATS_NEW.flatMap((r) => r.items).flatMap((i) => (i.credit ? [i.credit] : []))
+    expect(credits.length).toBeGreaterThan(0)
+    for (const { name, url } of credits) {
+      expect(name).toMatch(/^@[A-Za-z0-9-]+$/)
+      expect(url).toBe(`https://github.com/${name.slice(1)}`)
+    }
+  })
+
   it('lists newest first, with unique stable item ids and real strings', () => {
     const versions = WHATS_NEW.map((r) => r.version)
     expect([...versions].sort((a, b) => compareVersions(b, a))).toEqual(versions)

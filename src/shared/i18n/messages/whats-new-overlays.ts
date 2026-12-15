@@ -9,6 +9,7 @@ export const WHATS_NEW_KEYS = [
   'whatsNew.allReleaseNotes',
   'whatsNew.releaseNotes',
   'whatsNew.openUpcoming',
+  'whatsNew.contributedBy',
   'whatsNew.v136CalendarChoiceTitle',
   'whatsNew.v136CalendarChoiceBody',
   'whatsNew.v136MacosCalendarTitle',
@@ -33,6 +34,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'GitHub의 전체 변경 내역',
     'whatsNew.releaseNotes': '릴리스 노트',
     'whatsNew.openUpcoming': '예정 열기',
+    'whatsNew.contributedBy': '{name} 님이 기여했습니다',
     'whatsNew.v136CalendarChoiceTitle': '캘린더 선택',
     'whatsNew.v136CalendarChoiceBody': 'AutoDoc이 회의를 가져올 Google 캘린더를 선택하세요.',
     'whatsNew.v136MacosCalendarTitle': 'macOS 캘린더',
@@ -55,6 +57,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'GitHub の完全な変更履歴',
     'whatsNew.releaseNotes': 'リリースノート',
     'whatsNew.openUpcoming': '予定を開く',
+    'whatsNew.contributedBy': '{name} さんの貢献',
     'whatsNew.v136CalendarChoiceTitle': 'カレンダーを選択',
     'whatsNew.v136CalendarChoiceBody': 'AutoDoc が会議を読み取る Google カレンダーを選びます。',
     'whatsNew.v136MacosCalendarTitle': 'macOS のカレンダー',
@@ -78,6 +81,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'GitHub 上的完整更新日志',
     'whatsNew.releaseNotes': '发行说明',
     'whatsNew.openUpcoming': '打开“即将开始”',
+    'whatsNew.contributedBy': '由 {name} 贡献',
     'whatsNew.v136CalendarChoiceTitle': '选择日历',
     'whatsNew.v136CalendarChoiceBody': '选择 AutoDoc 从哪些 Google 日历读取你的会议。',
     'whatsNew.v136MacosCalendarTitle': 'macOS 日历',
@@ -98,6 +102,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Registro de cambios completo en GitHub',
     'whatsNew.releaseNotes': 'Notas de la versión',
     'whatsNew.openUpcoming': 'Abrir Próximos',
+    'whatsNew.contributedBy': 'Aportado por {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Elige tus calendarios',
     'whatsNew.v136CalendarChoiceBody':
       'Elige de qué calendarios de Google lee AutoDoc tus reuniones.',
@@ -122,6 +127,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Journal complet des modifications sur GitHub',
     'whatsNew.releaseNotes': 'Notes de version',
     'whatsNew.openUpcoming': 'Ouvrir À venir',
+    'whatsNew.contributedBy': 'Contribution de {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Choisissez vos calendriers',
     'whatsNew.v136CalendarChoiceBody':
       'Choisissez les calendriers Google dans lesquels AutoDoc lit vos réunions.',
@@ -146,6 +152,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Vollständiges Änderungsprotokoll auf GitHub',
     'whatsNew.releaseNotes': 'Versionshinweise',
     'whatsNew.openUpcoming': 'Bevorstehend öffnen',
+    'whatsNew.contributedBy': 'Beigetragen von {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Kalender auswählen',
     'whatsNew.v136CalendarChoiceBody':
       'Wähle, aus welchen Google-Kalendern AutoDoc deine Termine liest.',
@@ -170,6 +177,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Changelog completo su GitHub',
     'whatsNew.releaseNotes': 'Note di rilascio',
     'whatsNew.openUpcoming': 'Apri In arrivo',
+    'whatsNew.contributedBy': 'Contributo di {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Scegli i tuoi calendari',
     'whatsNew.v136CalendarChoiceBody':
       'Scegli da quali calendari Google AutoDoc legge le tue riunioni.',
@@ -194,6 +202,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Registo de alterações completo no GitHub',
     'whatsNew.releaseNotes': 'Notas de versão',
     'whatsNew.openUpcoming': 'Abrir Próximos',
+    'whatsNew.contributedBy': 'Contribuição de {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Escolha os seus calendários',
     'whatsNew.v136CalendarChoiceBody':
       'Escolha de que calendários Google o AutoDoc lê as suas reuniões.',
@@ -218,6 +227,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Полный список изменений на GitHub',
     'whatsNew.releaseNotes': 'Примечания к выпуску',
     'whatsNew.openUpcoming': 'Открыть «Предстоящие»',
+    'whatsNew.contributedBy': 'Автор вклада: {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Выберите календари',
     'whatsNew.v136CalendarChoiceBody':
       'Выберите, из каких календарей Google AutoDoc берёт ваши встречи.',
@@ -242,6 +252,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Pełna lista zmian na GitHubie',
     'whatsNew.releaseNotes': 'Informacje o wersji',
     'whatsNew.openUpcoming': 'Otwórz Nadchodzące',
+    'whatsNew.contributedBy': 'Wkład: {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Wybierz kalendarze',
     'whatsNew.v136CalendarChoiceBody':
       'Wybierz, z których kalendarzy Google AutoDoc odczytuje Twoje spotkania.',
@@ -266,6 +277,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Volledig wijzigingslogboek op GitHub',
     'whatsNew.releaseNotes': 'Release-opmerkingen',
     'whatsNew.openUpcoming': 'Aankomend openen',
+    'whatsNew.contributedBy': 'Bijdrage van {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Kies je agenda’s',
     'whatsNew.v136CalendarChoiceBody': 'Kies uit welke Google-agenda’s AutoDoc je afspraken leest.',
     'whatsNew.v136MacosCalendarTitle': 'macOS-agenda',
@@ -289,6 +301,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Fullständig ändringslogg på GitHub',
     'whatsNew.releaseNotes': 'Versionsanteckningar',
     'whatsNew.openUpcoming': 'Öppna Kommande',
+    'whatsNew.contributedBy': 'Bidrag från {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Välj dina kalendrar',
     'whatsNew.v136CalendarChoiceBody': 'Välj från vilka Google-kalendrar AutoDoc läser dina möten.',
     'whatsNew.v136MacosCalendarTitle': 'macOS-kalender',
@@ -312,6 +325,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Fuld ændringslog på GitHub',
     'whatsNew.releaseNotes': 'Udgivelsesnoter',
     'whatsNew.openUpcoming': 'Åbn Kommende',
+    'whatsNew.contributedBy': 'Bidrag fra {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Vælg dine kalendere',
     'whatsNew.v136CalendarChoiceBody':
       'Vælg, hvilke Google-kalendere AutoDoc læser dine møder fra.',
@@ -335,6 +349,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Täydellinen muutoshistoria GitHubissa',
     'whatsNew.releaseNotes': 'Julkaisutiedot',
     'whatsNew.openUpcoming': 'Avaa Tulevat',
+    'whatsNew.contributedBy': 'Kehittänyt {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Valitse kalenterisi',
     'whatsNew.v136CalendarChoiceBody':
       'Valitse, mistä Google-kalentereista AutoDoc lukee kokouksesi.',
@@ -359,6 +374,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Úplný seznam změn na GitHubu',
     'whatsNew.releaseNotes': 'Poznámky k vydání',
     'whatsNew.openUpcoming': 'Otevřít Nadcházející',
+    'whatsNew.contributedBy': 'Přispěl(a) {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Vyberte své kalendáře',
     'whatsNew.v136CalendarChoiceBody':
       'Vyberte, z jakých kalendářů Google AutoDoc čte vaše schůzky.',
@@ -383,6 +399,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Úplný zoznam zmien na GitHube',
     'whatsNew.releaseNotes': 'Poznámky k vydaniu',
     'whatsNew.openUpcoming': 'Otvoriť Nadchádzajúce',
+    'whatsNew.contributedBy': 'Prispel(a) {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Vyberte svoje kalendáre',
     'whatsNew.v136CalendarChoiceBody':
       'Vyberte, z ktorých kalendárov Google AutoDoc číta vaše schôdze.',
@@ -407,6 +424,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Celoten dnevnik sprememb na GitHubu',
     'whatsNew.releaseNotes': 'Opombe ob izdaji',
     'whatsNew.openUpcoming': 'Odpri Prihajajoče',
+    'whatsNew.contributedBy': 'Prispeval(a) {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Izberite koledarje',
     'whatsNew.v136CalendarChoiceBody':
       'Izberite, iz katerih koledarjev Google AutoDoc bere vaše sestanke.',
@@ -431,6 +449,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Cijeli popis promjena na GitHubu',
     'whatsNew.releaseNotes': 'Bilješke o izdanju',
     'whatsNew.openUpcoming': 'Otvori Nadolazeće',
+    'whatsNew.contributedBy': 'Doprinos: {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Odaberite kalendare',
     'whatsNew.v136CalendarChoiceBody':
       'Odaberite iz kojih Google kalendara AutoDoc čita vaše sastanke.',
@@ -455,6 +474,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Пълен списък с промени в GitHub',
     'whatsNew.releaseNotes': 'Бележки за версията',
     'whatsNew.openUpcoming': 'Отваряне на „Предстоящи“',
+    'whatsNew.contributedBy': 'Принос от {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Избор на календари',
     'whatsNew.v136CalendarChoiceBody':
       'Изберете от кои Google календари AutoDoc чете вашите срещи.',
@@ -479,6 +499,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Jurnalul complet de modificări pe GitHub',
     'whatsNew.releaseNotes': 'Note de lansare',
     'whatsNew.openUpcoming': 'Deschide Următoare',
+    'whatsNew.contributedBy': 'Contribuție de la {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Alege calendarele',
     'whatsNew.v136CalendarChoiceBody':
       'Alege din ce calendare Google citește AutoDoc ședințele tale.',
@@ -503,6 +524,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Teljes változásnapló a GitHubon',
     'whatsNew.releaseNotes': 'Kiadási megjegyzések',
     'whatsNew.openUpcoming': 'Közelgő megnyitása',
+    'whatsNew.contributedBy': 'Közreműködő: {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Válassza ki a naptárait',
     'whatsNew.v136CalendarChoiceBody':
       'Válassza ki, mely Google-naptárakból olvassa be az AutoDoc az eseményeit.',
@@ -527,6 +549,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Πλήρες ιστορικό αλλαγών στο GitHub',
     'whatsNew.releaseNotes': 'Σημειώσεις έκδοσης',
     'whatsNew.openUpcoming': 'Άνοιγμα Επερχόμενων',
+    'whatsNew.contributedBy': 'Συνεισφορά από {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Επιλέξτε ημερολόγια',
     'whatsNew.v136CalendarChoiceBody':
       'Επιλέξτε από ποια ημερολόγια Google διαβάζει το AutoDoc τις συναντήσεις σας.',
@@ -551,6 +574,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Повний список змін на GitHub',
     'whatsNew.releaseNotes': 'Нотатки до випуску',
     'whatsNew.openUpcoming': 'Відкрити «Майбутні»',
+    'whatsNew.contributedBy': 'Внесок від {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Виберіть календарі',
     'whatsNew.v136CalendarChoiceBody':
       'Виберіть, з яких календарів Google AutoDoc бере ваші зустрічі.',
@@ -575,6 +599,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Täielik muudatuste logi GitHubis',
     'whatsNew.releaseNotes': 'Väljalaskemärkmed',
     'whatsNew.openUpcoming': 'Ava Eelseisvad',
+    'whatsNew.contributedBy': 'Panustas {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Vali oma kalendrid',
     'whatsNew.v136CalendarChoiceBody':
       "Vali, millistest Google'i kalendritest AutoDoc sinu kohtumisi loeb.",
@@ -599,6 +624,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Pilns izmaiņu žurnāls vietnē GitHub',
     'whatsNew.releaseNotes': 'Laidiena piezīmes',
     'whatsNew.openUpcoming': 'Atvērt Gaidāmie',
+    'whatsNew.contributedBy': 'Devums: {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Izvēlieties kalendārus',
     'whatsNew.v136CalendarChoiceBody':
       'Izvēlieties, no kuriem Google kalendāriem AutoDoc nolasa jūsu sapulces.',
@@ -623,6 +649,7 @@ export const whatsNewOverlays: Record<Exclude<UiLanguageCode, 'en'>, WhatsNewOve
     'whatsNew.allReleaseNotes': 'Visas pakeitimų žurnalas „GitHub“',
     'whatsNew.releaseNotes': 'Laidos pastabos',
     'whatsNew.openUpcoming': 'Atidaryti Artėjančius',
+    'whatsNew.contributedBy': 'Prisidėjo {name}',
     'whatsNew.v136CalendarChoiceTitle': 'Pasirinkite kalendorius',
     'whatsNew.v136CalendarChoiceBody':
       'Pasirinkite, iš kurių „Google“ kalendorių „AutoDoc“ skaito jūsų susitikimus.',

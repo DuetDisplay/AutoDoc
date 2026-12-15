@@ -28,6 +28,9 @@ Add a `WhatsNewRelease` at the top of `WHATS_NEW` (newest first):
     `calendar-picker-google` and `upcoming`; add a target in `goToWhatsNewTarget`
     (`src/renderer/src/stores/whats-new.ts`) for a new destination.
   - `newLabel`, the name of an in-context "New" pill (see below).
+  - `credit: { name, url }`, for a community contributor: `name` is their GitHub handle as shown
+    (`@handle`), `url` their GitHub profile. The row shows "Contributed by" and the link; the
+    main process opens the URL by item id.
 
 `calendar-picker-google` goes to `#/settings?section=calendars&picker=google`. Settings tries the
 connected Google accounts in list order and opens the "Calendars AutoDoc uses" sheet of the first

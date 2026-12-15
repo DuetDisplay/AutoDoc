@@ -182,6 +182,7 @@ export interface IpcInvokeEvents {
   'whats-new:get-labels': []
   'whats-new:mark-label-seen': [itemId: string]
   'whats-new:open-release-notes': [version?: string]
+  'whats-new:open-credit': [itemId: string]
   'feedback:observe-foreground': []
   'feedback:reserve-prompt': [surface: FeedbackPromptSurface]
   'feedback:confirm-prompt': [reservationId: string, surface: FeedbackPromptSurface]
@@ -415,6 +416,7 @@ export interface IpcInvokeReturns {
   'whats-new:get-labels': WhatsNewVisibleLabel[]
   'whats-new:mark-label-seen': void
   'whats-new:open-release-notes': boolean
+  'whats-new:open-credit': boolean
   'feedback:observe-foreground': void
   'feedback:reserve-prompt': FeedbackPromptReservationResponse
   'feedback:confirm-prompt': FeedbackPromptConfirmationResponse

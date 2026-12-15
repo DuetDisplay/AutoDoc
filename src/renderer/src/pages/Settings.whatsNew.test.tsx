@@ -475,6 +475,27 @@ describe("the What's new link in Settings > About", () => {
     await waitFor(() => expect(window.location.hash).toBe('#/'))
   })
 
+  it('shows the credit in the sheet only where a row has one, and opens it by item id', async () => {
+    const api = mockAbout({
+      'whats-new:get-all': releasesFor('win32'),
+      'whats-new:open-credit': true
+    })
+    render(<Settings />)
+    await act(async () => fireEvent.click(link()))
+    const sheet = await screen.findByRole('dialog', { name: "What's new in AutoDoc" })
+    expect(within(sheet).getAllByText(/Contributed by/)).toHaveLength(1)
+    await act(async () => fireEvent.click(within(sheet).getByRole('link', { name: '@Indigo744' })))
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:open-credit', '1.3.6-outlook-classic')
+  })
+
+  it('shows no credit in the sheet on macOS', async () => {
+    mockAbout()
+    render(<Settings />)
+    await act(async () => fireEvent.click(link()))
+    const sheet = await screen.findByRole('dialog', { name: "What's new in AutoDoc" })
+    expect(within(sheet).queryByText(/Contributed by/)).toBeNull()
+  })
+
   it('hides the link when this platform has no releases', async () => {
     const api = mockAbout({ 'whats-new:get-all': [] })
     render(<Settings />)
