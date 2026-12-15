@@ -11,6 +11,8 @@ import {
   removeE2EUserDataDir
 } from './helpers/electron-app'
 import { setContentSize, setUi, settleLayout } from './helpers/ui-layout'
+import type { E2EScenario } from '../src/shared/e2e'
+import type { CalendarAccount, CalendarChoice } from '../src/shared/types'
 import type { UiLanguageCode } from '../src/shared/ui-language'
 import { translate } from '../src/shared/i18n'
 
@@ -60,10 +62,38 @@ function upgradedProfile(seenVersion?: string): string {
   return dir
 }
 
-const scenarioFor = (platform: 'darwin' | 'win32') => ({
+type CalendarScenario = NonNullable<E2EScenario['calendar']>
+
+const scenarioFor = (platform: 'darwin' | 'win32', calendar?: CalendarScenario): E2EScenario => ({
   platform,
-  permissions: { microphone: true, screen: true }
+  permissions: { microphone: true, screen: true },
+  ...(calendar ? { calendar } : {})
 })
+
+const GOOGLE: CalendarAccount = {
+  id: 'e2e-google',
+  provider: 'google',
+  email: 'demo@example.com',
+  connectedAt: Date.now()
+}
+const CHOICES: CalendarChoice[] = [
+  {
+    id: 'work',
+    title: 'Work',
+    color: '#4a8f5e',
+    sourceTitle: 'demo@example.com',
+    kind: 'primary',
+    defaultSelected: true
+  },
+  {
+    id: 'family',
+    title: 'Family',
+    color: '#7b78c8',
+    sourceTitle: 'demo@example.com',
+    kind: 'owned',
+    defaultSelected: false
+  }
+]
 
 /**
  * With no calendar connected the app shows a "Connect a calendar" toast, and announcements wait
@@ -80,12 +110,14 @@ async function dismissConnectToast(page: Page) {
 async function launch(
   userDataDir: string,
   platform: 'darwin' | 'win32',
-  env: Record<string, string> = RELEASE_ENV
+  env: Record<string, string> = RELEASE_ENV,
+  calendar?: CalendarScenario
 ) {
-  const session = await relaunchIsolatedE2EApp(userDataDir, scenarioFor(platform), env)
+  const session = await relaunchIsolatedE2EApp(userDataDir, scenarioFor(platform, calendar), env)
   const page = await session.electronApp.firstWindow()
   await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
-  await dismissConnectToast(page)
+  // A connected calendar means no "Connect a calendar" toast to dismiss.
+  if (!calendar) await dismissConnectToast(page)
   return { ...session, page }
 }
 
@@ -221,6 +253,54 @@ for (const platform of ['darwin', 'win32'] as const) {
         const again = page.getByRole('heading', { name: 'Calendars', exact: true })
         await expect(again).toBeVisible()
         await expect(again.locator('xpath=..').locator('[data-new-pill]')).toHaveCount(0)
+      } finally {
+        await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
+        removeE2EUserDataDir(dir)
+      }
+    })
+
+    test('Choose calendars opens the picker for a Google account that can choose, and Done returns focus to its row', async () => {
+      const dir = upgradedProfile()
+      const session = await launch(dir, platform, RELEASE_ENV, {
+        accounts: [GOOGLE],
+        calendarChoices: { [GOOGLE.id]: CHOICES }
+      })
+      try {
+        const { page } = session
+        await expect(card(page)).toBeVisible()
+        await card(page).getByRole('button', { name: 'Choose calendars' }).click()
+        await expect(page.locator('dialog[open]')).toHaveCount(0)
+        const picker = page.getByRole('dialog', { name: 'Calendars AutoDoc uses' })
+        await expect(picker).toBeVisible()
+        await expect(page).toHaveURL(/#\/settings\?section=calendars$/)
+        await expect(picker.getByRole('checkbox', { name: /Work/ })).toBeChecked()
+        // Focus is where the sheet normally puts it: inside the sheet, on its first control.
+        await expect(picker.locator(':focus')).toHaveCount(1)
+        await bringMainWindowForward(session.electronApp, page)
+        await page.screenshot({ path: path.join(SHOTS, `calendar-picker-${platform}.png`) })
+        await picker.getByRole('button', { name: 'Done' }).click()
+        await expect(picker).toHaveCount(0)
+        await expect(page.getByRole('button', { name: /calendars autodoc uses/i })).toBeFocused()
+      } finally {
+        await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
+        removeE2EUserDataDir(dir)
+      }
+    })
+
+    test('Choose calendars falls back to the Calendars section when the account cannot show its list', async () => {
+      const dir = upgradedProfile()
+      // No choices for the account: the calendar list is not available, as for an account that
+      // still has to reconnect. Nothing is reconnected for the user.
+      const session = await launch(dir, platform, RELEASE_ENV, { accounts: [GOOGLE] })
+      try {
+        const { page } = session
+        await expect(card(page)).toBeVisible()
+        await card(page).getByRole('button', { name: 'Choose calendars' }).click()
+        await expect(page).toHaveURL(/#\/settings\?section=calendars$/)
+        await expect(page.getByRole('group', { name: 'Calendars', exact: true })).toBeFocused()
+        await expect(page.getByText('demo@example.com')).toBeVisible()
+        await page.waitForTimeout(500)
+        await expect(page.getByRole('dialog')).toHaveCount(0)
       } finally {
         await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
         removeE2EUserDataDir(dir)

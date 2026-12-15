@@ -76,13 +76,18 @@ export async function openReleaseNotes(): Promise<boolean> {
 
 /**
  * Takes the user where an item's button points. Settings scrolls and focuses the Calendars
- * section itself when it sees the hash. The move waits one tick so the card or sheet the button
+ * section itself when it sees the hash, and for `picker=google` it also opens the Google
+ * account's "Calendars AutoDoc uses" sheet when that account can show it right now. The move waits one tick so the card or sheet the button
  * was in has closed first: a closing dialog gives focus back to where it came from, and an open
  * sheet traps focus, and either would pull focus off the section we are going to.
  */
 export function goToWhatsNewTarget(target: WhatsNewActionTarget): void {
   const hash =
-    target === 'upcoming' ? `#${ROUTES.upcoming}` : `#${ROUTES.settings}?section=calendars`
+    target === 'upcoming'
+      ? `#${ROUTES.upcoming}`
+      : target === 'calendar-picker-google'
+        ? `#${ROUTES.settings}?section=calendars&picker=google`
+        : `#${ROUTES.settings}?section=calendars`
   window.setTimeout(() => {
     if (window.location.hash === hash) {
       // Already there: assigning the same hash fires nothing, so nudge the page to look again.

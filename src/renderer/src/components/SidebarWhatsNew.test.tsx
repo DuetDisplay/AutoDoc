@@ -97,7 +97,9 @@ describe("Sidebar What's new entry", () => {
       fireEvent.click(await within(sheet).findByRole('button', { name: 'Choose calendars' }))
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await waitFor(() => expect(window.location.hash).toBe('#/settings?section=calendars'))
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/settings?section=calendars&picker=google')
+    )
   })
 
   it('opens only once the rows are loaded, so focus starts in the content, not the footer', async () => {

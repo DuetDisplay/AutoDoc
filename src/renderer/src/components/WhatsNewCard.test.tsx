@@ -151,7 +151,7 @@ it('closes anyway, and logs, when the choice cannot be saved', async () => {
 })
 
 it.each([
-  ['Choose calendars', '#/settings?section=calendars'],
+  ['Choose calendars', '#/settings?section=calendars&picker=google'],
   ['Add macOS Calendar', '#/settings?section=calendars'],
   ['Open Upcoming', '#/']
 ])('the "%s" button records it as seen, closes, then goes to %s', async (name, hash) => {
@@ -161,7 +161,8 @@ it.each([
   await act(async () => fireEvent.click(within(card).getByRole('button', { name })))
   expect(seen).toBe(true)
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(window.location.hash).toBe(hash)
+  // The move waits a tick, so the closing dialog does not take focus back from the destination.
+  await waitFor(() => expect(window.location.hash).toBe(hash))
 })
 
 it('the release notes link opens the page through the app, not the window', async () => {

@@ -1,7 +1,7 @@
 import type { MessageKey } from './i18n/messages/en'
 
 /** Where a release item's button takes the user. */
-export type WhatsNewActionTarget = 'settings-calendars' | 'upcoming'
+export type WhatsNewActionTarget = 'settings-calendars' | 'calendar-picker-google' | 'upcoming'
 
 export interface WhatsNewAction {
   labelKey: MessageKey
@@ -52,7 +52,7 @@ export const WHATS_NEW: WhatsNewRelease[] = [
         icon: 'calendar-check',
         titleKey: 'whatsNew.v136CalendarChoiceTitle',
         bodyKey: 'whatsNew.v136CalendarChoiceBody',
-        action: { labelKey: 'upcoming.alertChooseCalendars', target: 'settings-calendars' },
+        action: { labelKey: 'upcoming.alertChooseCalendars', target: 'calendar-picker-google' },
         newLabel: 'settings-calendars'
       },
       {

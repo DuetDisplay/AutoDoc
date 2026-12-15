@@ -26,9 +26,17 @@ Add a `WhatsNewRelease` at the top of `WHATS_NEW` (newest first):
   - `platforms: ['darwin']` or `['win32']` when the feature exists on one platform only. Releases
     left with no items for a platform are skipped on it.
   - `action: { labelKey, target }`, one button that takes the user there. Targets are
-    `settings-calendars` and `upcoming`; add a target in `goToWhatsNewTarget`
+    `settings-calendars` (the section, for the "add a calendar" actions),
+    `calendar-picker-google` and `upcoming`; add a target in `goToWhatsNewTarget`
     (`src/renderer/src/stores/whats-new.ts`) for a new destination.
   - `newLabel`, the name of an in-context "New" pill (see below).
+
+`calendar-picker-google` goes to `#/settings?section=calendars&picker=google`. Settings opens the
+"Calendars AutoDoc uses" sheet of the first connected Google account, but only when that account's
+calendar list can be shown right now. If there is no Google account, it still has to reconnect, or
+the list is unavailable, the user is left on the Calendars section (focused), where the Reconnect
+prompt and Add buttons are. It never starts a reconnect or sign-in. The `picker` parameter is
+removed from the address once handled, so it does not reopen later.
 
 ## Writing items
 

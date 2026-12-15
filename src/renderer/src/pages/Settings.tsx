@@ -126,6 +126,8 @@ export function Settings() {
   const [uiLanguageOffer, setUiLanguageOffer] = useState<MeetingLanguageCode | null>(null)
   const meetingLanguageSection = useRef<HTMLDivElement>(null)
   const calendarsSection = useRef<HTMLDivElement>(null)
+  const pendingGooglePicker = useRef(false)
+  const [googlePickerRequests, setGooglePickerRequests] = useState(0)
   const calendarsHeadingId = useId()
   const calendarsNew = useWhatsNewLabel<HTMLDivElement>('settings-calendars')
   useEffect(() => {
@@ -138,6 +140,18 @@ export function Settings() {
       if (query.get('section') === 'calendars') {
         calendarsSection.current?.scrollIntoView({ block: 'start' })
         calendarsSection.current?.focus({ preventScroll: true })
+        if (query.get('picker') === 'google') {
+          // Asked to open the Google account's calendar picker (What's new). It opens only if the
+          // account can show it, once the accounts are known; otherwise the section stays as is.
+          pendingGooglePicker.current = true
+          setGooglePickerRequests((count) => count + 1)
+          // Consume the request, so coming back to Settings later does not open it again.
+          window.history.replaceState(
+            window.history.state,
+            '',
+            window.location.hash.replace(/&picker=google/, '')
+          )
+        }
       }
     }
     focusLanguage()
@@ -410,6 +424,25 @@ export function Settings() {
   useEffect(() => {
     if (sheetKey !== null && accountsLoaded && sheetAccount === null) closeCalendarSheet()
   }, [sheetKey, accountsLoaded, sheetAccount, closeCalendarSheet])
+  // A deep link asked for the first Google account's picker. Open it only when the calendar list
+  // can be shown right now; an account that still has to reconnect, or whose list is unavailable,
+  // leaves the Calendars section as it is, so its Reconnect and Add buttons are what the user sees.
+  // Nothing here reconnects or starts a sign-in.
+  useEffect(() => {
+    if (googlePickerRequests === 0 || !accountsLoaded || !pendingGooglePicker.current) return
+    pendingGooglePicker.current = false
+    const account = accounts.find((candidate) => candidate.provider === 'google')
+    if (!account) return
+    window.electronAPI.invoke('calendar:list-calendars', account.id).then(
+      (list) => {
+        if (!list || list.status !== 'ok') return
+        // The sheet hands focus back to what was focused when it opened: make that the row.
+        document.querySelector<HTMLElement>(`[data-calendar-row="${account.id}"]`)?.focus()
+        setSheetKey(calendarAccountKey(account))
+      },
+      () => {}
+    )
+  }, [googlePickerRequests, accountsLoaded, accounts])
   // While a connect runs, Cancel takes focus (the pressed Add button disappears). When it ends
   // without a sheet opening, focus goes back to that provider's Add button.
   const cancelConnectButton = useRef<HTMLButtonElement>(null)
