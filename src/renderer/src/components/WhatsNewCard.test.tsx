@@ -75,7 +75,7 @@ it('opens once for an unseen release, with the rows for this platform and no gre
     'A clearer Upcoming'
   ])
   expect(within(card).queryByText('Outlook (classic)')).not.toBeInTheDocument()
-  expect(card).toHaveTextContent('Pick which Google and Microsoft calendars AutoDoc reads')
+  expect(card).toHaveTextContent('Pick which of your Google calendars AutoDoc reads')
   // A single release needs no version heading above its rows.
   expect(within(card).queryByText('AutoDoc 1.3.6')).not.toBeInTheDocument()
   expect(within(card).queryByText('Hello')).not.toBeInTheDocument()
