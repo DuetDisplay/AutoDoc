@@ -23,6 +23,8 @@ export function ReleaseNotesLink({
       href={CHANGELOG_URL}
       onClick={(event) => {
         event.preventDefault()
+        // The second click of a double-click (detail 2+) must not open another tab.
+        if (event.detail > 1) return
         void openReleaseNotes(version)
       }}
       className={`i18n-btn inline-flex items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage ${className}`}

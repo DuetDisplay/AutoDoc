@@ -17,6 +17,8 @@ function Credit({ id, name, url }: { id: string; name: string; url: string }) {
         href={url}
         onClick={(event) => {
           event.preventDefault()
+          // The second click of a double-click (detail 2+) must not open another tab.
+          if (event.detail > 1) return
           void openCredit(id)
         }}
         className="inline-flex items-center gap-0.5 rounded-sm font-medium text-sage-dark hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage"

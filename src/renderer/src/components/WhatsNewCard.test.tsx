@@ -298,3 +298,20 @@ it('renders the pill without any animation class when the user prefers reduced m
     window.matchMedia = original
   }
 })
+
+it('a double-click on either link opens one page, not two', async () => {
+  platform = 'win32'
+  pending = releasesFor(platform)
+  render(<Queue />)
+  const card = await cardOf()
+  for (const [name, channel] of [
+    ['Full changelog on GitHub', 'whats-new:open-release-notes'],
+    ['@Indigo744', 'whats-new:open-credit']
+  ]) {
+    const link = within(card).getByRole('link', { name })
+    fireEvent.click(link, { detail: 1 })
+    // The browser's second click of the pair: it is still kept off the window.
+    expect(fireEvent.click(link, { detail: 2 })).toBe(false)
+    expect(invoke.mock.calls.filter(([c]) => c === channel)).toHaveLength(1)
+  }
+})
