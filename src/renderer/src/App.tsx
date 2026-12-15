@@ -314,6 +314,7 @@ function UpdateReadyPrompt({
           {!isInstalling && (
             <ReleaseNotesLink
               label={t('whatsNew.releaseNotes')}
+              version={version}
               external
               className="text-[12px] font-medium text-ink-muted hover:text-ink transition-colors"
             />

@@ -22,6 +22,8 @@ import { translate } from '../src/shared/i18n'
 const SHOTS = path.join(process.cwd(), 'test-results', 'whats-new')
 mkdirSync(SHOTS, { recursive: true })
 
+const CHANGELOG = 'https://github.com/DuetDisplay/AutoDoc/blob/main/CHANGELOG.md'
+
 const RELEASE_ENV = { AUTODOC_E2E_APP_VERSION: '1.3.6', ELECTRON_RENDERER_URL: '' }
 
 const ROWS = {
@@ -123,18 +125,17 @@ async function launch(
 
 /**
  * Nothing is announced: the main process says so (so the answer is in, not still pending), and
- * only then is the screen checked for a card, any dialog and the sidebar dot. The toast is out of
+ * only then is the screen checked for a card and any dialog. The toast is out of
  * the way first, so a card that was going to show has had every chance to.
  */
 async function expectNothingAnnounced(page: Page) {
   await dismissConnectToast(page)
   await expect
     .poll(() => page.evaluate(() => window.electronAPI.invoke('whats-new:get-pending')))
-    .toEqual({ releases: [], hasCard: false })
+    .toEqual({ releases: [] })
   await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
-  await expect(entry(page)).toHaveAccessibleName("What's new")
   await expect(page.locator('dialog[open]')).toHaveCount(0)
-  await expect(entry(page).locator('.bg-sage')).toHaveCount(0)
+  await expectNoSidebarEntry(page)
 }
 
 async function restart(
@@ -146,7 +147,40 @@ async function restart(
 }
 
 const card = (page: Page) => page.getByRole('dialog', { name: 'New in AutoDoc 1.3.6' })
-const entry = (page: Page) => page.getByRole('button', { name: /^What's new/ })
+/**
+ * Replaces the main process's open handler with one that only records what it was asked for, so
+ * no browser opens and nothing is fetched. Returns what was requested so far ('installed', a
+ * version, or null for the top of the changelog).
+ */
+async function stubOpenChangelog(electronApp: ElectronApplication) {
+  await electronApp.evaluate(({ ipcMain }) => {
+    const asked: Array<string | null> = []
+    ;(globalThis as { __changelogAsked?: typeof asked }).__changelogAsked = asked
+    ipcMain.removeHandler('whats-new:open-release-notes')
+    ipcMain.handle('whats-new:open-release-notes', (_event, version?: string) => {
+      asked.push(version ?? null)
+      return true
+    })
+  })
+  return () =>
+    electronApp.evaluate(
+      () => (globalThis as { __changelogAsked?: Array<string | null> }).__changelogAsked ?? []
+    )
+}
+
+/** The quiet link at the bottom of Settings > About (only on the Settings page). */
+const whatsNewLink = (page: Page) => page.getByRole('button', { name: "What's new", exact: true })
+
+/** What's new lives in Settings now; the sidebar has no entry for it. */
+async function expectNoSidebarEntry(page: Page) {
+  await expect(page.locator('[data-whats-new-entry]')).toHaveCount(0)
+  await expect(page.locator('aside, nav').getByText(/what.?s new/i)).toHaveCount(0)
+}
+
+async function openSettings(page: Page) {
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+}
 
 /** The item titles, without the "AutoDoc x.y.z" heading a release may have above its rows. */
 async function rowTitles(scope: ReturnType<Page['locator']>): Promise<string[]> {
@@ -170,7 +204,15 @@ for (const platform of ['darwin', 'win32'] as const) {
           await expect(card(page).getByText('Hello')).toHaveCount(0)
           await expect(card(page).getByRole('button', { name: 'Later' })).toHaveCount(0)
           await expect(card(page).getByRole('button', { name: 'Got it' })).toBeFocused()
-          await expect(entry(page)).toHaveAccessibleName("What's new New")
+          await expect(card(page).locator('[data-new-pill]')).toHaveText('New')
+          // The card's changelog link asks for the installed version's heading.
+          const askedFirst = await stubOpenChangelog(session.electronApp)
+          const cardLink = card(page).getByRole('link', { name: 'Full changelog on GitHub' })
+          await expect(cardLink).toHaveAttribute('href', CHANGELOG)
+          await cardLink.click()
+          await expect.poll(askedFirst).toEqual(['installed'])
+          await expect(card(page)).toBeVisible()
+          await expectNoSidebarEntry(page)
           await bringMainWindowForward(session.electronApp, page)
           await card(page).screenshot({
             animations: 'disabled',
@@ -179,27 +221,32 @@ for (const platform of ['darwin', 'win32'] as const) {
 
           await card(page).getByRole('button', { name: 'Got it' }).click()
           await expect(page.locator('dialog[open]')).toHaveCount(0)
-          await expect(entry(page)).toHaveAccessibleName("What's new")
 
-          // Gone for good after a relaunch: no card and no dot.
+          // Gone for good after a relaunch: no card.
           session = await restart(session, platform)
           page = session.page
           await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
-          await expect(entry(page)).toBeVisible()
-          await expect(entry(page)).toHaveAccessibleName("What's new")
           await expect(page.locator('dialog[open]')).toHaveCount(0)
+          await expectNoSidebarEntry(page)
           expect(
             await page.evaluate(() => window.electronAPI.invoke('whats-new:get-pending'))
-          ).toEqual({ releases: [], hasCard: false })
+          ).toEqual({ releases: [] })
 
-          // The sidebar entry reopens everything.
-          await entry(page).click()
+          // The link at the bottom of Settings > About reopens everything.
+          await openSettings(page)
+          await whatsNewLink(page).click()
           const sheet = page.getByRole('dialog', { name: "What's new in AutoDoc" })
           await expect(sheet.getByRole('heading', { name: 'AutoDoc 1.3.6' })).toBeVisible()
           expect(await rowTitles(sheet.locator('[data-whats-new-release]'))).toEqual(ROWS[platform])
-          await expect(sheet.getByRole('link', { name: 'All release notes' })).toBeVisible()
+          const changelog = sheet.getByRole('link', { name: 'Full changelog on GitHub' })
+          await expect(changelog).toBeVisible()
+          await expect(changelog).toHaveAttribute('href', CHANGELOG)
           // Focus starts in the rows on every open, not on the footer link.
           await expect(sheet.getByRole('button', { name: 'Choose calendars' })).toBeFocused()
+          // The Settings sheet's link opens the top of the changelog: no version.
+          const askedSecond = await stubOpenChangelog(session.electronApp)
+          await changelog.click()
+          await expect.poll(askedSecond).toEqual([null])
           await bringMainWindowForward(session.electronApp, page)
           await sheet.screenshot({
             animations: 'disabled',
@@ -207,6 +254,8 @@ for (const platform of ['darwin', 'win32'] as const) {
           })
           await sheet.getByRole('button', { name: 'Done' }).click()
           await expect(sheet).toHaveCount(0)
+          await expect(whatsNewLink(page)).toBeFocused()
+          await expectNoSidebarEntry(page)
         } finally {
           await closeE2EAppKeepingUserData(session.electronApp, dir).catch(() => {})
           removeE2EUserDataDir(dir)
@@ -282,10 +331,10 @@ for (const platform of ['darwin', 'win32'] as const) {
         await expect(picker).toHaveCount(0)
         await expect(page.getByRole('button', { name: /calendars autodoc uses/i })).toBeFocused()
 
-        // Asked for again while already in Settings (from the sidebar sheet): it opens again,
+        // Asked for again while already in Settings (from the What's new sheet): it opens again,
         // without adding a step to Back.
         const steps = await page.evaluate(() => history.length)
-        await entry(page).click()
+        await whatsNewLink(page).click()
         await page
           .getByRole('dialog', { name: "What's new in AutoDoc" })
           .getByRole('button', { name: 'Choose calendars' })
@@ -405,36 +454,32 @@ for (const platform of ['darwin', 'win32'] as const) {
           })
         }
 
-        // Once the card is dismissed the entry, the sheet it reopens and the update banner remain.
+        // Once the card is dismissed the Settings link, the sheet it opens and the update banner remain.
         await setUi(page, 'en', 'light')
         await page.evaluate(() => window.electronAPI.invoke('whats-new:mark-seen'))
         await page.reload()
         await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible()
         await dismissConnectToast(page)
         await expect(page.locator('dialog[open]')).toHaveCount(0)
+        await page.evaluate(() => {
+          window.location.hash = '#/settings'
+        })
         await electronApp.evaluate(({ BrowserWindow }) => {
           for (const window of BrowserWindow.getAllWindows())
             window.webContents.send('updater:status', { state: 'downloaded', version: '1.3.7' })
         })
         for (const [language, theme] of cases) {
           await prepare(language, theme)
-          const localEntry = page.getByRole('button', {
-            name: new RegExp(`^${translate(language, 'nav.whatsNew')}`)
+          const localLink = page.getByRole('button', {
+            name: translate(language, 'nav.whatsNew'),
+            exact: true
           })
-          // The sidebar entry must stay inside the sidebar, whatever its label's length.
-          const inSidebar = await localEntry.evaluate((element) => {
-            const box = element.getBoundingClientRect()
-            const bar = element.closest('aside, nav')?.getBoundingClientRect()
-            return {
-              sideways: element.scrollWidth - element.clientWidth,
-              inside: !bar || box.right <= bar.right + 1
-            }
-          })
-          expect(inSidebar, `entry ${language} ${theme}`).toEqual({ sideways: 0, inside: true })
+          await localLink.scrollIntoViewIfNeeded()
+          await fit(localLink, `link ${language} ${theme}`)
           const banner = page.locator('.app-banner')
           await expect(banner).toBeVisible()
           await fit(banner, `banner ${language} ${theme}`)
-          await localEntry.click()
+          await localLink.click()
           const sheet = page
             .getByRole('dialog')
             .filter({ has: page.locator('[data-whats-new-release]') })
@@ -458,7 +503,7 @@ for (const platform of ['darwin', 'win32'] as const) {
 test.describe("What's new for a new install", () => {
   test.setTimeout(120_000)
 
-  test('a fresh profile that completes onboarding never sees the card or the dot', async () => {
+  test('a fresh profile that completes onboarding never sees the card', async () => {
     const session = await launchIsolatedE2EAppWithEnv(RELEASE_ENV, scenarioFor('darwin'))
     try {
       const page = await session.electronApp.firstWindow()
@@ -466,8 +511,7 @@ test.describe("What's new for a new install", () => {
       await expect(page.locator('dialog[open]')).toHaveCount(0)
       expect(await page.evaluate(() => window.electronAPI.invoke('whats-new:get-pending'))).toEqual(
         {
-          releases: [],
-          hasCard: false
+          releases: []
         }
       )
       expect(

@@ -20,11 +20,10 @@ const item = (
   bodyKey: 'nav.upcoming',
   platforms
 })
-const release = (
-  version: string,
-  items = [item(`${version}-a`)],
-  prompt: WhatsNewRelease['prompt'] = 'card'
-): WhatsNewRelease => ({ version, prompt, items })
+const release = (version: string, items = [item(`${version}-a`)]): WhatsNewRelease => ({
+  version,
+  items
+})
 
 describe('version helpers', () => {
   it('reads the x.y.z part and ignores a prerelease or build suffix', () => {
@@ -151,6 +150,5 @@ describe('the release data', () => {
       'meeting-chooser',
       'upcoming'
     ])
-    expect(WHATS_NEW[0].prompt).toBe('card')
   })
 })

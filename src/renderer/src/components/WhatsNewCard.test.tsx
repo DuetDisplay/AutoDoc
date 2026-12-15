@@ -22,8 +22,7 @@ beforeEach(() => {
   pending = releasesFor(platform)
   window.location.hash = '#/'
   invoke.mockImplementation(async (channel: string) => {
-    if (channel === 'whats-new:get-pending')
-      return { releases: pending, hasCard: pending.some((release) => release.prompt === 'card') }
+    if (channel === 'whats-new:get-pending') return { releases: pending }
     if (channel === 'whats-new:mark-seen') seen = true
     if (channel === 'whats-new:open-release-notes') return true
     if (channel === 'prefs:get-meeting-language-announcement-pending') return false
@@ -165,15 +164,18 @@ it.each([
   await waitFor(() => expect(window.location.hash).toBe(hash))
 })
 
-it('the release notes link opens the page through the app, not the window', async () => {
+it('the changelog link opens the installed version through the app, not the window', async () => {
   render(<Queue />)
   const card = await cardOf()
-  const link = within(card).getByRole('link', { name: 'All release notes' })
-  expect(link).toHaveAttribute('href', 'https://github.com/DuetDisplay/AutoDoc/releases')
+  const link = within(card).getByRole('link', { name: 'Full changelog on GitHub' })
+  expect(link).toHaveAttribute(
+    'href',
+    'https://github.com/DuetDisplay/AutoDoc/blob/main/CHANGELOG.md'
+  )
   expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
   const notPrevented = fireEvent.click(link)
   expect(notPrevented).toBe(false)
-  expect(invoke).toHaveBeenCalledWith('whats-new:open-release-notes')
+  expect(invoke).toHaveBeenCalledWith('whats-new:open-release-notes', 'installed')
   // Reading the notes is not the same as having seen the card.
   expect(seen).toBe(false)
   expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -191,16 +193,6 @@ it('puts several unseen releases in one card, newest first, each under its versi
   ).toEqual(['1.4.0', '1.3.6', '1.3.0'])
   expect(within(card).getByRole('heading', { name: 'AutoDoc 1.4.0' })).toBeInTheDocument()
   expect(within(card).getByRole('heading', { name: 'AutoDoc 1.3.0' })).toBeInTheDocument()
-})
-
-it('does not open for a release that only lights the sidebar dot', async () => {
-  pending = [{ ...WHATS_NEW[0], prompt: 'dot' }]
-  render(<Queue />)
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('whats-new:get-pending'))
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith('prefs:get-ui-appearance-announcement-pending')
-  )
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 it('does not open when nothing is unseen', async () => {
@@ -254,4 +246,37 @@ it('also follows the other card when it is only postponed', async () => {
   await act(async () => fireEvent.click(within(legacy).getByRole('button', { name: 'Later' })))
   expect(await cardOf()).toBeInTheDocument()
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
+})
+
+it('titles the card in the app sans heading style, not the serif face', async () => {
+  render(<Queue />)
+  const title = within(await cardOf()).getByRole('heading', { name: 'New in AutoDoc 1.3.6' })
+  expect(title).not.toHaveClass('font-serif')
+  expect(title).toHaveClass('font-bold', 'tracking-[-0.03em]')
+})
+
+it('plays the pill shimmer and sparkle twinkle once when the card opens', async () => {
+  render(<Queue />)
+  const pill = within(await cardOf()).getByText('New', { selector: '[data-new-pill]' })
+  expect(pill).toHaveClass('new-pill', 'new-pill--shimmer')
+  expect(pill.querySelector('svg')).toHaveClass('new-sparkle--twinkle')
+})
+
+it('renders the pill without any animation class when the user prefers reduced motion', async () => {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('prefers-reduced-motion'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined
+  })) as unknown as typeof window.matchMedia
+  try {
+    render(<Queue />)
+    const pill = within(await cardOf()).getByText('New', { selector: '[data-new-pill]' })
+    expect(pill).toHaveClass('new-pill')
+    expect(pill).not.toHaveClass('new-pill--shimmer')
+    expect(pill.querySelector('.new-sparkle--twinkle')).toBeNull()
+  } finally {
+    window.matchMedia = original
+  }
 })

@@ -68,6 +68,8 @@ import { toConnectErrorKind } from '../lib/calendar-connect-errors'
 import { supportsCalendarChoice } from '../services/calendar-provider-labels'
 import { NewPill } from '../components/NewPill'
 import { useWhatsNewLabel } from '../hooks/useWhatsNewLabel'
+import { markWhatsNewSeen } from '../stores/whats-new'
+import { WhatsNewSheet } from '../components/WhatsNewSheet'
 
 const FeedbackPromptQASimulator = __AUTODOC_QA_BUILD__
   ? lazy(() =>
@@ -235,6 +237,7 @@ export function Settings() {
   const [reconnectedCalendars, setReconnectedCalendars] = useState<Record<string, boolean>>({})
   const [showSpeechLicenses, setShowSpeechLicenses] = useState(false)
   const [appVersion, setAppVersion] = useState('')
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const isRecording = useRecordingStore((state) => state.isRecording)
   const installBlockedReason = isRecording
@@ -1274,6 +1277,19 @@ export function Settings() {
                 <UpdateDiskFullAlert variant="card" onTryAgain={handleCheckForUpdates} />
               </div>
             )}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setWhatsNewOpen(true)
+                // Reopening the list counts as having read it.
+                void markWhatsNewSeen()
+              }}
+              className="mt-3 block text-[12px] font-medium text-sage-dark underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              {t('nav.whatsNew')}
+            </button>
+            <WhatsNewSheet open={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} />
           </div>
         </div>
       </div>

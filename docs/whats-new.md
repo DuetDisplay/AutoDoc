@@ -1,7 +1,8 @@
 # What's new
 
 A release that adds something users can use tells them once, in a card on the first launch after
-updating, and keeps the list reachable from the sidebar. It is driven by data: adding a release is
+updating, and keeps the list reachable from Settings › About (the quiet "What's new" link at the
+bottom). The sidebar has no entry for it. It is driven by data: adding a release is
 one entry and its strings, not a new card.
 
 ## When to add an entry
@@ -17,9 +18,6 @@ one entry and its strings, not a new card.
 Add a `WhatsNewRelease` at the top of `WHATS_NEW` (newest first):
 
 - `version`: `x.y.z` of the feature release.
-- `prompt`:
-  - `'card'` opens the card once after updating, and lights the sidebar dot until then.
-  - `'dot'` only lights the sidebar dot. Use it for a small release that does not deserve a modal.
 - `items`: one per feature. Each has a stable `id` (`1.4.0-short-name`, never renamed or reused),
   an `icon` (see `AnnouncementRow`; add a drawing there only if none fits), `titleKey`,
   `bodyKey`, and optionally:
@@ -68,8 +66,8 @@ Stored in the prefs file (`autodoc-prefs.json`), written by the main process:
 - A profile that was already onboarded has no value, so it sees the **newest** applicable release
   once, not every release it missed. If it is behind by several releases that were each recorded,
   it sees them all in one card, newest first, each under its version.
-- The card, Esc and any button on a row all mark the release seen. Opening the sidebar entry
-  marks everything seen too. The sidebar dot shows while any release is unseen.
+- The card, Esc and any button on a row all mark the release seen. Opening the Settings link
+  marks everything seen too. Every unseen release is shown in the card; there is no quieter mode.
 - If saving fails the card closes anyway and the failure is logged.
 - The sheet and the pills only ever list releases up to the running app's version. After a
   downgrade, or on an older build, a newer release's features are not described, even though
@@ -82,7 +80,7 @@ It never opens during onboarding.
 ## "New" pills in context
 
 `newLabel: 'settings-calendars'` puts a "New" pill beside the Calendars heading in Settings. The
-clock starts when the user is told (card or sidebar), not at install. The pill goes once Settings
+clock starts when the user is told (card or Settings link), not at install. The pill goes once Settings
 has been opened with that heading on screen, or 14 days after it was first shown, whichever is
 first.
 
@@ -93,10 +91,15 @@ later release can reuse `'settings-calendars'` for its own item and its pill sho
 the 1.3.6 pill was long gone. A new place needs a name in `WhatsNewLabel`, an entry in
 `WHATS_NEW_LABELS`, and a `useWhatsNewLabel` call where it is drawn.
 
-## Release notes link
+## Changelog links
 
-"All release notes" (card, sidebar sheet) and "Release notes" (update-ready banner) open
-`RELEASE_NOTES_URL` through the main process. The renderer cannot choose the address.
+"Full changelog on GitHub" (card, Settings sheet) and "Release notes" (update-ready banner) open
+the public `CHANGELOG.md` (`CHANGELOG_URL`) through the main process; the renderer cannot choose
+the address. The banner link opens at the downloaded update's version, the card's at the version
+just installed, and the Settings sheet's at the top. To anchor to a version, the main process
+reads the raw file (3 s timeout), finds the `## [x.y.z]` heading and opens `#` plus GitHub's slug
+for it, so **each CHANGELOG heading must be `## [x.y.z] — date`** for the anchor to work. If the
+file cannot be read or has no such heading, the top of the changelog opens instead.
 
 ## Testing a release without building it
 

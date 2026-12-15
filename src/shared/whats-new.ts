@@ -31,12 +31,11 @@ export interface WhatsNewItem {
 export interface WhatsNewRelease {
   /** x.y.z */
   version: string
-  /** 'card' opens once after the update; 'dot' only lights the sidebar entry. */
-  prompt: 'card' | 'dot'
   items: WhatsNewItem[]
 }
 
-export const RELEASE_NOTES_URL = 'https://github.com/DuetDisplay/AutoDoc/releases'
+/** The public changelog. Its headings are `## [x.y.z] — date`; see docs/whats-new.md. */
+export const CHANGELOG_URL = 'https://github.com/DuetDisplay/AutoDoc/blob/main/CHANGELOG.md'
 
 /** How long a "New" pill may show after it was first shown, if the user never reaches it. */
 export const WHATS_NEW_LABEL_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000
@@ -45,7 +44,6 @@ export const WHATS_NEW_LABEL_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000
 export const WHATS_NEW: WhatsNewRelease[] = [
   {
     version: '1.3.6',
-    prompt: 'card',
     items: [
       {
         id: '1.3.6-calendar-choice',
@@ -148,8 +146,6 @@ export function unseenReleases(
 export interface WhatsNewPending {
   /** Newest first. */
   releases: WhatsNewRelease[]
-  /** True when one of them has prompt 'card', so the first-launch card should open. */
-  hasCard: boolean
 }
 
 /**

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HashRouter } from 'react-router-dom'
+import { releasesFor } from '../../../shared/whats-new'
 import { Settings } from './Settings'
 import type { CalendarChoiceList } from '../../../shared/types'
 import {
@@ -69,6 +70,10 @@ describe('Settings "New" pill beside Calendars', () => {
     await screen.findByRole('heading', { name: 'Calendars' })
     await waitFor(() => expect(pill()).not.toBeNull())
     expect(within(pill() as HTMLElement).getByText('New')).toBeInTheDocument()
+    // Quiet in Settings: the same pill, with no shimmer and no twinkle.
+    expect(pill()).toHaveClass('new-pill')
+    expect(pill()).not.toHaveClass('new-pill--shimmer')
+    expect(pill()?.querySelector('.new-sparkle--twinkle')).toBeNull()
     // Not reached yet: the section is below the fold.
     expect(api.invoke).not.toHaveBeenCalledWith('whats-new:mark-label-seen', expect.anything())
     await act(async () => observers.forEach((notify) => notify([{ isIntersecting: false }])))
@@ -394,5 +399,88 @@ describe('the Google calendar picker deep link', () => {
       await act(async () => slow.resolve(ready))
       expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
     })
+  })
+})
+
+describe("the What's new link in Settings > About", () => {
+  const all = releasesFor('darwin')
+  const link = () => screen.getByRole('button', { name: "What's new" })
+  const mockAbout = (extra: Record<string, unknown> = {}) =>
+    installMockElectronApi({
+      ...base,
+      'calendar:get-accounts': [],
+      'whats-new:get-labels': [],
+      'whats-new:get-all': all,
+      'whats-new:mark-seen': undefined,
+      'whats-new:open-release-notes': true,
+      ...extra
+    })
+
+  beforeEach(() => {
+    resetRendererStores()
+    Element.prototype.scrollIntoView = vi.fn()
+    window.location.hash = '#/settings'
+  })
+  afterEach(() => {
+    window.location.hash = '#/'
+  })
+
+  it('opens every release for the platform, with the changelog link, and counts as reading it', async () => {
+    const api = mockAbout()
+    render(<Settings />)
+    await act(async () => fireEvent.click(link()))
+    const sheet = await screen.findByRole('dialog', { name: "What's new in AutoDoc" })
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:mark-seen')
+    expect(await within(sheet).findByRole('heading', { name: 'AutoDoc 1.3.6' })).toBeVisible()
+    expect(within(sheet).getByText('macOS Calendar')).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole('link', { name: 'Full changelog on GitHub' }))
+    // The sheet's link opens the top of the changelog: no version is passed.
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:open-release-notes')
+    expect(api.invoke).not.toHaveBeenCalledWith('whats-new:open-release-notes', expect.anything())
+  })
+
+  it('opens only once the rows are loaded, so focus starts in the content, not the footer', async () => {
+    mockAbout()
+    render(<Settings />)
+    await act(async () => fireEvent.click(link()))
+    const sheet = await screen.findByRole('dialog', { name: "What's new in AutoDoc" })
+    expect(within(sheet).getByRole('button', { name: 'Choose calendars' })).toBeInTheDocument()
+    expect(sheet).toContainElement(document.activeElement as HTMLElement)
+    expect(document.activeElement).not.toBe(
+      within(sheet).getByRole('link', { name: 'Full changelog on GitHub' })
+    )
+    expect(document.activeElement).not.toBe(within(sheet).getByRole('button', { name: 'Done' }))
+  })
+
+  it('returns focus to the link when closed', async () => {
+    mockAbout()
+    render(<Settings />)
+    link().focus() // a real click focuses the button first
+    await act(async () => fireEvent.click(link()))
+    const sheet = await screen.findByRole('dialog', { name: "What's new in AutoDoc" })
+    await act(async () => fireEvent.click(within(sheet).getByRole('button', { name: 'Done' })))
+    expect(screen.queryByRole('dialog', { name: "What's new in AutoDoc" })).toBeNull()
+    expect(link()).toHaveFocus()
+  })
+
+  it('goes where a row points, closing the sheet first', async () => {
+    mockAbout()
+    render(<Settings />)
+    await act(async () => fireEvent.click(link()))
+    const sheet = await screen.findByRole('dialog', { name: "What's new in AutoDoc" })
+    await act(async () =>
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Open Upcoming' }))
+    )
+    expect(screen.queryByRole('dialog', { name: "What's new in AutoDoc" })).toBeNull()
+    await waitFor(() => expect(window.location.hash).toBe('#/'))
+  })
+
+  it('still opens, with no rows, when the list cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockAbout({ 'whats-new:get-all': () => Promise.reject(new Error('nope')) })
+    render(<Settings />)
+    await act(async () => fireEvent.click(link()))
+    expect(await screen.findByRole('dialog', { name: "What's new in AutoDoc" })).toBeInTheDocument()
+    log.mockRestore()
   })
 })

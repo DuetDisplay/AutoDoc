@@ -49,10 +49,10 @@ export function WhatsNewCard({ releases }: { releases: WhatsNewRelease[] }) {
       className="fixed inset-0 m-auto max-h-[calc(100%-32px)] w-[440px] max-w-[calc(100%-32px)] flex-col overflow-hidden rounded-2xl border border-border bg-bg-card text-ink shadow-xl backdrop:bg-ink/20 open:flex"
     >
       <div className="flex shrink-0 flex-col items-center gap-3 px-6 pt-6 text-center">
-        <NewPill size="large" />
+        <NewPill size="large" animate />
         <h2
           id={titleId}
-          className="font-serif text-[22px] leading-tight tracking-[-0.01em] text-ink [overflow-wrap:anywhere]"
+          className="text-[20px] font-bold leading-tight tracking-[-0.03em] text-ink text-pretty [overflow-wrap:anywhere]"
         >
           {title}
         </h2>
@@ -71,6 +71,7 @@ export function WhatsNewCard({ releases }: { releases: WhatsNewRelease[] }) {
       >
         <ReleaseNotesLink
           label={t('whatsNew.allReleaseNotes')}
+          version="installed"
           external
           className="text-[12px] font-medium text-sage-dark hover:underline"
         />

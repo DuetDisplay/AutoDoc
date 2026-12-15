@@ -55,6 +55,11 @@ export class WhatsNewService {
     this.releases = options.releases ?? WHATS_NEW
   }
 
+  /** The version of the running build, as announcements see it. */
+  getInstalledVersion(): string {
+    return this.getAppVersion()
+  }
+
   /**
    * Every release for this platform that this build has, newest first, for the sheet that
    * reopens them. A release newer than the running app (a downgrade, an older build) is left
@@ -70,14 +75,14 @@ export class WhatsNewService {
 
   getPending(): WhatsNewPending {
     // Nothing is announced during onboarding; finishing it counts as having seen the current release.
-    if (!this.prefs.isOnboardingComplete()) return { releases: [], hasCard: false }
+    if (!this.prefs.isOnboardingComplete()) return { releases: [] }
     const releases = unseenReleases(
       this.getAppVersion(),
       this.prefs.getWhatsNewSeenVersion(),
       this.getPlatform(),
       this.releases
     )
-    return { releases, hasCard: releases.some((release) => release.prompt === 'card') }
+    return { releases }
   }
 
   /** The user has been shown (or reopened) what is new: nothing is pending until the next release. */

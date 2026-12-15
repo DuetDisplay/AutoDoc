@@ -439,7 +439,7 @@ export const en = {
   'whatsNew.title': "What's new in AutoDoc",
   'whatsNew.cardTitle': 'New in AutoDoc {version}',
   'whatsNew.releaseHeading': 'AutoDoc {version}',
-  'whatsNew.allReleaseNotes': 'All release notes',
+  'whatsNew.allReleaseNotes': 'Full changelog on GitHub',
   'whatsNew.releaseNotes': 'Release notes',
   'whatsNew.openUpcoming': 'Open Upcoming',
   'whatsNew.v136CalendarChoiceTitle': 'Choose your calendars',

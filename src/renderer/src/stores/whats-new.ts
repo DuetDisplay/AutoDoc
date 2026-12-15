@@ -10,11 +10,9 @@ import type {
 interface WhatsNewState {
   /** Releases the user has not seen, newest first. Null until the main process has answered. */
   pending: WhatsNewRelease[] | null
-  /** One of the pending releases wants the first-launch card. */
-  hasCard: boolean
 }
 
-const useWhatsNewStore = create<WhatsNewState>(() => ({ pending: null, hasCard: false }))
+const useWhatsNewStore = create<WhatsNewState>(() => ({ pending: null }))
 
 let requested = false
 // Bumped when the user marks everything seen, so an answer that was still on its way cannot undo it.
@@ -22,11 +20,8 @@ let generation = 0
 
 function parsePending(value: unknown): WhatsNewState {
   const releases = (value as Partial<WhatsNewPending> | null | undefined)?.releases
-  if (!Array.isArray(releases) || releases.length === 0) return { pending: [], hasCard: false }
-  return {
-    pending: releases,
-    hasCard: releases.some((release) => release.prompt === 'card')
-  }
+  if (!Array.isArray(releases) || releases.length === 0) return { pending: [] }
+  return { pending: releases }
 }
 
 function loadPending(): void {
@@ -39,7 +34,7 @@ function loadPending(): void {
     },
     (error) => {
       console.error('Could not read what is new:', error)
-      if (started === generation) useWhatsNewStore.setState({ pending: [], hasCard: false })
+      if (started === generation) useWhatsNewStore.setState({ pending: [] })
     }
   )
 }
@@ -51,8 +46,8 @@ export function useWhatsNewPending(): WhatsNewState {
 }
 
 /**
- * Records that the user has been told. The card and the sidebar dot go once this settles; if the
- * save fails they go anyway, so a broken preferences file never traps the user in the card.
+ * Records that the user has been told. The card goes once this settles; if the save fails it
+ * goes anyway, so a broken preferences file never traps the user in the card.
  */
 export async function markWhatsNewSeen(): Promise<void> {
   generation += 1
@@ -61,13 +56,20 @@ export async function markWhatsNewSeen(): Promise<void> {
   } catch (error) {
     console.error('Could not save that what is new was seen:', error)
   }
-  useWhatsNewStore.setState({ pending: [], hasCard: false })
+  useWhatsNewStore.setState({ pending: [] })
 }
 
-/** Opens the release notes page in the user's browser. Resolves false when it could not open. */
-export async function openReleaseNotes(): Promise<boolean> {
+/**
+ * Opens the changelog in the user's browser, at a version's heading when one is named ('installed'
+ * is this build's version). Resolves false when it could not open.
+ */
+export async function openReleaseNotes(version?: string): Promise<boolean> {
   try {
-    return (await window.electronAPI.invoke('whats-new:open-release-notes')) === true
+    const opened =
+      version === undefined
+        ? await window.electronAPI.invoke('whats-new:open-release-notes')
+        : await window.electronAPI.invoke('whats-new:open-release-notes', version)
+    return opened === true
   } catch (error) {
     console.error('Could not open the release notes:', error)
     return false
@@ -104,5 +106,5 @@ export function goToWhatsNewTarget(target: WhatsNewActionTarget): void {
 export function resetWhatsNewForTests(): void {
   requested = false
   generation = 0
-  useWhatsNewStore.setState({ pending: null, hasCard: false })
+  useWhatsNewStore.setState({ pending: null })
 }

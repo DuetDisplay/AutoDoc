@@ -1,26 +1,29 @@
-import { RELEASE_NOTES_URL } from '../../../shared/whats-new'
+import { CHANGELOG_URL } from '../../../shared/whats-new'
 import { openReleaseNotes } from '../stores/whats-new'
 
 /**
- * A link to the public release notes. The click goes through the main process, which opens only
- * the fixed release-notes address in the user's browser; the page itself never navigates.
+ * A link to the public changelog. The click goes through the main process, which opens only
+ * the fixed changelog address (anchored to a version heading) in the user's browser; the page itself never navigates.
  */
 export function ReleaseNotesLink({
   label,
+  version,
   external = false,
   className = ''
 }: {
   label: string
+  /** A version to open the changelog at, or 'installed' for this build's. None: the top. */
+  version?: string
   /** Draw the external-link glyph after the label. */
   external?: boolean
   className?: string
 }) {
   return (
     <a
-      href={RELEASE_NOTES_URL}
+      href={CHANGELOG_URL}
       onClick={(event) => {
         event.preventDefault()
-        void openReleaseNotes()
+        void openReleaseNotes(version)
       }}
       className={`i18n-btn inline-flex items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sage ${className}`}
     >

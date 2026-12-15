@@ -30,7 +30,7 @@ beforeEach(() => {
 
 describe("What's new store", () => {
   it('asks the main process once, however many components use it', async () => {
-    invoke.mockResolvedValue({ releases: [WHATS_NEW[0]], hasCard: true })
+    invoke.mockResolvedValue({ releases: [WHATS_NEW[0]] })
     await act(async () => {
       render(
         <>
@@ -41,20 +41,19 @@ describe("What's new store", () => {
     })
     expect(invoke).toHaveBeenCalledTimes(1)
     expect(latest?.pending).toEqual([WHATS_NEW[0]])
-    expect(latest?.hasCard).toBe(true)
   })
 
   it('treats an unreadable answer as nothing new', async () => {
     invoke.mockResolvedValue({})
     await act(async () => void render(<Probe />))
-    expect(latest).toEqual({ pending: [], hasCard: false })
+    expect(latest).toEqual({ pending: [] })
   })
 
   it('treats a failed request as nothing new', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     invoke.mockRejectedValue(new Error('gone'))
     await act(async () => void render(<Probe />))
-    expect(latest).toEqual({ pending: [], hasCard: false })
+    expect(latest).toEqual({ pending: [] })
     log.mockRestore()
   })
 
@@ -67,8 +66,8 @@ describe("What's new store", () => {
     )
     await act(async () => void render(<Probe />))
     await act(async () => markWhatsNewSeen())
-    await act(async () => answer({ releases: [WHATS_NEW[0]], hasCard: true }))
-    expect(latest).toEqual({ pending: [], hasCard: false })
+    await act(async () => answer({ releases: [WHATS_NEW[0]] }))
+    expect(latest).toEqual({ pending: [] })
   })
 
   it('goes to Calendars in Settings, or to Upcoming, after the card or sheet has closed', () => {

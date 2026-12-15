@@ -10,33 +10,41 @@ vi.mock('electron', () => ({
 }))
 
 import { registerWhatsNewIpc } from '../whats-new-ipc'
-import { RELEASE_NOTES_URL } from '../../../shared/whats-new'
+import { CHANGELOG_URL } from '../../../shared/whats-new'
 
 const trusted = { sender: 'main' }
 const untrusted = { sender: 'other' }
 
 describe('What is new IPC', () => {
   const service = {
-    getPending: vi.fn(() => ({ releases: [{ version: '1.3.6' }], hasCard: true })),
+    getPending: vi.fn(() => ({ releases: [{ version: '1.3.6' }] })),
     getAll: vi.fn(() => [{ version: '1.3.6' }]),
     markSeen: vi.fn(),
     getVisibleLabels: vi.fn(() => [
       { itemId: '1.3.6-calendar-choice', label: 'settings-calendars' }
     ]),
-    markLabelSeen: vi.fn()
+    markLabelSeen: vi.fn(),
+    getInstalledVersion: vi.fn(() => '1.3.6-internal.6')
   }
   const openExternal = vi.fn().mockResolvedValue(undefined)
+  const readText = vi.fn(
+    async () => '## [Unreleased]\n\n## [1.3.6] — 2026-12-20\n\n## [1.3.5] — 2026-12-08\n'
+  )
 
   beforeEach(() => {
     vi.clearAllMocks()
     handlers.clear()
-    registerWhatsNewIpc(service as any, (sender) => (sender as unknown) === 'main', openExternal)
+    registerWhatsNewIpc(
+      service as any,
+      (sender) => (sender as unknown) === 'main',
+      openExternal,
+      readText
+    )
   })
 
   it('answers the main window', () => {
     expect(handlers.get('whats-new:get-pending')!(trusted)).toEqual({
-      releases: [{ version: '1.3.6' }],
-      hasCard: true
+      releases: [{ version: '1.3.6' }]
     })
     expect(handlers.get('whats-new:get-all')!(trusted)).toEqual([{ version: '1.3.6' }])
     expect(handlers.get('whats-new:get-labels')!(trusted)).toEqual([
@@ -50,8 +58,7 @@ describe('What is new IPC', () => {
 
   it('tells any other sender that nothing is new, and changes nothing', async () => {
     expect(handlers.get('whats-new:get-pending')!(untrusted)).toEqual({
-      releases: [],
-      hasCard: false
+      releases: []
     })
     expect(handlers.get('whats-new:get-all')!(untrusted)).toEqual([])
     expect(handlers.get('whats-new:get-labels')!(untrusted)).toEqual([])
@@ -61,24 +68,50 @@ describe('What is new IPC', () => {
     expect(service.markSeen).not.toHaveBeenCalled()
     expect(service.markLabelSeen).not.toHaveBeenCalled()
     expect(openExternal).not.toHaveBeenCalled()
+    expect(readText).not.toHaveBeenCalled()
   })
 
-  it('opens only the fixed release-notes address, whatever the renderer sends', async () => {
-    expect(
-      await handlers.get('whats-new:open-release-notes')!(trusted, 'https://evil.example')
-    ).toBe(true)
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(RELEASE_NOTES_URL)
+  const open = (version?: unknown) =>
+    handlers.get('whats-new:open-release-notes')!(trusted, version)
+
+  it('opens only the fixed changelog, whatever the renderer sends', async () => {
+    expect(await open('https://evil.example')).toBe(true)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(CHANGELOG_URL)
+    expect(readText).not.toHaveBeenCalled()
+  })
+
+  it('opens the top of the changelog, without fetching, when no version is given', async () => {
+    expect(await open()).toBe(true)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(CHANGELOG_URL)
+    expect(readText).not.toHaveBeenCalled()
+  })
+
+  it("anchors to a named version's heading", async () => {
+    await open('1.3.5')
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(`${CHANGELOG_URL}#135--2026-12-08`)
+  })
+
+  it("anchors to the installed build's version for 'installed', ignoring its build suffix", async () => {
+    await open('installed')
+    expect(service.getInstalledVersion).toHaveBeenCalled()
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(`${CHANGELOG_URL}#136--2026-12-20`)
+  })
+
+  it('opens the top when the changelog cannot be read', async () => {
+    readText.mockRejectedValueOnce(new Error('offline'))
+    await open('1.3.5')
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(CHANGELOG_URL)
   })
 
   it('reports a browser that would not open', async () => {
     openExternal.mockRejectedValueOnce(new Error('No browser'))
-    expect(await handlers.get('whats-new:open-release-notes')!(trusted)).toBe(false)
+    expect(await open('1.3.5')).toBe(false)
   })
 
   it('opens the page through the system browser by default', async () => {
     handlers.clear()
     registerWhatsNewIpc(service as any, () => true)
     await handlers.get('whats-new:open-release-notes')!(trusted)
-    expect(shellOpen).toHaveBeenCalledWith(RELEASE_NOTES_URL)
+    expect(shellOpen).toHaveBeenCalledWith(CHANGELOG_URL)
   })
 })

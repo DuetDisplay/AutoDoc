@@ -181,7 +181,7 @@ export interface IpcInvokeEvents {
   'whats-new:mark-seen': []
   'whats-new:get-labels': []
   'whats-new:mark-label-seen': [itemId: string]
-  'whats-new:open-release-notes': []
+  'whats-new:open-release-notes': [version?: string]
   'feedback:observe-foreground': []
   'feedback:reserve-prompt': [surface: FeedbackPromptSurface]
   'feedback:confirm-prompt': [reservationId: string, surface: FeedbackPromptSurface]

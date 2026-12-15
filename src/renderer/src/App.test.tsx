@@ -850,7 +850,12 @@ describe('App', () => {
     const later = screen.getByRole('button', { name: 'Later' })
     expect(link.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.click(link)
-    expect(api.invoke).toHaveBeenCalledWith('whats-new:open-release-notes')
+    // The downloaded update's version, so the changelog opens at its heading.
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:open-release-notes', '1.3.7')
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/DuetDisplay/AutoDoc/blob/main/CHANGELOG.md'
+    )
     // Reading the notes leaves the prompt up.
     expect(screen.getByText('Update ready')).toBeInTheDocument()
   })

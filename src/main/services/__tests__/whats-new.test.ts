@@ -37,7 +37,6 @@ class FakePrefs {
 const releases: WhatsNewRelease[] = [
   {
     version: '1.3.6',
-    prompt: 'card',
     items: [
       {
         id: '1.3.6-a',
@@ -57,7 +56,6 @@ const releases: WhatsNewRelease[] = [
   },
   {
     version: '1.4.0',
-    prompt: 'dot',
     items: [{ id: '1.4.0-a', icon: 'clock', titleKey: 'nav.upcoming', bodyKey: 'nav.upcoming' }]
   }
 ].sort((a, b) => (a.version < b.version ? 1 : -1)) as WhatsNewRelease[]
@@ -111,10 +109,13 @@ describe('WhatsNewService', () => {
     platform = 'darwin'
   })
 
+  it('reports the running build version', () => {
+    expect(service().getInstalledVersion()).toBe('1.3.6-internal.5')
+  })
+
   it('offers the newest release to an upgraded profile that never recorded one', () => {
     const pending = service().getPending()
     expect(pending.releases.map((r) => r.version)).toEqual(['1.3.6'])
-    expect(pending.hasCard).toBe(true)
   })
 
   it('applies the platform filter to the items it returns', () => {
@@ -136,15 +137,14 @@ describe('WhatsNewService', () => {
     const s = service()
     s.markSeen()
     expect(prefs.seen).toBe('1.3.6')
-    expect(s.getPending()).toEqual({ releases: [], hasCard: false })
+    expect(s.getPending()).toEqual({ releases: [] })
     version = '1.3.7'
     expect(service().getPending().releases).toEqual([])
   })
 
-  it('reports a dot release as pending without asking for the card', () => {
+  it('reports a later feature release as pending', () => {
     version = '1.4.0'
     prefs.seen = '1.3.6'
-    expect(service().getPending()).toMatchObject({ hasCard: false })
     expect(
       service()
         .getPending()
@@ -170,7 +170,7 @@ describe('WhatsNewService', () => {
   it('announces nothing during onboarding and records nothing', () => {
     prefs.onboardingComplete = false
     const s = service()
-    expect(s.getPending()).toEqual({ releases: [], hasCard: false })
+    expect(s.getPending()).toEqual({ releases: [] })
     s.markSeen()
     expect(prefs.seen).toBeNull()
     expect(prefs.firstShown).toEqual({})
@@ -250,7 +250,6 @@ describe('WhatsNewService', () => {
       const reuse: WhatsNewRelease[] = [
         {
           version: '1.5.0',
-          prompt: 'card',
           items: [
             {
               id: '1.5.0-b',

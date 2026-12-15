@@ -52,11 +52,7 @@ export function AnnouncementQueue({
   // answered (or postponed), which can be the same launch. It also waits until the legacy
   // preferences are known, so it cannot open first and then be joined by the other card.
   const whatsNewVisible =
-    pending !== null &&
-    !legacyPending &&
-    !blocked &&
-    whatsNew.hasCard &&
-    (whatsNew.pending?.length ?? 0) > 0
+    pending !== null && !legacyPending && !blocked && (whatsNew.pending?.length ?? 0) > 0
   const anyVisible = visible || whatsNewVisible
   useEffect(() => {
     onVisibilityChange(anyVisible)
