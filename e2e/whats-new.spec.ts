@@ -291,6 +291,7 @@ for (const platform of ['darwin', 'win32'] as const) {
           .getByRole('button', { name: 'Choose calendars' })
           .click()
         await expect(picker).toBeVisible()
+        await expect(page).toHaveURL(/#\/settings\?section=calendars$/)
         expect(await page.evaluate(() => history.length)).toBe(steps)
         await picker.getByRole('button', { name: 'Done' }).click()
         await expect(picker).toHaveCount(0)

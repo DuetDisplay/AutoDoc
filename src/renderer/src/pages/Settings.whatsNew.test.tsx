@@ -175,11 +175,13 @@ describe('the Google calendar picker deep link', () => {
     expect(sheet()).toBeNull()
     await act(async () => void (window.location.hash = PICKER))
     expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+    await waitFor(() => expect(window.location.hash).toBe(PLAIN))
     // Asked for again after closing it: it opens again.
     await act(async () => fireEvent.click(within(sheet()!).getByRole('button', { name: 'Done' })))
     expect(sheet()).toBeNull()
     await act(async () => void (window.location.hash = PICKER))
     expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+    await waitFor(() => expect(window.location.hash).toBe(PLAIN))
   })
 
   it('takes the request out of the address, and does not reopen on a remount or a plain hashchange', async () => {
@@ -332,6 +334,29 @@ describe('the Google calendar picker deep link', () => {
       await settle()
       expect(sheet()).toBeNull()
       expect(elsewhere).toHaveFocus()
+    })
+
+    it('does nothing while a connect is running', async () => {
+      const slow = deferred<CalendarChoiceList>()
+      const connect = deferred<unknown>()
+      mock({
+        'calendar:list-calendars': () => slow.promise,
+        'calendar:connect': () => connect.promise
+      })
+      render(<Settings />)
+      await screen.findByText('team@example.com')
+      // Starting a connect puts Cancel in the Calendars section, which keeps focus there: only
+      // the "a connect is running" check can hold the sheet back.
+      await act(async () =>
+        fireEvent.click(document.querySelector<HTMLElement>('[data-calendar-add="google"]')!)
+      )
+      const cancel = await screen.findByRole('button', { name: 'Cancel' })
+      expect(section()).toContainElement(cancel)
+      expect(cancel).toHaveFocus()
+      await act(async () => slow.resolve(ready))
+      await settle()
+      expect(sheet()).toBeNull()
+      expect(cancel).toHaveFocus()
     })
 
     it('gives up after five seconds', async () => {

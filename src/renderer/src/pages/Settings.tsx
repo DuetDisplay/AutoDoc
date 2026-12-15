@@ -120,17 +120,23 @@ const GOOGLE_PICKER_PATIENCE_MS = 5000
  * Removes `picker` from the address once Settings has acted on it, through the router so its
  * state matches the address bar (and with a replace, so Back does not step through it). Coming
  * back to Settings later therefore does not open the picker again.
+ *
+ * Only a request Settings has read is removed: `handled` counts the requests read, `stripped` the
+ * ones already removed. A newer address that still carries `picker` is left alone until Settings
+ * has seen it, so removing it can never beat the read that would open the picker.
  */
 function ConsumePickerParam({ handled }: { handled: number }) {
   const location = useLocation()
   const navigate = useNavigate()
+  const stripped = useRef(0)
   useEffect(() => {
-    if (handled === 0) return
+    if (handled === stripped.current) return
     const params = new URLSearchParams(location.search)
     if (!params.has('picker')) return
     params.delete('picker')
     const search = params.toString()
     navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true })
+    stripped.current = handled
   }, [handled, location, navigate])
   return null
 }
