@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-10-07**
+**Last updated: 2026-12-16**
 
 AutoDoc is built so your meetings stay yours. This document explains exactly
 what happens to your data — and, just as importantly, what does *not* happen.

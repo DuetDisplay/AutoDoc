@@ -232,7 +232,7 @@ Failed note generation can retry on startup, up to 3 attempts, tracked in `segme
 | **Google** | macOS, Windows | OAuth | The calendars the user chooses, up to 25, including shared and team calendars |
 | **Microsoft** | macOS, Windows | OAuth | The default calendar |
 | **Outlook (classic)** | Windows | None; read from the Outlook desktop app on this PC | The default calendar |
-| **macOS Calendar (local)** | macOS | None; macOS asks for Calendar access | The calendars the user chooses in the Calendar app, up to 25, including iCloud and Exchange |
+| **macOS Calendar (local)** | macOS | None; macOS asks for Calendar access | The calendars the user chooses from those in the Calendar app, up to 25, including iCloud and Exchange |
 
 ### OAuth Flow (Google and Microsoft)
 
@@ -262,7 +262,7 @@ Once connected, AutoDoc syncs every 5 minutes, from every source, and when the u
 
 Supported meeting URL patterns: Zoom, Google Meet, Microsoft Teams, Webex, and Slack huddles.
 
-The same meeting from two sources shows once. A macOS Calendar copy is dropped when Google, Microsoft or Outlook (classic) lists the same meeting, unless the Mac copy shows the user attends more clearly. If a read fails temporarily, Upcoming keeps the last events that have not ended and says when they were saved. Outlook (classic) events are also kept on disk (encrypted), so they survive a restart. Outlook (classic) retries every 20 seconds, for up to 15 minutes, while it is still starting; Upcoming says when Outlook is closed or open but not ready, and can open it.
+A meeting that is in macOS Calendar and in another source shows once. A macOS Calendar copy is dropped when Google, Microsoft or Outlook (classic) lists the same meeting, unless the Mac copy shows the user attends more clearly. If a read fails temporarily, Upcoming keeps the last events that have not ended and says when they were saved. Outlook (classic) events are also kept on disk (encrypted), so they survive a restart. Outlook (classic) retries every 20 seconds, for up to 15 minutes, while it is still starting; Upcoming says when Outlook is closed or open but not ready, and can open it.
 
 ### Which meeting is this?
 
