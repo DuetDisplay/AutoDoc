@@ -11,7 +11,7 @@ AutoDoc is a local-first desktop application for macOS and Windows that records 
 3. [Transcription](#transcription)
 4. [Audio Source Labels](#audio-source-labels)
 5. [AI Note-Taking](#ai-note-taking)
-6. [Google Calendar Integration](#google-calendar-integration)
+6. [Calendar Integration](#calendar-integration)
 7. [Meeting Detection & Auto-Record](#meeting-detection--auto-record)
 8. [Search](#search)
 9. [Encryption](#encryption)
@@ -223,32 +223,62 @@ Failed note generation can retry on startup, up to 3 attempts, tracked in `segme
 
 ---
 
-## Google Calendar Integration
+## Calendar Integration
 
-### OAuth Flow
+### Sources
 
-1. User clicks "Connect" in Settings.
-2. App opens Google OAuth consent screen in the default browser.
+| Source | Platform | Sign-in | Calendars read |
+|--------|----------|---------|----------------|
+| **Google** | macOS, Windows | OAuth | The calendars the user chooses, up to 25, including shared and team calendars |
+| **Microsoft** | macOS, Windows | OAuth | The default calendar |
+| **Outlook (classic)** | Windows | None; read from the Outlook desktop app on this PC | The default calendar |
+| **macOS Calendar (local)** | macOS | None; macOS asks for Calendar access | The calendars the user chooses in the Calendar app, up to 25, including iCloud and Exchange |
+
+### OAuth Flow (Google and Microsoft)
+
+1. User clicks "Add Google Calendar" or "Add Microsoft Outlook" in Settings.
+2. App opens the provider's consent screen in the default browser.
 3. Auth is handled by a Cloudflare Worker (`autodoc-auth.duetdisplay.workers.dev`) that exchanges the authorization code for tokens.
 4. Tokens are returned to a localhost callback on port 42813.
 5. Tokens are stored locally and encrypted using Electron's `safeStorage`
    (macOS Keychain or Windows DPAPI) when available. If `safeStorage` is
    unavailable, they are stored locally without operating-system protection.
 
+Google asks for `calendar.events.readonly`, `calendar.calendarlist.readonly` and `email`. The calendar-list scope lets AutoDoc list the account's calendars so the user can choose which to read. A Google account connected before 1.3.6 lacks it and keeps reading the primary calendar until the user signs in to Google again; Settings and the What's new card offer that. Microsoft asks for `Calendars.Read`, `User.Read` and `offline_access`.
+
+### Choosing calendars
+
+After connecting Google or macOS Calendar, Settings opens "Calendars AutoDoc uses". Up to 25 calendars can be ticked, and one must stay ticked. Google defaults to the primary calendar. macOS Calendar defaults to the user's own calendars; birthdays, holidays and subscribed or read-only shared calendars are unticked. If every chosen macOS calendar disappears (for example the account was removed and added again), AutoDoc reads nothing from it, Upcoming says so, and the user chooses again. See [docs/mac-calendar.md](docs/mac-calendar.md).
+
 ### Event Sync
 
-Once connected, AutoDoc polls Google Calendar every 5 minutes for upcoming events. Synced data includes:
+Once connected, AutoDoc syncs every 5 minutes, from every source, and when the user presses Sync on Upcoming. Synced data includes:
 
 - Event title, start/end times
-- Attendee email addresses
+- Calendar name and colour
+- Attendee email addresses and the user's own response and organizer status
 - Meeting URLs (extracted from hangoutLink, conferenceData, location, or description body)
 - Recurring event IDs
 
 Supported meeting URL patterns: Zoom, Google Meet, Microsoft Teams, Webex, and Slack huddles.
 
-### Calendar-Recording Matching
+The same meeting from two sources shows once. A macOS Calendar copy is dropped when Google, Microsoft or Outlook (classic) lists the same meeting, unless the Mac copy shows the user attends more clearly. If a read fails temporarily, Upcoming keeps the last events that have not ended and says when they were saved. Outlook (classic) events are also kept on disk (encrypted), so they survive a restart. Outlook (classic) retries every 20 seconds, for up to 15 minutes, while it is still starting; Upcoming says when Outlook is closed or open but not ready, and can open it.
 
-When a recording completes, AutoDoc matches it to a calendar event by checking if the recording's start time falls within ±10 minutes of any event's time range. If matched:
+### Which meeting is this?
+
+When AutoDoc starts or offers a recording, it picks the calendar meeting in progress that the call belongs to (`src/shared/calendar-selection.ts`), in this order:
+
+1. Copies of one meeting are merged. A cancelled meeting is dropped; a declined one is dropped unless another copy is attended.
+2. A meeting with auto-record on wins.
+3. A meeting whose link matches the meeting app wins over one with no link, and over one with a different app.
+4. The user's attendance: invited or organizer, then blocks and the user's own entries, then meetings the user is not invited to.
+5. If one meeting has just started and the others end within 10 minutes, the new one wins.
+
+If more than one meeting is still left, AutoDoc asks "Which meeting is this?" (up to three are listed) in the notification window, or in the app when the user presses Record. "None of these" records without a calendar meeting. The recording is linked to the choice, takes its title, and the recording bar shows that title. For a repeating meeting, AutoDoc then offers "Always pick it", so the next overlap is settled without asking; Upcoming shows a meeting picked this way and can turn it off.
+
+Recordings saved before 1.3.6 have no saved choice. They are matched by start time: the non-all-day, non-cancelled, non-declined event whose start is closest to the recording start, within 10 minutes of the event's time range.
+
+When a recording is linked to a meeting:
 
 - The event title becomes the recording title
 - Attendee emails are offered as speaker rename suggestions
@@ -262,7 +292,13 @@ Each calendar event has an auto-record toggle with three modes:
 |------|----------|
 | **Off** | Shows detection prompt when meeting starts |
 | **Once** | Auto-records this specific event instance |
-| **Series** | Auto-records all instances of a recurring event |
+| **Series** | Auto-records every occurrence of a recurring event |
+
+A Series choice also covers occurrences that arrive through another source, matched by the iCalendar ID that Google and macOS Calendar events carry. Microsoft and Outlook (classic) events have none, so a Series choice made on another source's copy does not reach occurrences only they list.
+
+### Upcoming
+
+Shows events by day (Today, Tomorrow, then dates); the groups follow local midnight and time-zone changes. Each event shows its calendar's colour and name. A connection that is waiting for sign-in or for calendar access can be cancelled.
 
 ---
 
@@ -472,7 +508,7 @@ Closing the main window hides it to the tray rather than quitting the app. This 
 | **Recordings** | `/recordings` | List of all meetings with status badges |
 | **Meeting Detail** | `/recordings/{id}` | Transcript, AI notes, media player, settings |
 | **Search** | `/search` | Full-text search across all recordings |
-| **Settings** | `/settings` | Calendar connection, auto-updater, app info |
+| **Settings** | `/settings` | Calendars, auto-updater, What's new, app info |
 
 ### Meeting Detail Tabs
 
