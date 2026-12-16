@@ -22,7 +22,7 @@ AutoDoc is an open-source, local-first meeting notes app for macOS and Windows. 
 
 <!-- latest-release:start -->
 
-**New in v1.3.5:** changing a meeting's language after recording, plus more reliable recording and auto-stop. [Read the latest release notes](https://github.com/DuetDisplay/AutoDoc/releases/latest).
+**New in v1.3.6:** choosing which calendars AutoDoc reads, macOS Calendar on Mac, and a meeting chooser for overlapping meetings. [Read the latest release notes](https://github.com/DuetDisplay/AutoDoc/releases/latest).
 
 <!-- latest-release:end -->
 

@@ -7,22 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.6] — 2026-12-16
+
 ### Added
 
+- **Choose your Google calendars.** Settings and calendar onboarding list a
+  Google account's calendars, so you can pick which ones AutoDoc reads,
+  including shared and team calendars (up to 25). A Google account connected
+  before 1.3.6 keeps syncing its main calendar; sign in to Google once more to
+  choose others. AutoDoc now asks Google for read-only access to your
+  calendar list.
+- **macOS Calendar on Mac.** Connect "macOS Calendar (local)" to read the
+  calendars already in the Calendar app, including iCloud and Exchange, and
+  choose which ones AutoDoc uses. AutoDoc asks for calendar access when you
+  connect, and tells you if every chosen calendar disappears. Events that also
+  come from a connected Google or Microsoft account appear once.
+  ([#107](https://github.com/DuetDisplay/AutoDoc/issues/107))
 - **Local Outlook (classic) calendar on Windows.** If the classic Outlook
   desktop app is installed, Settings, Upcoming, and calendar onboarding offer
-  "Connect Local Outlook (classic)". AutoDoc reads the default calendar of the
+  "Connect Outlook (classic)". AutoDoc reads the default calendar of the
   Outlook profile on this computer, with no sign-in. Recurring events,
   Teams and Zoom links, and attendees are included. Outlook must be open to
-  connect and sync. While it is closed, Upcoming keeps the events from the
-  last sync until AutoDoc restarts, and AutoDoc never starts Outlook itself.
-  Thanks to [@Indigo744](https://github.com/Indigo744) for contributing this
+  connect and sync, and AutoDoc says when Outlook is open but not ready yet.
+  While Outlook is closed, Upcoming keeps the events from the last sync, also
+  after AutoDoc restarts. AutoDoc never starts Outlook itself. Thanks to
+  [@Indigo744](https://github.com/Indigo744) for contributing this
   ([#105](https://github.com/DuetDisplay/AutoDoc/pull/105)).
+- **Which meeting is this?** When two calendar meetings overlap a call,
+  AutoDoc asks which one you're in, in the recording notification and in the
+  app, and names the recording after your choice. The live recording bar shows
+  the chosen meeting. A repeating meeting can be picked automatically with
+  "Always pick it". Declined and cancelled meetings are left out.
+- **Upcoming redesign.** Each meeting shows its calendar's colour and source.
+  Upcoming keeps the last events when a calendar can't update, and says when
+  they're from. Calendar connections can be cancelled while they're waiting.
+- **What's new.** After an update that adds features, a card shows what's new
+  once. Settings › About › What's new shows it again, with a link to this
+  changelog.
+- An auto-record Series rule now applies to every occurrence of the series,
+  including the same series from both Google and macOS Calendar.
 
 ### Fixed
 
 - All-day events in Upcoming show "All day" instead of
   "12:00 AM - 12:00 AM".
+- Quitting AutoDoc no longer stalls for about a minute before it closes, and
+  notes interrupted by quitting resume on the next start.
+- Upcoming's day groups follow midnight and time-zone changes, and Google
+  all-day events use the right date in every time zone.
+- When a Zoom meeting and a browser tab are both open, AutoDoc picks the
+  meeting window, not an idle app window or tab.
+- On Mac, the Recordings page no longer re-reads your calendars every 2
+  seconds while it is open.
+- An update check no longer cancels an update that is already installing.
+- Calendar event IDs no longer appear in app logs.
 
 ## [1.3.5] — 2026-12-08
 
@@ -353,7 +391,8 @@ First public release of AutoDoc.
 - AES-256-GCM encryption at rest, keyed via macOS Keychain.
 - Opt-in analytics and crash reporting.
 
-[Unreleased]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.5...HEAD
+[Unreleased]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.6...HEAD
+[1.3.6]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.5...v1.3.6
 [1.3.5]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/DuetDisplay/AutoDoc/compare/v1.3.2...v1.3.3
