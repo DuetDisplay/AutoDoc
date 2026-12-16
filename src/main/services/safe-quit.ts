@@ -1,7 +1,7 @@
 import { logAutodocFailure } from './autodoc-log'
 
 const PREPARE_TIMEOUT_MS = 120_000
-const QUIT_STALL_TIMEOUT_MS = 60_000
+const QUIT_STALL_TIMEOUT_MS = 20_000
 
 /** Holds Electron's quit until the renderer and recording finalization have settled. */
 export class SafeQuitCoordinator {
@@ -12,6 +12,12 @@ export class SafeQuitCoordinator {
   constructor(
     private readonly options: {
       prepare: () => Promise<void>
+      /**
+       * Runs after prepare succeeds, just before the quit goes ahead. It is the point of no
+       * return, so destructive cleanup belongs here and not in prepare, which can time out and
+       * leave the app running. A failure is logged and the quit still proceeds.
+       */
+      beforeQuitAllowed?: () => Promise<void>
       quit: () => void
       onQuitAllowed?: () => void
       onError: (error: unknown) => void
@@ -30,6 +36,14 @@ export class SafeQuitCoordinator {
     this.stallTimer = null
   }
 
+  /**
+   * Arm the stall timer once the quit is allowed through. Call it after the handler's own
+   * synchronous cleanup, which can take several seconds and must not count toward the timeout.
+   */
+  startStallTimer(): void {
+    this.stallTimer ??= setTimeout(() => this.options.onQuitStalled?.(), QUIT_STALL_TIMEOUT_MS)
+  }
+
   beforeQuit(event: { preventDefault: () => void }): boolean {
     if (this.ready) {
       try {
@@ -37,14 +51,18 @@ export class SafeQuitCoordinator {
       } catch (error) {
         logAutodocFailure({ area: 'app', message: 'quit-allowed hook failed', error })
       }
-      this.stallTimer ??= setTimeout(() => this.options.onQuitStalled?.(), QUIT_STALL_TIMEOUT_MS)
       return true
     }
     event.preventDefault()
     if (this.pending) return false
     this.pending = true
     void this.prepareWithinLimit()
-      .then(() => {
+      .then(async () => {
+        try {
+          await this.options.beforeQuitAllowed?.()
+        } catch (error) {
+          logAutodocFailure({ area: 'app', message: 'pre-quit cleanup failed', error })
+        }
         this.ready = true
         this.options.quit()
       })

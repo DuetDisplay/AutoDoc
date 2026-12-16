@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { initAutoUpdater, installUpdate } from '../auto-updater'
+import {
+  checkForUpdates as checkForUpdatesNow,
+  initAutoUpdater,
+  installUpdate
+} from '../auto-updater'
 
 const {
   logAutodocEvent,
@@ -78,6 +82,14 @@ vi.mock('../autodoc-log', () => ({
 
 const originalPlatform = process.platform
 
+// installUpdate only acts on a downloaded update, so tests report the download first.
+function markDownloaded(): void {
+  const downloaded = on.mock.calls.findLast(
+    ([eventName]) => eventName === 'update-downloaded'
+  )?.[1] as (info: { version: string }) => void
+  downloaded({ version: '0.1.24' })
+}
+
 describe('Auto-updater validity characterization', () => {
   it('keeps a downloaded update available when active work blocks installation', () => {
     const prepareForInstall = vi.fn()
@@ -85,6 +97,7 @@ describe('Auto-updater validity characterization', () => {
       prepareForInstall,
       getInstallBlockReason: () => 'Finish your recording first.'
     })
+    markDownloaded()
     installUpdate()
     expect(quitAndInstall).not.toHaveBeenCalled()
     expect(prepareForInstall).not.toHaveBeenCalled()
@@ -376,6 +389,8 @@ describe('Auto-updater validity characterization', () => {
 
     initAutoUpdater({ prepareForInstall })
 
+    markDownloaded()
+
     installUpdate()
 
     expect(quitAndInstall).toHaveBeenCalled()
@@ -432,6 +447,8 @@ describe('Auto-updater validity characterization', () => {
       throw new Error('read ETIMEDOUT')
     })
 
+    markDownloaded()
+
     installUpdate()
 
     expect(logAutodocFailure).toHaveBeenCalledOnce()
@@ -443,6 +460,7 @@ describe('Auto-updater validity characterization', () => {
     quitAndInstall.mockImplementationOnce(() => {
       throw new Error('installer failed')
     })
+    markDownloaded()
     installUpdate()
     expect(onInstallFailed).toHaveBeenCalledOnce()
     expect(send).toHaveBeenLastCalledWith(
@@ -454,6 +472,8 @@ describe('Auto-updater validity characterization', () => {
   it('releases the recording shutdown lock if installing returns without quitting', () => {
     const onInstallFailed = vi.fn()
     initAutoUpdater({ onInstallFailed })
+
+    markDownloaded()
 
     installUpdate()
     vi.advanceTimersByTime(59_999)
@@ -470,9 +490,70 @@ describe('Auto-updater validity characterization', () => {
     )
   })
 
+  it('releases the shutdown even when an update check changed the status during the install', () => {
+    const onInstallFailed = vi.fn()
+    initAutoUpdater({ onInstallFailed })
+    markDownloaded()
+    installUpdate()
+    const handlerFor = (name: string) =>
+      on.mock.calls.findLast(([eventName]) => eventName === name)?.[1] as (error?: Error) => void
+    handlerFor('checking-for-update')()
+
+    handlerFor('error')(new Error('native install failed'))
+    vi.advanceTimersByTime(60_000)
+
+    expect(onInstallFailed).toHaveBeenCalledOnce()
+  })
+
+  it('releases the shutdown when the install stalls after the status changed', () => {
+    const onInstallFailed = vi.fn()
+    initAutoUpdater({ onInstallFailed })
+    markDownloaded()
+    installUpdate()
+    on.mock.calls.findLast(([eventName]) => eventName === 'checking-for-update')?.[1]()
+
+    vi.advanceTimersByTime(60_000)
+
+    expect(onInstallFailed).toHaveBeenCalledOnce()
+  })
+
+  it('starts no update check while an install is in flight and does not fail the install', () => {
+    const onInstallFailed = vi.fn()
+    initAutoUpdater({ onInstallFailed })
+    markDownloaded()
+    installUpdate()
+    checkForUpdates.mockClear()
+    checkForUpdates.mockRejectedValue(new Error('feed unreachable'))
+
+    checkForUpdatesNow()
+    vi.advanceTimersByTime(30_000)
+    checkForUpdatesNow()
+
+    expect(checkForUpdates).not.toHaveBeenCalled()
+    expect(onInstallFailed).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when installUpdate is called before an update was downloaded', () => {
+    const prepareForInstall = vi.fn()
+    initAutoUpdater({ prepareForInstall })
+    const error = on.mock.calls.findLast(([eventName]) => eventName === 'error')?.[1] as (
+      error: Error
+    ) => void
+    // An error puts the status in a non-downloaded state.
+    error(new Error('some failure'))
+    quitAndInstall.mockClear()
+    prepareForInstall.mockClear()
+
+    installUpdate()
+
+    expect(prepareForInstall).not.toHaveBeenCalled()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+
   it('does not report a stalled install after the install already failed', () => {
     const onInstallFailed = vi.fn()
     initAutoUpdater({ onInstallFailed })
+    markDownloaded()
     installUpdate()
     const errorHandler = on.mock.calls.findLast(([eventName]) => eventName === 'error')?.[1] as (
       error: Error

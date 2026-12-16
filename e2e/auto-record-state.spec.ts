@@ -75,14 +75,18 @@ CalendarManager.prototype.startSync = function(callback) {
       const page = await session.electronApp.firstWindow()
       await completeOnboarding(page)
       await expect(page.getByRole('heading', { name: 'Upcoming' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Enable auto-record' })).toHaveCount(3)
-      await page.getByRole('button', { name: 'Enable auto-record' }).first().focus()
+      await expect(page.getByRole('button', { name: 'Auto-record: Off' })).toHaveCount(3)
+      await page.getByRole('button', { name: 'Auto-record: Off' }).first().focus()
       await page.keyboard.press('Enter')
       await page.keyboard.press('End')
       await page.keyboard.press('Enter')
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
-      await expect(page.getByRole('button', { name: 'Disable auto-record' }).first()).toBeFocused()
-      await expect(page.getByText('Auto-record: Off', { exact: true })).toHaveCount(0)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
+      await expect(page.getByRole('button', { name: 'Auto-record: Series' }).first()).toBeFocused()
+      await expect(page.getByRole('button', { name: 'Auto-record: Off', exact: true })).toHaveCount(
+        0
+      )
       const savedModes = await page.evaluate(async () =>
         (await window.electronAPI.invoke('calendar:get-events')).map((event) => event.autoRecord)
       )
@@ -90,14 +94,18 @@ CalendarManager.prototype.startSync = function(callback) {
       evidence.afterSeriesClick = { visibleSeries: 3, visibleOff: 0, savedModes }
       await page.screenshot({ path: path.join(output, '01-series-all-updated.png') })
       await page.getByRole('button', { name: 'Sync', exact: true }).click()
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
       evidence.afterManualSync = { visibleSeries: 3 }
       await page.screenshot({ path: path.join(output, '02-manual-sync-correct.png') })
       // Invoke the captured real startup sync callback without waiting five minutes.
       await session.electronApp.evaluate(async () => {
         await (globalThis as any).__ad143Sync()
       })
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
       const persisted = JSON.parse(
         readFileSync(path.join(session.userDataDir, 'autodoc-auto-record.json'), 'utf8')
       )
@@ -105,32 +113,48 @@ CalendarManager.prototype.startSync = function(callback) {
       evidence.afterStartupSync = { visibleSeries: 3, persisted }
       await page.screenshot({ path: path.join(output, '03-background-sync-preserved.png') })
       // Disabling from another occurrence immediately updates the entire series.
-      await page.getByRole('button', { name: 'Disable auto-record' }).nth(1).click()
-      await expect(page.getByText('Auto-record: Off', { exact: true })).toHaveCount(3)
-      await page.getByRole('button', { name: 'Enable auto-record' }).first().click()
+      await page.getByRole('button', { name: 'Auto-record: Series' }).nth(1).click()
+      await expect(page.getByRole('button', { name: 'Auto-record: Off', exact: true })).toHaveCount(
+        3
+      )
+      await page.getByRole('button', { name: 'Auto-record: Off' }).first().click()
       await page.getByRole('menuitem', { name: /This meeting/ }).click()
-      await expect(page.getByText('Auto-record: On', { exact: true })).toHaveCount(1)
-      await expect(page.getByText('Auto-record: Off', { exact: true })).toHaveCount(2)
+      await expect(page.getByRole('button', { name: 'Auto-record: On', exact: true })).toHaveCount(
+        1
+      )
+      await expect(page.getByRole('button', { name: 'Auto-record: Off', exact: true })).toHaveCount(
+        2
+      )
       await session.electronApp.evaluate(async () => {
         await (globalThis as any).__ad143Sync()
       })
-      await expect(page.getByText('Auto-record: On', { exact: true })).toHaveCount(1)
-      await expect(page.getByText('Auto-record: Off', { exact: true })).toHaveCount(2)
-      await page.getByRole('button', { name: 'Disable auto-record' }).click()
-      await page.getByRole('button', { name: 'Enable auto-record' }).first().focus()
+      await expect(page.getByRole('button', { name: 'Auto-record: On', exact: true })).toHaveCount(
+        1
+      )
+      await expect(page.getByRole('button', { name: 'Auto-record: Off', exact: true })).toHaveCount(
+        2
+      )
+      await page.getByRole('button', { name: 'Auto-record: On' }).click()
+      await page.getByRole('button', { name: 'Auto-record: Off' }).first().focus()
       await page.keyboard.press('Enter')
       await page.keyboard.press('End')
       await page.keyboard.press('Enter')
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
       await page.reload()
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
       await page.getByRole('link', { name: 'Settings', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Auto-record', exact: true })).toHaveCount(0)
       await expect(page.getByText('Default: off', { exact: true })).toHaveCount(0)
       await page.screenshot({ path: path.join(output, 'settings.png') })
       await page.getByRole('link', { name: 'Upcoming', exact: true }).click()
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
       evidence.otherChecks = [
         'series disabled from sibling',
         'once survives background sync',
@@ -156,7 +180,9 @@ CalendarManager.prototype.startSync = function(callback) {
       await expect(page.getByRole('button', { name: 'Stop Recording', exact: true })).toBeVisible({
         timeout: 15000
       })
-      await expect(page.getByText('Auto-record: Series', { exact: true })).toHaveCount(3)
+      await expect(
+        page.getByRole('button', { name: 'Auto-record: Series', exact: true })
+      ).toHaveCount(3)
       evidence.detection = {
         broadcast: await page.evaluate(() => (window as any).__ad143AutoRecord),
         stopRecordingVisible: true,

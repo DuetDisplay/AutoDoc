@@ -118,3 +118,63 @@ describe('RecordingService during shutdown', () => {
     )
   })
 })
+
+describe('RecordingService calendar event choice', () => {
+  let service: RecordingService
+  beforeEach(() => {
+    service = new RecordingService()
+  })
+
+  it('starts with the chosen event and returns it when recording stops', async () => {
+    await service.startRecording('source-1', 'Synthetic workshop', {
+      meetingSourceId: 'source-1',
+      meetingSourceName: 'Synthetic workshop',
+      providerId: 'zoom',
+      recordingIntent: 'meeting',
+      selectionEventId: 'evt-1',
+      calendarLink: 'event',
+      calendarTitle: 'Synthetic title',
+      eventChoice: 'user_picked'
+    })
+    expect(service.getState()).toMatchObject({
+      calendarEventId: 'evt-1',
+      calendarTitle: 'Synthetic title',
+      calendarLink: 'event',
+      eventChoice: 'user_picked'
+    })
+    expect(service.stopRecording()).toMatchObject({
+      calendarEventId: 'evt-1',
+      calendarTitle: 'Synthetic title',
+      calendarLink: 'event',
+      eventChoice: 'user_picked'
+    })
+    expect(service.getState().calendarEventId).toBeUndefined()
+  })
+
+  it('keeps an explicit "none" as null and an unknown link as undefined', async () => {
+    const context = (
+      calendarLink: 'none' | 'unknown' | 'event',
+      selectionEventId: string | null
+    ) => ({
+      meetingSourceId: null,
+      meetingSourceName: null,
+      providerId: null,
+      recordingIntent: 'general' as const,
+      selectionEventId,
+      calendarLink,
+      calendarTitle: 'Ignored'
+    })
+    await service.startRecording('s', 'n', context('none', 'evt-1'))
+    expect(service.stopRecording()).toMatchObject({ calendarEventId: null, calendarTitle: null })
+    await service.startRecording('s', 'n', context('unknown', 'evt-1'))
+    expect(service.stopRecording().calendarEventId).toBeUndefined()
+    // An event link with no id cannot name anything.
+    await service.startRecording('s', 'n', context('event', null))
+    expect(service.stopRecording().calendarEventId).toBeUndefined()
+    await service.startRecording('s', 'n')
+    expect(service.stopRecording()).toMatchObject({
+      calendarEventId: undefined,
+      calendarLink: 'unknown'
+    })
+  })
+})

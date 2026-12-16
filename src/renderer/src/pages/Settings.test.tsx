@@ -1,5 +1,5 @@
 import { translate } from '../../../shared/i18n'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -7,6 +7,8 @@ import type {
   WindowsMeetingLanguageAvailabilityInfo
 } from '../../../shared/meeting-language'
 import { Settings } from './Settings'
+import { useCalendarStore } from '../stores/calendar'
+import { MACOS_CALENDAR_PERMISSION_MESSAGE } from '../../../shared/calendar-errors'
 import { I18nProvider } from '../services/i18n'
 import { ThemeProvider } from '../services/theme'
 import * as analytics from '../services/analytics'
@@ -128,7 +130,8 @@ describe('Settings', () => {
     const view = render(<Settings />)
 
     await user.click(screen.getByRole('button', { name: /add google calendar/i }))
-    expect(await screen.findByText('team@example.com')).toBeInTheDocument()
+    // The sheet opens after a connect and repeats the address under its title.
+    expect((await screen.findAllByText('team@example.com')).length).toBeGreaterThan(0)
 
     const analyticsToggle = screen.getByRole('button', {
       name: /toggle analytics and crash reports/i
@@ -305,14 +308,18 @@ describe('Settings', () => {
     expect(await screen.findByText('existing@example.com')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /add google calendar/i }))
-    expect(screen.getByRole('button', { name: /connecting/i })).toBeDisabled()
+    // The pressed button turns into a status row; the other Add buttons wait, disabled.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Finish signing in to Google in your browser…'
+    )
+    expect(screen.getByRole('button', { name: /add microsoft outlook/i })).toBeDisabled()
 
-    // Handing off to the OAuth browser (window `blur`) must NOT flip the button back —
-    // doing so caused a click-time flash. It stays "Connecting".
+    // Handing off to the OAuth browser (window `blur`) must NOT flip the row back —
+    // doing so caused a click-time flash. It stays.
     act(() => {
       window.dispatchEvent(new Event('blur'))
     })
-    expect(screen.getByRole('button', { name: /connecting/i })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(/finish signing in to google/i)
 
     // Returning to the app (window `focus`) clears the disabled state so an abandoned
     // attempt can be retried.
@@ -323,7 +330,7 @@ describe('Settings', () => {
       expect(screen.getByRole('button', { name: /add google calendar/i })).toBeEnabled()
       expect(screen.getByRole('button', { name: /add microsoft outlook/i })).toBeEnabled()
     })
-    expect(screen.queryByRole('button', { name: /connecting/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
 
     // The user actually finished in the browser, so the awaited connection still
     // resolves and surfaces the account even though we cleared the display on return.
@@ -333,7 +340,30 @@ describe('Settings', () => {
       await connectPromise
     })
 
-    expect(await screen.findByText('new@example.com')).toBeInTheDocument()
+    expect((await screen.findAllByText('new@example.com')).length).toBeGreaterThan(0)
+  })
+
+  it('offers Cancel only while a calendar is connecting and returns to the add button', async () => {
+    const api = installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': [],
+      'calendar:connect': () => new Promise(() => undefined),
+      'calendar:cancel-connect': undefined
+    })
+    const user = userEvent.setup()
+    render(<Settings />)
+
+    const add = await screen.findByRole('button', { name: /add google calendar/i })
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    await user.click(add)
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(api.invoke).toHaveBeenCalledWith('calendar:cancel-connect')
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add google calendar/i })).toBeEnabled()
   })
 
   it('does not render the speaker diarization toggle', async () => {
@@ -461,6 +491,114 @@ describe('Settings', () => {
       )
     ).toBeInTheDocument()
     expect(screen.queryByText(/Microsoft Outlook needs to be reconnected/)).not.toBeInTheDocument()
+  })
+
+  it('shows the main-calendar notice only on the Google account that lost it, without a reconnect prompt', async () => {
+    installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-accounts': [
+        createCalendarAccount({ id: 'acct-a', provider: 'google', email: 'a@gmail.com' }),
+        createCalendarAccount({ id: 'acct-b', provider: 'google', email: 'b@gmail.com' })
+      ],
+      'calendar:get-events': [],
+      'calendar:get-status': [
+        {
+          accountId: 'acct-b',
+          provider: 'google',
+          reason: 'primary-missing',
+          usingSavedCopy: false,
+          syncedAt: null
+        }
+      ]
+    })
+
+    render(<Settings />)
+
+    expect(await screen.findByText('b@gmail.com')).toBeInTheDocument()
+    const notices = await screen.findAllByTestId('calendar-primary-missing')
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toHaveTextContent('Can’t find the main calendar')
+    expect(notices[0]).toHaveTextContent('choose other calendars')
+    expect(notices[0].closest('[data-testid="calendar-account"]')).toHaveTextContent('b@gmail.com')
+    expect(screen.queryByText(/needs to be reconnected/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the main-calendar alert in the group and the reconnect alert in the sheet', async () => {
+    installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-accounts': [
+        createCalendarAccount({ id: 'acct-a', provider: 'google', email: 'a@gmail.com' })
+      ],
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'needs-reconnect' },
+      'calendar:get-status': [
+        {
+          accountId: 'acct-a',
+          provider: 'google',
+          reason: 'primary-missing',
+          usingSavedCopy: false,
+          syncedAt: null
+        }
+      ]
+    })
+    const user = userEvent.setup()
+    render(<Settings />)
+
+    expect(await screen.findByTestId('calendar-primary-missing')).toHaveTextContent(
+      'Check it in Google Calendar, or choose other calendars.'
+    )
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(await within(dialog).findByRole('button', { name: 'Sign in to Google' })).toBeEnabled()
+    expect(within(dialog).queryByTestId('calendar-primary-missing')).not.toBeInTheDocument()
+  })
+
+  it('reads the calendar status again after a disconnect', async () => {
+    let disconnected = false
+    const api = installMockElectronApi({
+      'app:get-version': '0.1.11',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-accounts': () => [
+        createCalendarAccount({ id: 'acct-a', provider: 'google', email: 'a@gmail.com' })
+      ],
+      'calendar:get-events': [],
+      'calendar:disconnect': () => {
+        disconnected = true
+      },
+      'calendar:get-status': () =>
+        disconnected
+          ? []
+          : [
+              {
+                accountId: 'acct-a',
+                provider: 'google',
+                reason: 'primary-missing',
+                usingSavedCopy: false,
+                syncedAt: null
+              }
+            ]
+    })
+    const user = userEvent.setup()
+    render(<Settings />)
+    await screen.findByTestId('calendar-primary-missing')
+    await user.click(screen.getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() =>
+      expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:get-status').length).toBe(2)
+    )
   })
 
   it('removes downloaded AI components from settings', async () => {
@@ -1128,6 +1266,432 @@ describe('Settings Windows meeting languages', () => {
     await user.click(screen.getByRole('button', { name: 'Use 한국어' }))
     await waitFor(() => {
       expect(api.invoke).toHaveBeenCalledWith('prefs:set-ui-language', 'ko')
+    })
+  })
+
+  it('keeps the calendar sheet open and refreshes the account list after a reconnect', async () => {
+    const oldAccount = createCalendarAccount({ id: 'old-id' })
+    const newAccount = createCalendarAccount({ id: 'new-id' })
+    const state = { accounts: [oldAccount] }
+    const choices = {
+      status: 'ok' as const,
+      calendars: [
+        {
+          id: 'primary',
+          title: 'Team calendar',
+          color: null,
+          sourceTitle: 'team@example.com',
+          kind: 'primary' as const,
+          defaultSelected: true
+        }
+      ],
+      selectedIds: ['primary']
+    }
+    const api = installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': () => state.accounts,
+      'calendar:get-events': [],
+      'calendar:list-calendars': (id: string) =>
+        id === 'old-id' ? { status: 'needs-reconnect' } : choices,
+      // A reconnect returns a new id; the main process already dropped the old one.
+      'calendar:connect': () => {
+        state.accounts = [newAccount]
+        return newAccount
+      }
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
+    expect(
+      await screen.findByText(
+        'Sign in to Google once more to pick which calendars AutoDoc reads, like shared or team calendars.'
+      )
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Sign in to Google' }))
+
+    const team = await screen.findByRole('checkbox', { name: /Team calendar/ })
+    expect(screen.getByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeInTheDocument()
+    expect(api.invoke).toHaveBeenCalledWith('calendar:list-calendars', 'new-id')
+    expect(api.invoke.mock.calls.filter(([c]) => c === 'calendar:connect')).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+    await waitFor(() => expect(team).toHaveFocus())
+  })
+
+  it('never lists a reconnected account twice while the account list refreshes', async () => {
+    const oldAccount = createCalendarAccount({ id: 'old-id' })
+    const newAccount = createCalendarAccount({ id: 'new-id' })
+    let release!: () => void
+    const refreshed = new Promise<unknown>((resolve) => {
+      release = () => resolve([newAccount])
+    })
+    let calls = 0
+    installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': () => (++calls === 1 ? [oldAccount] : refreshed),
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'unsupported' },
+      'calendar:connect': newAccount
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    expect(await screen.findAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /add google calendar/i }))
+    await waitFor(() => expect(calls).toBe(2))
+    expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+    await act(async () => release())
+    expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1)
+  })
+
+  it('shows the unavailable text without a reconnect button when the scope is still missing after a reconnect', async () => {
+    const account = createCalendarAccount()
+    installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': [account],
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'needs-reconnect' },
+      'calendar:connect': account
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
+    await user.click(await screen.findByRole('button', { name: 'Sign in to Google' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+    expect(
+      await within(dialog).findByText('AutoDoc can’t see the calendar list for this account.')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign in to Google' })).not.toBeInTheDocument()
+  })
+
+  it('keeps a failed Microsoft connect out of the Google sign-in button', async () => {
+    const account = createCalendarAccount()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    installMockElectronApi({
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'calendar:get-accounts': [account],
+      'calendar:get-events': [],
+      'calendar:list-calendars': { status: 'needs-reconnect' },
+      'calendar:connect': async () => {
+        await gate
+        throw new Error('denied')
+      }
+    })
+
+    const user = userEvent.setup()
+    render(<Settings />)
+    await user.click(await screen.findByRole('button', { name: /calendars autodoc uses/i }))
+    await screen.findByRole('button', { name: 'Sign in to Google' })
+
+    await user.click(screen.getByRole('button', { name: /add microsoft/i }))
+    // Only a Google connect relabels the Google button.
+    expect(screen.getByRole('button', { name: 'Sign in to Google' })).toBeEnabled()
+    await act(async () => release())
+    await screen.findByRole('button', { name: /add microsoft/i })
+    expect(screen.queryByText(/couldn.t connect/i)).not.toBeInTheDocument()
+  })
+
+  describe('macOS Calendar (local)', () => {
+    const base = {
+      'app:get-version': '1.3.6',
+      'updater:get-status': createUpdateStatus(),
+      'app:get-runtime-info': createRuntimeInfo(),
+      'app:get-storage-info': createStorageInfo(),
+      'prefs:get-analytics-consent': false,
+      'prefs:get-diagnostic-log-upload-consent': false,
+      'calendar:get-events': []
+    }
+    const macAccount = (overrides: Partial<ReturnType<typeof createCalendarAccount>> = {}) =>
+      createCalendarAccount({
+        id: 'acct-mac',
+        provider: 'macos-calendar',
+        email: '',
+        ...overrides
+      })
+    const wrapped = (message: string): Error =>
+      new Error(`Error invoking remote method 'calendar:connect': Error: ${message}`)
+
+    it('offers Add macOS Calendar on a Mac and not on Windows', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true }
+      })
+      const mac = render(<Settings />)
+      expect(await screen.findByRole('button', { name: 'Add macOS Calendar' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: /outlook \(classic\)/i })).not.toBeInTheDocument()
+      mac.unmount()
+
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: true, macosCalendar: false }
+      })
+      render(<Settings />)
+      await screen.findByRole('button', { name: 'Add Outlook (classic)' })
+      expect(screen.queryByRole('button', { name: /macos/i })).not.toBeInTheDocument()
+      expect(screen.queryByTestId('macos-calendar-icon')).not.toBeInTheDocument()
+      // The whole Calendars section (other Settings text may name macOS for unrelated reasons).
+      const section = screen.getByRole('heading', { name: 'Calendars' }).parentElement!
+      expect(section.textContent).not.toMatch(/macos/i)
+    })
+
+    it('labels an account without an email "macOS Calendar" on this Mac with the date tile, not "Microsoft account"', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:list-calendars': { status: 'ok', calendars: [], selectedIds: [] }
+      })
+      render(<Settings />)
+
+      const group = (await screen.findByText('on this Mac')).closest(
+        '[data-testid="calendar-account"]'
+      ) as HTMLElement
+      expect(within(group).getByText('macOS Calendar')).toBeInTheDocument()
+      expect(within(group).getByTestId('macos-calendar-icon')).toBeInTheDocument()
+      expect(screen.queryByText('Microsoft account')).not.toBeInTheDocument()
+    })
+
+    it('opens the sheet by itself when every chosen calendar is gone, and leaves it closed otherwise', async () => {
+      const changed = {
+        accountId: 'acct-mac',
+        provider: 'macos-calendar',
+        reason: 'calendars-changed',
+        usingSavedCopy: false,
+        syncedAt: null
+      }
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': [changed],
+        'calendar:list-calendars': {
+          status: 'ok',
+          calendars: [],
+          selectedIds: [],
+          savedChoiceGone: true
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      expect(await within(dialog).findByText('Your calendars changed')).toBeInTheDocument()
+      expect(within(dialog).getByText('Choose again below.')).toBeInTheDocument()
+
+      // Closing it again is respected while the same notice stays.
+      await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      await act(async () => {
+        api.emit('calendar:status-updated', [changed])
+      })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('does not reopen a closed sheet when a failed sync interrupts the notice, but does for a new occurrence', async () => {
+      const statusFor = (reason: string) => ({
+        accountId: 'acct-mac',
+        provider: 'macos-calendar',
+        reason,
+        usingSavedCopy: false,
+        syncedAt: null
+      })
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': [statusFor('calendars-changed')],
+        'calendar:list-calendars': {
+          status: 'ok',
+          calendars: [],
+          selectedIds: [],
+          savedChoiceGone: true
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+      const dialog = await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })
+      await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      // A temporary failure replaces the notice, then the notice comes back: same occurrence.
+      await act(async () => {
+        api.emit('calendar:status-updated', [statusFor('sync-failed')])
+      })
+      await act(async () => {
+        api.emit('calendar:status-updated', [statusFor('calendars-changed')])
+      })
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      // The notice really ended (a good read), and later happens again: a new occurrence.
+      await act(async () => {
+        api.emit('calendar:status-updated', [])
+      })
+      await act(async () => {
+        api.emit('calendar:status-updated', [statusFor('calendars-changed')])
+      })
+      expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+    })
+
+    it('keeps the sheet closed for a macOS account with no notice', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount()],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:get-status': []
+      })
+      render(<Settings />)
+
+      expect(await screen.findByRole('button', { name: /calendars autodoc uses/i })).toBeVisible()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('shows access-off guidance with an Open Privacy Settings button, and clears it when the account resumes', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [macAccount({ syncIssue: 'reconnect-required' })],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      const guidance =
+        'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.'
+      expect(await screen.findByText(guidance)).toBeInTheDocument()
+      expect(
+        screen.queryByText(/Microsoft Outlook needs to be reconnected/)
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+
+      // Main pushes the account list once access is back; App feeds it to the store.
+      await act(async () => {
+        useCalendarStore.getState().setAccounts([macAccount({ syncIssue: null })])
+      })
+
+      expect(screen.queryByText(guidance)).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Open Privacy Settings' })
+      ).not.toBeInTheDocument()
+    })
+
+    it('opens the calendar sheet straight after the first connect', async () => {
+      const connected = macAccount()
+      const state = { accounts: [] as (typeof connected)[] }
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': () => state.accounts,
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          state.accounts = [connected]
+          return connected
+        },
+        'calendar:list-calendars': {
+          status: 'ok',
+          calendars: [
+            {
+              id: 'cal-1',
+              title: 'Work',
+              color: null,
+              sourceTitle: 'iCloud',
+              kind: 'owned',
+              defaultSelected: true
+            }
+          ],
+          selectedIds: ['cal-1']
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
+
+      expect(await screen.findByRole('dialog', { name: 'Calendars AutoDoc uses' })).toBeVisible()
+      expect(await screen.findByRole('checkbox', { name: /Work/ })).toBeChecked()
+    })
+
+    it('explains a refused permission under the add buttons and opens the privacy pane from there', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          throw wrapped(MACOS_CALENDAR_PERMISSION_MESSAGE)
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('AutoDoc needs calendar access')
+      expect(alert).toHaveTextContent('Allow it in System Settings, then try again.')
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Open Privacy Settings' }))
+      expect(api.invoke).toHaveBeenCalledWith('permissions:open-settings', 'calendars')
+    })
+
+    it('shows a generic failure as an alert whose Try again connects again', async () => {
+      const api = installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: true },
+        'calendar:connect': () => {
+          throw new Error('boom')
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add macos calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Couldn’t connect macOS Calendar')
+      expect(alert).toHaveTextContent(/try again/i)
+      const connectCalls = () =>
+        api.invoke.mock.calls.filter(([channel]) => channel === 'calendar:connect').length
+      expect(connectCalls()).toBe(1)
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(connectCalls()).toBe(2))
+    })
+
+    it('explains a failed Google connect from the Add buttons too', async () => {
+      installMockElectronApi({
+        ...base,
+        'calendar:get-accounts': [],
+        'calendar:get-local-sources': { localOutlook: false, macosCalendar: false },
+        'calendar:connect': () => {
+          throw new Error('boom')
+        }
+      })
+      const user = userEvent.setup()
+      render(<Settings />)
+
+      await user.click(await screen.findByRole('button', { name: /add google calendar/i }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Couldn’t connect Google Calendar')
+      expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     })
   })
 })

@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Miksi tämä kestää kauemmin?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc käyttää yleensä tietokoneen grafiikkapiiriä litterointiin nopeasti. Tällä kertaa se ei onnistunut: tietokoneessa oli vähän vapaata muistia tai grafiikkapiiri lakkasi vastaamasta. Siksi AutoDoc siirtyi tämän tallenteen kohdalla pääsuorittimeen. Litteraatti on yhtä täydellinen, se vain kestää kauemmin. Muiden sovellusten sulkeminen voi auttaa ensi kerralla. Seuraava tallenne kokeilee taas nopeampaa tapaa.",
   "recording.startedNoticeBody": "AI-muistiinpanot käynnistyivät. Tätä kokousta tallennetaan.",
+  "recording.whichMeetingTitle": "Mikä kokous tämä on?",
+  "recording.whichMeetingBody": "Valitse yksi, niin AI-muistiinpanot käynnistyvät.",
+  "recording.noneOfTheseMeetings": "Ei mikään näistä",
+  "recording.meetingChoicesLabel": "Käynnissä olevat kokoukset",
   "recording.chooseMeetingWindowSubtitle": "Valitse tämän kokouksen ikkuna käynnistääksesi AI-muistiinpanot.",
   "ui.new": "Uutta",
   "ui.noNotesFoundRetry": "Muistiinpanoja ei löytynyt — yritä uudelleen",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Litteroinnit ja muistiinpanot tukevat nyt {count} kieltä!",
   "announcement.meetingLanguageDescription": "Valitse kokouksissasi puhuttu kieli. Uudet litteroinnit ja muistiinpanot tehdään tällä kielellä.",
   "askAi.indexingPreparingAnnouncement": "Kokouksiasi valmistellaan tekoälyltä kysymistä varten.",
-  "askAi.indexingPausedAnnouncement": "Kokousten valmistelu tekoälyltä kysymistä varten on tauolla, kun kokousta tallennetaan tai muistiinpanoja luodaan."
+  "askAi.indexingPausedAnnouncement": "Kokousten valmistelu tekoälyltä kysymistä varten on tauolla, kun kokousta tallennetaan tai muistiinpanoja luodaan.",
+  "upcoming.localOutlookNotReady": "Outlook (perinteinen) on auki, mutta ei vielä valmis. Napsauta kerran Outlook-ikkunaa ja yritä sitten uudelleen.",
+  "settings.macosCalendarAccount": "macOS-kalenteri (paikallinen)",
+  "settings.syncReconnectRequiredMacos": "Kalenterien käyttö on pois päältä. Salli AutoDocin pääsy kohdassa Järjestelmäasetukset › Yksityisyys ja suojaus › Kalenterit, niin synkronointi jatkuu.",
+  "settings.openPrivacySettings": "Avaa yksityisyysasetukset",
+  "upcoming.connectMacosCalendar": "Yhdistä macOS-kalenteri (paikallinen)",
+  "upcoming.macosCalendar": "macOS-kalenteri (paikallinen)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc tarvitsee pääsyn kalentereihisi. Salli pääsy Järjestelmäasetuksissa ja yritä uudelleen.",
+  "upcoming.macosCalendarNotAnswered": "Kalenterien käyttöpyyntöön ei vastattu. Yritä yhdistää uudelleen."
 }

@@ -1,7 +1,17 @@
+import { MAX_SELECTED_CALENDARS } from './calendar-types'
+import {
+  MACOS_CALENDAR_NOT_ANSWERED_MESSAGE,
+  MACOS_CALENDAR_PERMISSION_MESSAGE,
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../shared/calendar-errors'
 import type { E2EDetectionState, E2EPermissionRequestState, E2EScenario } from '../../shared/e2e'
 import type {
   CalendarAccount,
+  CalendarAccountStatus,
+  CalendarChoiceList,
   CalendarEvent,
+  CalendarProviderType,
   OllamaSetupStatus,
   RecordingSource,
   WhisperSetupStatus
@@ -136,10 +146,19 @@ export function getE2ECalendarAccounts(): CalendarAccount[] {
   return clone(calendarAccounts)
 }
 
-export function connectE2ECalendar(
-  provider: 'google' | 'microsoft' | 'local-outlook'
-): CalendarAccount {
+export function connectE2ECalendar(provider: CalendarProviderType): CalendarAccount {
   if (scenario.calendar?.connectSucceeds === false) {
+    // redesign P5: the same texts the real providers reject with, so the renderer classifies them.
+    switch (scenario.calendar.connectError) {
+      case 'permission-denied':
+        throw new Error(MACOS_CALENDAR_PERMISSION_MESSAGE)
+      case 'not-answered':
+        throw new Error(MACOS_CALENDAR_NOT_ANSWERED_MESSAGE)
+      case 'outlook-starting':
+        throw new Error(OUTLOOK_STARTING_MESSAGE)
+      case 'outlook-not-ready':
+        throw new Error(OUTLOOK_NOT_READY_MESSAGE)
+    }
     throw new Error(`E2E calendar connect failed for ${provider}`)
   }
 
@@ -161,6 +180,42 @@ export function connectE2ECalendar(
 
 export function disconnectE2ECalendar(accountId: string): void {
   calendarAccounts = calendarAccounts.filter((account) => account.id !== accountId)
+}
+
+export function getE2ECalendarChoices(accountId: string): CalendarChoiceList {
+  const calendars = scenario.calendar?.calendarChoices?.[accountId]
+  if (!calendars) return { status: 'unsupported' }
+
+  const saved = calendarAccounts.find((account) => account.id === accountId)?.selectedCalendarIds
+  const live = saved?.filter((id) => calendars.some((calendar) => calendar.id === id))
+  const selectedIds =
+    live && live.length > 0
+      ? live
+      : calendars.filter((calendar) => calendar.defaultSelected).map((calendar) => calendar.id)
+  return { status: 'ok', calendars: clone(calendars), selectedIds }
+}
+
+export function setE2ESelectedCalendars(accountId: string, calendarIds: string[]): CalendarAccount {
+  const ids = [...new Set(calendarIds.filter((id) => id.trim()))]
+  if (ids.length === 0) throw new Error('Choose at least one calendar.')
+  if (ids.length > MAX_SELECTED_CALENDARS) throw new Error('Too many calendars selected.')
+
+  const existing = calendarAccounts.find((account) => account.id === accountId)
+  if (!existing) throw new Error('Unknown calendar account')
+  const updated: CalendarAccount = { ...existing, selectedCalendarIds: ids }
+  calendarAccounts = calendarAccounts.map((account) =>
+    account.id === accountId ? updated : account
+  )
+  return clone(updated)
+}
+
+// redesign P5
+export function getE2EOpenOutlookResult(): { ok: boolean } {
+  return { ok: scenario.calendar?.openOutlookOk ?? true }
+}
+
+export function getE2ECalendarStatuses(): CalendarAccountStatus[] {
+  return clone(scenario.calendar?.statuses ?? [])
 }
 
 export function getE2ECalendarEvents(): CalendarEvent[] {

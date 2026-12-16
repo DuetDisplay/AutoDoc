@@ -3209,7 +3209,11 @@ function materializeInventoryEntry(
   recentEvents: CalendarEvent[]
 ): MeetingInventoryEntry {
   const startedAt = entry.metadata?.startedAt ?? entry.primaryBirthtime
-  const matchedCalendarEvent = matchCalendarEvent(recentEvents, startedAt)
+  const matchedCalendarEvent = matchCalendarEvent(
+    recentEvents,
+    startedAt,
+    entry.metadata?.calendarEventId
+  )
   const calendarTitle = getRecordingDisplayCalendarTitle(entry.metadata, matchedCalendarEvent)
   const title = buildRecordingTitle(entry.metadata, startedAt, calendarTitle)
   const sourceName = entry.metadata?.sourceName ?? null

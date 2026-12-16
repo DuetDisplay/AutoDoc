@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 2026-10-07**
+**Last updated: 2026-12-16**
 
 AutoDoc is built so your meetings stay yours. This document explains exactly
 what happens to your data — and, just as importantly, what does *not* happen.
@@ -63,6 +63,13 @@ If you connect Google or Microsoft Calendar:
 - AutoDoc reads upcoming events (title, times, attendees, meeting links) to
   match recordings and offer speaker suggestions. This calendar data stays on
   your computer.
+- For Google, AutoDoc also asks to list your calendars (the
+  `calendar.calendarlist.readonly` permission) so you can choose which ones it
+  reads.
+
+If you connect Outlook (classic) on Windows or macOS Calendar on a Mac, AutoDoc
+reads your calendar from that app on your computer. It uses no network
+connection of its own for this, and the events stay on your computer.
 
 Self-hosters can run their own OAuth worker so no Duet-operated service is
 involved at all — see [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md).

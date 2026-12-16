@@ -28,7 +28,13 @@ vi.mock('../../notification-window', () => ({
 }))
 
 vi.mock('../auto-record-store', () => ({
-  isAutoRecordEnabled: mocks.isAutoRecordEnabled
+  isEventAutoRecordEnabled: (event: { id: string; recurringEventId: string | null }) =>
+    mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined),
+  getEventSeriesPick: () => 'none' as const,
+  readSeriesPicks: () => ({}),
+  getEventSeriesPickFrom: () => 'none' as const,
+  isSeriesEvent: (event: { recurringEventId: string | null }) => event.recurringEventId != null,
+  setEventSeriesPick: () => {}
 }))
 
 vi.mock('../autodoc-log', () => ({
@@ -138,7 +144,7 @@ describe('DetectionService diagnostics', () => {
     expect(logged('Meeting provider signal disappeared')).toHaveLength(1)
   })
 
-  it('logs calendar candidates with all-day and auto-record flags and the chosen id', async () => {
+  it('logs what the selection weighed as enums and counts, with no ids', async () => {
     mocks.isAutoRecordEnabled.mockImplementation((id: string) => id === 'timed')
     const allDay = makeEvent('home', -12 * 3_600_000, {
       isAllDay: true,
@@ -152,41 +158,62 @@ describe('DetectionService diagnostics', () => {
 
     const entries = logged('Calendar candidates changed')
     expect(entries).toHaveLength(1)
-    expect(entries[0]).toMatchObject({
+    expect(entries[0]).toEqual({
+      mode: 'prompt',
+      appId: null,
       calendarEventCount: 2,
-      candidateCount: 2,
-      chosenEventId: 'timed',
-      chosenRule: 'only_timed_candidate'
+      selectionKind: 'chosen',
+      rule: 'auto_record',
+      startsSoon: false,
+      candidateCount: 1,
+      candidates: [
+        {
+          selfResponse: 'unknown',
+          isOrganizer: null,
+          isBlock: false,
+          linkAgreement: 'none',
+          startsSoon: false,
+          autoRecord: true,
+          collapsedCopies: 1
+        }
+      ]
     })
-    expect(entries[0].candidates).toEqual([
-      expect.objectContaining({
-        eventId: 'home',
-        isAllDay: true,
-        autoRecordEnabled: false,
-        hasMeetingUrl: false,
-        meetingUrlProvider: null
-      }),
-      expect.objectContaining({
-        eventId: 'timed',
-        isAllDay: false,
-        autoRecordEnabled: true,
-        hasMeetingUrl: true,
-        meetingUrlProvider: 'google_meet',
-        startTime: timed.startTime,
-        endTime: timed.endTime
-      })
-    ])
+    const everything = JSON.stringify(logged('Calendar candidates changed'))
+    expect(everything).not.toContain('timed')
+    expect(everything).not.toContain('home')
+    expect(everything).not.toContain('meet.google.com')
   })
 
-  it('names the rule when auto-record preference or start time picks between timed events', async () => {
+  it('names the rule that settled the selection', async () => {
     mocks.isAutoRecordEnabled.mockImplementation((id: string) => id === 'early')
     const early = makeEvent('early', -20 * 60_000)
     const late = makeEvent('late', -60_000)
     const service = new DetectionService(notRecording, () => [early, late])
     await service.debugPollNow()
     expect(logged('Calendar candidates changed')[0]).toMatchObject({
-      chosenEventId: 'early',
-      chosenRule: 'auto_record_enabled_preferred'
+      selectionKind: 'chosen',
+      rule: 'auto_record'
+    })
+  })
+
+  it('logs a tie as ambiguous, and a quiet calendar with its rule', async () => {
+    const tie = new DetectionService(notRecording, () => [
+      makeEvent('a', -20 * 60_000),
+      makeEvent('b', -15 * 60_000)
+    ])
+    await tie.debugPollNow()
+    expect(logged('Calendar candidates changed').at(-1)).toMatchObject({
+      selectionKind: 'ambiguous',
+      rule: null,
+      candidateCount: 2
+    })
+
+    const quiet = new DetectionService(notRecording, () => [])
+    await quiet.debugPollNow()
+    expect(logged('Calendar candidates changed').at(-1)).toMatchObject({
+      selectionKind: 'none',
+      rule: 'no_in_progress_event',
+      candidateCount: 0
     })
   })
 
@@ -198,7 +225,7 @@ describe('DetectionService diagnostics', () => {
     await service.debugPollNow()
     await service.debugPollNow()
     expect(decisions()).toEqual([
-      { decision: 'skip', reason: 'no_provider_signal', eventId: 'timed' }
+      { decision: 'skip', reason: 'no_provider_signal', hasEvent: true }
     ])
 
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['slack.exe'])
@@ -209,13 +236,13 @@ describe('DetectionService diagnostics', () => {
       {
         decision: 'prompt',
         reason: 'calendar_event_without_auto_record',
-        eventId: 'timed',
+        hasEvent: true,
         providerId: 'slack'
       },
       {
         decision: 'skip',
         reason: 'already_prompted_for_event',
-        eventId: 'timed',
+        hasEvent: true,
         providerId: 'slack'
       }
     ])
@@ -232,7 +259,7 @@ describe('DetectionService diagnostics', () => {
       {
         decision: 'skip',
         reason: 'upcoming_event_within_10_min',
-        upcomingEventId: 'soon',
+        hasUpcomingEvent: true,
         providerId: 'zoom'
       }
     ])
@@ -270,7 +297,7 @@ describe('DetectionService diagnostics', () => {
       {
         decision: 'skip',
         reason: 'suppressed_after_manual_stop',
-        eventId: 'timed',
+        hasEvent: true,
         providerId: 'slack'
       }
     ])
@@ -287,7 +314,6 @@ describe('DetectionService diagnostics', () => {
         notificationKind: 'meeting-detection',
         requestId: null,
         nextRequestId: 1,
-        eventId: 'timed',
         providerId: 'slack',
         hasCalendarEvent: true
       }
@@ -304,7 +330,7 @@ describe('DetectionService diagnostics', () => {
     ])
     expect(logged('Notification banner primary action clicked')).toHaveLength(1)
     expect(logged('Auto-record requested')).toEqual([
-      expect.objectContaining({ requestId: 1, eventId: 'timed', confirmedByUser: true })
+      expect.objectContaining({ requestId: 1, hasEventId: true, confirmedByUser: true })
     ])
   })
 
@@ -324,7 +350,7 @@ describe('DetectionService diagnostics', () => {
       bannerKind: 'select_window',
       notificationKind: 'meeting-detection',
       requestId: 1,
-      eventId: 'timed',
+      hasCalendarEvent: true,
       providerId: 'slack'
     })
     selectBanner.onPrimaryAction()
@@ -339,7 +365,7 @@ describe('DetectionService diagnostics', () => {
       bannerKind: 'recording_started',
       notificationKind: 'recording-started',
       requestId: 1,
-      eventId: 'timed'
+      hasCalendarEvent: true
     })
     mocks.showNotificationWindow.mock.calls[1][0].onDismiss('timeout')
     expect(logged('Notification banner auto-dismissed by timeout')).toEqual([

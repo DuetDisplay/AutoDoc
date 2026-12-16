@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Pourquoi est-ce plus long ?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc utilise généralement la puce graphique de votre ordinateur pour transcrire rapidement. Cette fois, ce n'était pas possible : votre ordinateur manquait de mémoire libre, ou la puce graphique a cessé de répondre. AutoDoc est donc passé au processeur principal pour cet enregistrement. Votre transcription sera tout aussi complète, elle prend simplement plus de temps. Fermer d'autres applications peut aider la prochaine fois. Votre prochain enregistrement réessaiera la méthode la plus rapide.",
   "recording.startedNoticeBody": "Les notes IA ont démarré. Cette réunion est en cours d’enregistrement.",
+  "recording.whichMeetingTitle": "De quelle réunion s’agit-il ?",
+  "recording.whichMeetingBody": "Choisissez-en une pour démarrer les notes IA.",
+  "recording.noneOfTheseMeetings": "Aucune de celles-ci",
+  "recording.meetingChoicesLabel": "Réunions en cours",
   "recording.chooseMeetingWindowSubtitle": "Choisissez la fenêtre de cette réunion pour démarrer les notes IA.",
   "ui.new": "Nouveau",
   "ui.noNotesFoundRetry": "Aucune note trouvée — Réessayer",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Les transcriptions et les notes sont désormais disponibles en {count} langues !",
   "announcement.meetingLanguageDescription": "Choisissez la langue parlée pendant vos réunions. Les nouvelles transcriptions et notes utiliseront cette langue.",
   "askAi.indexingPreparingAnnouncement": "Préparation de vos réunions pour Demander à l’IA.",
-  "askAi.indexingPausedAnnouncement": "La préparation pour Demander à l’IA est en pause pendant l’enregistrement d’une réunion ou la création des notes."
+  "askAi.indexingPausedAnnouncement": "La préparation pour Demander à l’IA est en pause pendant l’enregistrement d’une réunion ou la création des notes.",
+  "upcoming.localOutlookNotReady": "Outlook (classic) est ouvert, mais pas prêt. Cliquez une fois dans la fenêtre d’Outlook, puis réessayez.",
+  "settings.macosCalendarAccount": "Calendrier macOS (local)",
+  "settings.syncReconnectRequiredMacos": "L’accès aux calendriers est désactivé. Autorisez AutoDoc dans Réglages Système › Confidentialité et sécurité › Calendriers pour reprendre la synchronisation.",
+  "settings.openPrivacySettings": "Ouvrir les réglages de confidentialité",
+  "upcoming.connectMacosCalendar": "Connecter Calendrier macOS (local)",
+  "upcoming.macosCalendar": "Calendrier macOS (local)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc a besoin d’accéder à vos calendriers. Autorisez-le dans Réglages Système, puis réessayez.",
+  "upcoming.macosCalendarNotAnswered": "La demande d’accès aux calendriers n’a pas reçu de réponse. Réessayez de vous connecter."
 }

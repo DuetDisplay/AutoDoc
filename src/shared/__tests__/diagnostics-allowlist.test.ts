@@ -9,7 +9,8 @@ describe('renderer diagnostics app-log allowlist', () => {
     'auto_record_decision',
     'auto_record_start_outcome',
     'recording_picker_opened',
-    'recording_picker_result'
+    'recording_picker_result',
+    'recording_window_hint_inferred'
   ])('writes %s to the app log', (action) => {
     expect(PERSISTENT_RECORDING_DIAGNOSTIC_ACTIONS.has(action)).toBe(true)
     expect(shouldLogRendererDiagnosticToAppLog({ category: 'recording', action })).toBe(true)

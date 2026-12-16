@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Proč to trvá déle?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc obvykle k rychlému přepisu používá grafický čip počítače. Tentokrát to nešlo: počítači docházela volná paměť nebo grafický čip přestal reagovat. AutoDoc proto pro tuto nahrávku přešel na hlavní procesor. Přepis bude stejně úplný, jen to trvá déle. Příště může pomoci zavřít jiné aplikace. Další nahrávka zkusí rychlejší způsob znovu.",
   "recording.startedNoticeBody": "Poznámky AI byly spuštěny. Tato schůzka se nahrává.",
+  "recording.whichMeetingTitle": "Která schůzka to je?",
+  "recording.whichMeetingBody": "Vyberte jednu a spusťte poznámky AI.",
+  "recording.noneOfTheseMeetings": "Žádná z těchto",
+  "recording.meetingChoicesLabel": "Probíhající schůzky",
   "recording.chooseMeetingWindowSubtitle": "Vyberte okno této schůzky a spusťte poznámky AI.",
   "ui.new": "Novinka",
   "ui.noNotesFoundRetry": "Nebyly nalezeny žádné poznámky — zkusit znovu",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Přepisy a poznámky nyní podporují {count} jazyků!",
   "announcement.meetingLanguageDescription": "Vyberte jazyk, kterým se na schůzkách mluví. Nové přepisy a poznámky budou v tomto jazyce.",
   "askAi.indexingPreparingAnnouncement": "Příprava vašich schůzek pro Zeptat se AI.",
-  "askAi.indexingPausedAnnouncement": "Příprava pro Zeptat se AI je pozastavena, zatímco se nahrává schůzka nebo vytvářejí poznámky."
+  "askAi.indexingPausedAnnouncement": "Příprava pro Zeptat se AI je pozastavena, zatímco se nahrává schůzka nebo vytvářejí poznámky.",
+  "upcoming.localOutlookNotReady": "Outlook (klasický) je otevřený, ale není připravený. Jednou klikněte do okna Outlook a zkuste to znovu.",
+  "settings.macosCalendarAccount": "Kalendář macOS (místní)",
+  "settings.syncReconnectRequiredMacos": "Přístup ke kalendářům je vypnutý. Povolte AutoDoc přístup v části Nastavení systému › Soukromí a zabezpečení › Kalendáře a synchronizace se obnoví.",
+  "settings.openPrivacySettings": "Otevřít nastavení soukromí",
+  "upcoming.connectMacosCalendar": "Připojit Kalendář macOS (místní)",
+  "upcoming.macosCalendar": "Kalendář macOS (místní)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc potřebuje přístup k vašim kalendářům. Povolte jej v Nastavení systému a zkuste to znovu.",
+  "upcoming.macosCalendarNotAnswered": "Žádost o přístup ke kalendářům zůstala bez odpovědi. Zkuste se připojit znovu."
 }

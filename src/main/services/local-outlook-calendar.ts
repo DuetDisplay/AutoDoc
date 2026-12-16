@@ -1,14 +1,15 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { access } from 'node:fs/promises'
-import { OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
-import type { CalendarAccount, CalendarEvent } from '../../shared/types'
+import { OUTLOOK_NOT_READY_MESSAGE, OUTLOOK_STARTING_MESSAGE } from '../../shared/calendar-errors'
+import type { CalendarAccount, CalendarEvent, CalendarSelfResponse } from '../../shared/types'
 import type { CalendarProvider } from './calendar-types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   CalendarTransientError,
   OutlookNotRunningError,
   OutlookStartingError,
+  isOutlookNotReadyAge,
   ReconnectRequiredCalendarAuthError,
   UnsupportedCalendarAccountError
 } from './calendar-error-classification'
@@ -24,7 +25,7 @@ const ACCOUNT_MISMATCH_ERROR = 'ACCOUNT_MISMATCH_ERROR'
 const OUTLOOK_NOT_RUNNING_ERROR = 'OUTLOOK_NOT_RUNNING_ERROR'
 const OUTLOOK_STARTING_ERROR = 'OUTLOOK_STARTING_ERROR'
 
-const OUTLOOK_PATHS = [
+export const OUTLOOK_PATHS = [
   // Click-to-Run — 64-bit (Microsoft 365, Office 2021, Office 2024)
   'C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE',
 
@@ -57,6 +58,38 @@ interface ComAppointment {
   GlobalAppointmentID: string | null
   AppointmentRecurrenceState: number
   JoinUrl: string | null
+  /** OlResponseStatus; null or missing when the script could not read it. */
+  ResponseStatus?: number | null
+  /** OlMeetingStatus; null or missing when the script could not read it. */
+  MeetingStatus?: number | null
+}
+
+// OlMeetingStatus: 0 non-meeting and 1 meeting are the user's own; 5 and 7 are cancelled.
+const OL_MEETING_NON_MEETING = 0
+const OL_MEETING = 1
+const OL_MEETING_CANCELED = 5
+const OL_MEETING_RECEIVED_AND_CANCELED = 7
+// OlResponseStatus.
+const OL_RESPONSE_ORGANIZED = 1
+const OL_RESPONSE_TENTATIVE = 2
+const OL_RESPONSE_ACCEPTED = 3
+const OL_RESPONSE_DECLINED = 4
+const OL_RESPONSE_NOT_RESPONDED = 5
+
+// The organizer's own response (OL_RESPONSE_ORGANIZED) is handled as an own entry in mapEvent.
+function toOutlookSelfResponse(responseStatus: number | null | undefined): CalendarSelfResponse {
+  switch (responseStatus) {
+    case OL_RESPONSE_ACCEPTED:
+      return 'accepted'
+    case OL_RESPONSE_TENTATIVE:
+      return 'tentative'
+    case OL_RESPONSE_DECLINED:
+      return 'declined'
+    case OL_RESPONSE_NOT_RESPONDED:
+      return 'needs-action'
+    default:
+      return 'unknown'
+  }
 }
 
 interface ComEventsPayload {
@@ -84,6 +117,17 @@ async function runPowerShell(
   return result.stdout
 }
 
+/**
+ * Seconds the windowed Outlook has been running, from the script's `OUTLOOK_STARTING_ERROR:<n>`
+ * marker. Undefined when the number is missing or not a plain non-negative integer.
+ */
+export function parseOutlookRunningSeconds(detail: string | null | undefined): number | undefined {
+  const match = detail?.match(new RegExp(`${OUTLOOK_STARTING_ERROR}:(\\d{1,9})(?!\\w)`))
+  if (!match) return undefined
+  const seconds = Number(match[1])
+  return Number.isSafeInteger(seconds) ? seconds : undefined
+}
+
 function getStdErrMessage(error: unknown): string | null {
   const stderr = (error as { stderr?: string } | null)?.stderr
   if (!stderr) return null
@@ -98,18 +142,36 @@ function getStdErrMessage(error: unknown): string | null {
 // Attach to a running Outlook instead of creating one: New-Object -ComObject launches a hidden
 // OUTLOOK.EXE -Embedding when Outlook is closed, which blocked the user from opening Outlook.
 // Outlook only becomes attachable once its window has lost focus after starting, so a sync that
-// runs while a just-opened Outlook still has focus reports "not running" and serves the cached
-// events; the next sync attaches. A New-Object fallback for that case was tried and dropped: it
+// runs while a just-opened Outlook still has focus reports "not running" (the manager then shows
+// the last good events and says they are old); the next sync attaches. A New-Object fallback for that case was tried and dropped: it
 // spawned short-lived -Embedding processes and could leave a hidden Outlook behind a hung one.
 // A read-only process check (an Outlook with a window in this session) tells "still starting"
 // from "not running".
+// Runs when GetActiveObject found no Outlook. A windowed Outlook in this session is "starting"; its
+// age (whole seconds since the earliest StartTime) rides on the marker as `<marker>:<seconds>` so
+// the app can tell a fresh start from an Outlook that never registered itself. The number is left
+// out when StartTime cannot be read (access denied).
+const COM_ATTACH_FAILED_PS = [
+  `if ($null -eq $outlook) {`,
+  `  $sid = (Get-Process -Id $PID).SessionId;`,
+  `  $procs = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 });`,
+  `  if ($procs.Count -gt 0) {`,
+  `    $age = $null;`,
+  `    try { $earliest = @($procs | ForEach-Object { $_.StartTime } | Sort-Object)[0]; $age = [int][Math]::Floor(((Get-Date) - $earliest).TotalSeconds) } catch { $age = $null };`,
+  `    if ($null -ne $age -and $age -ge 0) { throw ($env:AUTODOC_OUTLOOK_STARTING_ERROR + ':' + $age) };`,
+  `    throw $env:AUTODOC_OUTLOOK_STARTING_ERROR`,
+  `  };`,
+  `  throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR`,
+  `};`
+].join(' ')
+
 const COM_ACCOUNT_SCRIPT = [
   `try {`,
   `  $ErrorActionPreference = "Stop";`,
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
   `  $outlook = $null;`,
   `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
-  `  if ($null -eq $outlook) { $sid = (Get-Process -Id $PID).SessionId; $starting = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 }).Count -gt 0; if ($starting) { throw $env:AUTODOC_OUTLOOK_STARTING_ERROR }; throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
+  `  ${COM_ATTACH_FAILED_PS}`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -132,7 +194,7 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;`,
   `  $outlook = $null;`,
   `  try { $outlook = [System.Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { if ($_.Exception.GetBaseException().HResult -ne -2147221021) { throw }; $outlook = $null };`,
-  `  if ($null -eq $outlook) { $sid = (Get-Process -Id $PID).SessionId; $starting = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 }).Count -gt 0; if ($starting) { throw $env:AUTODOC_OUTLOOK_STARTING_ERROR }; throw $env:AUTODOC_OUTLOOK_NOT_RUNNING_ERROR };`,
+  `  ${COM_ATTACH_FAILED_PS}`,
   `  $ns = $outlook.Session;`,
   `  $user = $ns.CurrentUser;`,
   `  if ($null -eq $user) { throw "No default account in the local Outlook profile" };`,
@@ -215,6 +277,12 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `          $recips.Add([PSCustomObject]@{ Name = [string]$r.Name; Email = $addr });`,
   `        } catch { continue };`,
   `      };`,
+  //     ResponseStatus and MeetingStatus: each read has its own try, so an item that cannot answer
+  //     one still comes back with everything else (null means "unknown" to the app).
+  `      $responseStatus = $null;`,
+  `      try { $responseStatus = [int]$appt.ResponseStatus } catch { $responseStatus = $null };`,
+  `      $meetingStatus = $null;`,
+  `      try { $meetingStatus = [int]$appt.MeetingStatus } catch { $meetingStatus = $null };`,
   `      $events.Add([PSCustomObject]@{`,
   `        EntryID = $appt.EntryID;`,
   `        Subject = $appt.Subject;`,
@@ -225,6 +293,8 @@ const COM_CALENDAR_EVENTS_SCRIPT = [
   `        GlobalAppointmentID = $appt.GlobalAppointmentID;`,
   `        AppointmentRecurrenceState = [int]$appt.RecurrenceState;`,
   `        JoinUrl = $joinUrl;`,
+  `        ResponseStatus = $responseStatus;`,
+  `        MeetingStatus = $meetingStatus;`,
   `      });`,
   `      if ($events.Count -ge [int]$env:AUTODOC_MAX_EVENTS) { break };`,
   `    } catch {`,
@@ -319,11 +389,12 @@ export async function isOutlookInstalled(): Promise<boolean> {
 
 export class LocalOutlookCalendarProvider implements CalendarProvider {
   readonly providerType = 'local-outlook' as const
+  // Outlook can only be read while it is open: the manager saves each read for use after a restart.
+  readonly persistsLastGood = true
 
   private pendingConnect: { cancelled: boolean } | null = null
 
   private accounts = new Map<string, string>()
-  private lastUpcomingEvents = new Map<string, CalendarEvent[]>()
 
   isConnected(accountId: string): boolean {
     return this.accounts.has(accountId)
@@ -347,16 +418,27 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     try {
       let raw: ComOutlookAccount
       try {
-        raw = JSON.parse(
+        const parsed: unknown = JSON.parse(
           await runPowerShell(COM_ACCOUNT_SCRIPT, {
             AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR,
             AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
           })
-        ) as ComOutlookAccount
+        )
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('Unexpected output from the local Outlook profile read')
+        }
+        raw = parsed as ComOutlookAccount
       } catch (error) {
         const detail = getStdErrMessage(error)
         if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
-          throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, { cause: error })
+          // An Outlook window that has existed for over a minute without registering needs a click.
+          const outlookRunningSeconds = parseOutlookRunningSeconds(detail)
+          throw new OutlookStartingError(
+            isOutlookNotReadyAge(outlookRunningSeconds)
+              ? OUTLOOK_NOT_READY_MESSAGE
+              : OUTLOOK_STARTING_MESSAGE,
+            { cause: error, outlookRunningSeconds }
+          )
         }
         if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
           throw new OutlookNotRunningError(
@@ -408,7 +490,6 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
 
   async disconnect(accountId: string): Promise<void> {
     this.accounts.delete(accountId)
-    this.lastUpcomingEvents.delete(accountId)
   }
 
   async fetchAccountEmail(accountId: string): Promise<string | null> {
@@ -419,20 +500,9 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
     const now = Date.now()
     const startIso = new Date(now).toISOString()
     const endIso = new Date(now + 7 * DAY_MS).toISOString()
-    try {
-      const events = await this.fetchEvents(accountId, startIso, endIso)
-      this.lastUpcomingEvents.set(accountId, events)
-      return events
-    } catch (error) {
-      const cached = this.lastUpcomingEvents.get(accountId)
-      if (error instanceof OutlookNotRunningError && cached) {
-        console.warn(
-          '[LocalOutlookCalendarProvider] Outlook is not running; serving last known upcoming events'
-        )
-        return cached.filter((event) => event.endTime > Date.now())
-      }
-      throw error
-    }
+    // No fallback to earlier reads here: the manager keeps the last good events (and the saved
+    // copy) for every provider, and needs the failure to tell the user the list is out of date.
+    return this.fetchEvents(accountId, startIso, endIso)
   }
 
   async fetchRecentEvents(accountId: string, daysBack = 7): Promise<CalendarEvent[]> {
@@ -469,16 +539,25 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
         AUTODOC_OUTLOOK_NOT_RUNNING_ERROR: OUTLOOK_NOT_RUNNING_ERROR,
         AUTODOC_OUTLOOK_STARTING_ERROR: OUTLOOK_STARTING_ERROR
       })
-      payload = JSON.parse(stdout) as ComEventsPayload
+      const parsed: unknown = JSON.parse(stdout)
+      // PowerShell prints `null` when it has nothing to serialise: handled below as a temporary
+      // failure, like empty or broken output.
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('Unexpected output from the local Outlook calendar read')
+      }
+      payload = parsed as ComEventsPayload
     } catch (error) {
       const detail = getStdErrMessage(error)
 
       if (detail?.includes(ACCOUNT_MISMATCH_ERROR)) {
         throw new ReconnectRequiredCalendarAuthError(
-          'Local Outlook (classic) needs to be reconnected to resume calendar sync.'
+          'Outlook (classic) needs to be reconnected to resume calendar sync.'
         )
       } else if (detail?.includes(OUTLOOK_STARTING_ERROR)) {
-        throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, { cause: error })
+        throw new OutlookStartingError(OUTLOOK_STARTING_MESSAGE, {
+          cause: error,
+          outlookRunningSeconds: parseOutlookRunningSeconds(detail)
+        })
       } else if (detail?.includes(OUTLOOK_NOT_RUNNING_ERROR)) {
         throw new OutlookNotRunningError(
           'Outlook (classic) is not running. Open Outlook to sync the local calendar.',
@@ -536,6 +615,22 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       externalId = toHexIdentity(event.EntryID) ?? seriesId ?? crypto.randomUUID()
     }
 
+    // The user's own entries (a plain appointment, or a meeting they organise) are accepted.
+    const ownEntry =
+      event.MeetingStatus === OL_MEETING_NON_MEETING ||
+      event.MeetingStatus === OL_MEETING ||
+      event.ResponseStatus === OL_RESPONSE_ORGANIZED
+    const isCancelled =
+      event.MeetingStatus === OL_MEETING_CANCELED ||
+      event.MeetingStatus === OL_MEETING_RECEIVED_AND_CANCELED
+    // A missing or null MeetingStatus (an older script, or a read that failed) leaves the
+    // organizer unknown rather than "not me".
+    const isOrganizer = ownEntry
+      ? true
+      : typeof event.MeetingStatus === 'number'
+        ? false
+        : undefined
+
     return {
       id: `local-outlook_${externalId}`,
       externalId,
@@ -549,7 +644,10 @@ export class LocalOutlookCalendarProvider implements CalendarProvider {
       attendees: parseAttendees(event.Attendees, email),
       meetingUrl: event.JoinUrl,
       autoRecord: 'off',
-      syncedAt: Date.now()
+      syncedAt: Date.now(),
+      selfResponse: ownEntry ? 'accepted' : toOutlookSelfResponse(event.ResponseStatus),
+      ...(isOrganizer === undefined ? {} : { isOrganizer }),
+      ...(isCancelled ? { isCancelled: true } : {})
     }
   }
 }

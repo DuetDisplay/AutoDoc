@@ -122,7 +122,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   setPlatform(realPlatform)
-  await fsp.rm(baseDir, { recursive: true, force: true })
+  // Fire-and-forget post-processing can still write into the meeting folder after a test ends,
+  // so removal can race it (ENOTEMPTY on a loaded runner).
+  await fsp.rm(baseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 describe.each(['darwin', 'win32'] as const)('recording file safety on %s', (platform) => {

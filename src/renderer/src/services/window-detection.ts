@@ -1,7 +1,16 @@
-import { BROWSER_PATTERNS, MEETING_APP_PATTERNS } from '../../../shared/constants'
+import {
+  BROWSER_PATTERNS,
+  MEETING_APP_PATTERNS,
+  NATIVE_CALL_WINDOW_PATTERNS
+} from '../../../shared/constants'
 import { selectActiveCalendarEvent } from '../../../shared/calendar-selection'
+import { meetingAppFromUrl } from '../../../shared/meeting-app'
 import type {
   CalendarEvent,
+  CalendarEventChoice,
+  CalendarLink,
+  CurrentMeetingCandidate,
+  CurrentMeetingSelection,
   DetectionAutoRecordPayload,
   RecordingIntent,
   RecordingSource,
@@ -13,6 +22,9 @@ export interface RecordingSelectionContext {
   eventId: string | null
   recurringEventId: string | null
   providerHint: string | null
+  /** Whether `eventId` names the recording; `none` is the user's "None of these". */
+  calendarLink?: CalendarLink
+  eventChoice?: CalendarEventChoice | null
 }
 
 /** Per-window scoring detail for diagnostics. Never carries the window name. */
@@ -23,6 +35,8 @@ export interface AutoRecordCandidateDiagnostics {
   providerHintMatch: boolean
   meetingPattern: boolean
   browser: boolean
+  nativeCallWindow: boolean
+  genericAppWindow: boolean
   slackHuddleName: boolean
   slackMainWindowName: boolean
   slackPreviewWindowName: boolean
@@ -70,6 +84,11 @@ const BROWSER_NAME_PATTERNS = [
 ]
 
 const SLACK_MAIN_WINDOW_PENALTY = 60
+/** Score lead the best window needs over the runner-up for high confidence. */
+export const HIGH_CONFIDENCE_SCORE_GAP = 15
+// Must stay below HIGH_CONFIDENCE_SCORE_GAP: a bigger demotion would let any other window that
+// merely mentions the app (a chat view, a search tab) beat the idle window with high confidence.
+export const GENERIC_APP_WINDOW_PENALTY = 10
 
 const GENERIC_PROVIDER_WINDOW_NAMES = new Set([
   'slack',
@@ -125,6 +144,8 @@ export function chooseAutoRecordSource(
         providerHintMatch: false,
         meetingPattern: false,
         browser: false,
+        nativeCallWindow: false,
+        genericAppWindow: false,
         slackHuddleName: false,
         slackMainWindowName: false,
         slackPreviewWindowName: false,
@@ -172,7 +193,31 @@ export function chooseAutoRecordSource(
         features.slackPreviewWindowName = true
       }
 
-      if (isBrowserWindowName(source.name)) {
+      // Only with a matching provider hint: without one, a native call window and a browser tab
+      // are genuinely ambiguous and must tie.
+      if (
+        features.providerHintMatch &&
+        NATIVE_CALL_WINDOW_PATTERNS.some((pattern) => pattern.test(source.name.trim()))
+      ) {
+        score += 25
+        features.nativeCallWindow = true
+        if (method === 'none') method = 'meeting_pattern'
+      }
+
+      // An idle app home window ("Zoom Workplace") is not a call: rank it below real call or
+      // browser windows. It stays selectable when it is the only candidate.
+      if (isGenericAppWindowName(source.name)) {
+        score -= GENERIC_APP_WINDOW_PENALTY
+        features.genericAppWindow = true
+      }
+
+      // Browser names are only a fallback: a window that already matched the provider hint or a
+      // meeting pattern must not also get the bonus, or a tab titled "... - Zoom - Edge" beats the app.
+      if (
+        !features.providerHintMatch &&
+        !features.meetingPattern &&
+        isBrowserWindowName(source.name)
+      ) {
         score += 20
         features.browser = true
         if (method === 'none') method = 'browser_window'
@@ -235,7 +280,10 @@ export function chooseAutoRecordSource(
   // window outlives the huddle. Neither may ever be recorded without the user choosing it.
   const bestIsSlackNonMeeting =
     best.features.slackMainWindowName || best.features.slackPreviewWindowName
-  const confidence = best.score >= 90 && scoreGap >= 15 && !bestIsSlackNonMeeting ? 'high' : 'low'
+  const confidence =
+    best.score >= 90 && scoreGap >= HIGH_CONFIDENCE_SCORE_GAP && !bestIsSlackNonMeeting
+      ? 'high'
+      : 'low'
 
   return {
     source: best.source,
@@ -260,6 +308,11 @@ export function findActiveCalendarEvent(
   return selectActiveCalendarEvent(events, now)
 }
 
+/**
+ * The context when main gave no answer (`detection:current-meeting` failed or was too slow):
+ * the renderer's own best guess names the picker, and no link is set, so the recording is
+ * matched by start time as before. This is the fallback, not the normal manual path.
+ */
 export function buildRecordingSelectionContext(
   event: CalendarEvent | null,
   fallbackProviderId: string | null = null
@@ -271,13 +324,73 @@ export function buildRecordingSelectionContext(
   }
 }
 
+function contextForEvent(
+  eventId: string,
+  meetingUrl: string | null | undefined,
+  events: CalendarEvent[],
+  eventChoice: CalendarEventChoice
+): RecordingSelectionContext {
+  const known = events.find((event) => event.id === eventId)
+  return {
+    eventId,
+    recurringEventId: known?.recurringEventId ?? null,
+    providerHint: meetingAppFromUrl(meetingUrl ?? known?.meetingUrl),
+    calendarLink: 'event',
+    eventChoice
+  }
+}
+
+/**
+ * The context for a main-process answer that needs no question: `chosen` names its
+ * event, and `none` records with no event (`calendarLink: 'none'`) or, when main only has no
+ * evidence (`unknown`), by start time. Returns null for an ambiguous answer, which asks.
+ */
+export function buildCurrentMeetingContext(
+  selection: CurrentMeetingSelection,
+  events: CalendarEvent[]
+): RecordingSelectionContext | null {
+  if (selection.kind === 'chosen' && selection.eventId) {
+    return contextForEvent(selection.eventId, null, events, selection.eventChoice ?? 'evidence')
+  }
+  if (selection.kind === 'none') {
+    return {
+      eventId: null,
+      recurringEventId: null,
+      providerHint: null,
+      ...(selection.calendarLink === 'none' ? { calendarLink: 'none' as const } : {})
+    }
+  }
+  return null
+}
+
+/** The context after the user answered "Which meeting is this?"; `null` is "None of these". */
+export function buildPickedMeetingContext(
+  candidate: CurrentMeetingCandidate | null,
+  events: CalendarEvent[]
+): RecordingSelectionContext {
+  if (!candidate) {
+    return {
+      eventId: null,
+      recurringEventId: null,
+      providerHint: null,
+      calendarLink: 'none',
+      eventChoice: 'user_picked'
+    }
+  }
+  return contextForEvent(candidate.id, candidate.meetingUrl, events, 'user_picked')
+}
+
 export function buildAutoRecordSelectionContext(
   payload: DetectionAutoRecordPayload
 ): RecordingSelectionContext {
   return {
     eventId: payload.eventId,
     recurringEventId: payload.recurringEventId,
-    providerHint: payload.providerId
+    providerHint: payload.providerId,
+    ...(payload.calendarLink && payload.calendarLink !== 'unknown'
+      ? { calendarLink: payload.calendarLink }
+      : {}),
+    ...(payload.eventChoice ? { eventChoice: payload.eventChoice } : {})
   }
 }
 
@@ -302,7 +415,9 @@ export function buildRecordingTrackingContext(
       ? (selectionContext?.providerHint ?? inferProviderHintFromSourceName(trackedSource.name))
       : null,
     recordingIntent,
-    selectionEventId: selectionContext?.eventId ?? null
+    selectionEventId: selectionContext?.eventId ?? null,
+    ...(selectionContext?.calendarLink ? { calendarLink: selectionContext.calendarLink } : {}),
+    ...(selectionContext?.eventChoice ? { eventChoice: selectionContext.eventChoice } : {})
   }
 }
 
@@ -444,7 +559,8 @@ function matchesProviderHint(name: string, providerHint: string): boolean {
   }
 }
 
-function inferProviderHintFromSourceName(name: string): string | null {
+/** The meeting app a window name belongs to (the manual chooser's window hint), or null. */
+export function inferProviderHintFromSourceName(name: string): string | null {
   if (matchesProviderHint(name, 'zoom')) return 'zoom'
   if (matchesProviderHint(name, 'teams')) return 'teams'
   if (matchesProviderHint(name, 'google_meet')) return 'google_meet'
@@ -453,6 +569,40 @@ function inferProviderHintFromSourceName(name: string): string | null {
   if (matchesProviderHint(name, 'discord')) return 'discord'
 
   return null
+}
+
+/**
+ * The one meeting app evident from the open windows, ignoring idle app home windows (e.g. "Zoom
+ * Workplace"). Null when no window, or more than one app, remains.
+ */
+export function inferMeetingAppHintFromSources(sources: RecordingSource[]): {
+  appId: string | null
+  distinctApps: number
+  windowsConsidered: number
+} {
+  const apps = new Set<string>()
+  let windowsConsidered = 0
+  for (const source of sources) {
+    if (source.id.startsWith('screen:')) continue
+    if (isGenericAppWindowName(source.name)) continue
+    // Only real meeting windows count: a title that merely contains an app word (a Notion page
+    // "Teams roadmap", a Slack channel view) must not add an app or invent one.
+    if (!isMeetingPatternMatch(source.name)) continue
+    const slackKind = getSlackWindowKind(source.name)
+    if (slackKind === 'main' || slackKind === 'preview') continue
+    windowsConsidered++
+    const app = inferProviderHintFromSourceName(source.name)
+    if (app) apps.add(app)
+  }
+  return {
+    appId: apps.size === 1 ? [...apps][0] : null,
+    distinctApps: apps.size,
+    windowsConsidered
+  }
+}
+
+function isGenericAppWindowName(name: string): boolean {
+  return GENERIC_PROVIDER_WINDOW_NAMES.has(normalizeWindowName(name).replace(/\u200b/g, ''))
 }
 
 function normalizeWindowName(name: string): string {

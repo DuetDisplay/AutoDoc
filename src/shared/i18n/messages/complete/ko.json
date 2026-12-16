@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "왜 시간이 더 걸리나요?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc은 보통 컴퓨터의 그래픽 칩을 사용해 빠르게 받아쓰기를 합니다. 이번에는 사용 가능한 메모리가 부족하거나 그래픽 칩이 응답하지 않아 이 녹음에는 메인 프로세서로 전환했습니다. 받아쓰기 내용은 동일하게 완전하며, 시간만 더 걸립니다. 다음에는 다른 앱을 닫으면 도움이 될 수 있습니다. 다음 녹음에서는 다시 더 빠른 방법을 시도합니다.",
   "recording.startedNoticeBody": "AI 노트를 시작했습니다. 이 회의를 녹음하고 있습니다.",
+  "recording.whichMeetingTitle": "어떤 회의인가요?",
+  "recording.whichMeetingBody": "하나를 선택하면 AI 노트가 시작됩니다.",
+  "recording.noneOfTheseMeetings": "해당 없음",
+  "recording.meetingChoicesLabel": "진행 중인 회의",
   "recording.chooseMeetingWindowSubtitle": "이 회의의 창을 선택하여 AI 노트를 시작하세요.",
   "ui.new": "새로운 기능",
   "ui.noNotesFoundRetry": "노트를 찾을 수 없음 — 재시도",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "이제 {count}개 언어로 녹취록과 회의록을 작성할 수 있습니다!",
   "announcement.meetingLanguageDescription": "회의에서 사용하는 언어를 선택하세요. 새 녹취록과 회의록은 이 언어로 작성됩니다.",
   "askAi.indexingPreparingAnnouncement": "AI에게 묻기를 위해 회의를 준비하고 있습니다.",
-  "askAi.indexingPausedAnnouncement": "회의를 녹음하거나 노트를 작성하는 동안 AI에게 묻기 준비가 일시 중지되었습니다."
+  "askAi.indexingPausedAnnouncement": "회의를 녹음하거나 노트를 작성하는 동안 AI에게 묻기 준비가 일시 중지되었습니다.",
+  "upcoming.localOutlookNotReady": "Outlook(클래식)이 열려 있지만 아직 준비되지 않았습니다. Outlook 창을 한 번 클릭한 다음 다시 시도하세요.",
+  "settings.macosCalendarAccount": "macOS 캘린더(로컬)",
+  "settings.syncReconnectRequiredMacos": "캘린더 접근이 꺼져 있습니다. 시스템 설정 › 개인정보 보호 및 보안 › 캘린더에서 AutoDoc을 허용하면 동기화가 다시 시작됩니다.",
+  "settings.openPrivacySettings": "개인정보 보호 설정 열기",
+  "upcoming.connectMacosCalendar": "macOS 캘린더(로컬) 연결",
+  "upcoming.macosCalendar": "macOS 캘린더(로컬)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc에서 캘린더에 접근해야 합니다. 시스템 설정에서 허용한 다음 다시 시도하세요.",
+  "upcoming.macosCalendarNotAnswered": "캘린더 접근 요청에 응답하지 않았습니다. 다시 연결해 보세요."
 }

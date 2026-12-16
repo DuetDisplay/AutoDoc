@@ -21,6 +21,8 @@ import {
 import { encryptJSON, decryptJSON, isEncrypted } from './crypto'
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
 import { isMeetingDirMissing } from './meeting-dir'
+import { isShuttingDown } from './shutdown-state'
+import { isOllamaStartCancelledError } from './ollama-start-cancelled'
 import { readMetadata } from './calendar-matcher'
 import {
   activeMeetingLanguage,
@@ -339,6 +341,11 @@ export class SegmentationService {
     if (this.queue.includes(meetingId)) {
       return 'queued'
     }
+    return this.getStatusOnDisk(meetingId)
+  }
+
+  /** The status the meeting's files say, ignoring any job that is queued or running for it. */
+  private async getStatusOnDisk(meetingId: string): Promise<SegmentationStatus> {
     const meetingDir = join(this.recordingsBaseDir, meetingId)
     const segmentsPath = join(meetingDir, 'segments.json')
     const errorPath = join(meetingDir, 'segments.error')
@@ -476,7 +483,26 @@ export class SegmentationService {
       await this.processJob(meetingId)
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err))
-      if (error.message !== 'SEGMENTATION_PREEMPTED') {
+      if (error.message === 'SEGMENTATION_PREEMPTED') {
+        // Preempted by an interactive request; it is re-queued below.
+      } else if (isShuttingDown() || isOllamaStartCancelledError(error)) {
+        // Quit (or a stop) killed Ollama under this job. That is not a notes failure: write no
+        // segments.error, so the transcript without notes is picked up again by a pending scan.
+        const shuttingDown = isShuttingDown()
+        logAutodocEvent({
+          area: 'segmentation',
+          message: shuttingDown
+            ? 'notes job interrupted by shutdown; left pending'
+            : 'notes job interrupted by ollama stop; left pending',
+          meetingId
+        })
+        // Not re-queued: waiting for readiness rejects at once while Ollama is stopped, so a
+        // retry here would spin. Show the status on disk (a regenerate keeps its existing
+        // notes). The next pending scan resumes the job only if the files say it is pending; if
+        // they say complete, or failed beyond its retries, the request is dropped and the user
+        // must ask again.
+        if (!shuttingDown) await this.broadcastInterruptedStatus(meetingId)
+      } else {
         await this.markFailed(meetingId, error, dirSnapshot)
       }
     } finally {
@@ -1521,6 +1547,20 @@ export class SegmentationService {
     })
   }
 
+  /** Restates the on-disk status without implying that any notes work ran. */
+  private async broadcastInterruptedStatus(meetingId: string): Promise<void> {
+    const status = await this.getStatusOnDisk(meetingId)
+    const error =
+      status === 'failed' || status === 'no-notes'
+        ? await this.readErrorFile(join(this.recordingsBaseDir, meetingId, 'segments.error'))
+        : null
+    this.broadcastStatus(meetingId, status, undefined, error?.errorCode, {
+      userReason: error?.userReason,
+      memoryFailure: error ? memoryFailureFromError(error.error) : undefined,
+      interrupted: true
+    })
+  }
+
   private async readErrorFile(errorPath: string): Promise<PersistedSegmentationError | null> {
     try {
       const raw = await readFile(errorPath, 'utf-8')
@@ -1638,6 +1678,7 @@ export class SegmentationService {
       memoryFailure?: MemoryFailure
       notesLayout?: 'v1' | 'v2'
       groupingFallback?: boolean
+      interrupted?: true
     }
   ): void {
     if (status !== 'segmenting' && this.activeJobId === meetingId) {
@@ -1660,7 +1701,8 @@ export class SegmentationService {
       userReason: extras?.userReason,
       memoryFailure: status === 'failed' ? extras?.memoryFailure : undefined,
       notesLayout: extras?.notesLayout,
-      groupingFallback: extras?.groupingFallback
+      groupingFallback: extras?.groupingFallback,
+      interrupted: extras?.interrupted
     }
     for (const win of windows) {
       win.webContents.send('segmentation:status-changed', payload)

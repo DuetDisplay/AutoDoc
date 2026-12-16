@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Чому це триває довше?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "Зазвичай AutoDoc використовує графічний чип вашого комп’ютера для швидкої розшифровки. Цього разу не вийшло: комп’ютеру бракувало вільної пам’яті або графічний чип перестав відповідати. Тому для цього запису AutoDoc перейшов на основний процесор. Розшифровка буде такою ж повною, просто триватиме довше. Наступного разу може допомогти закриття інших програм. Наступний запис знову спробує швидший спосіб.",
   "recording.startedNoticeBody": "Нотатки ШІ запущено. Ця зустріч записується.",
+  "recording.whichMeetingTitle": "Яка це зустріч?",
+  "recording.whichMeetingBody": "Виберіть одну, щоб запустити нотатки ШІ.",
+  "recording.noneOfTheseMeetings": "Жодна з цих",
+  "recording.meetingChoicesLabel": "Поточні зустрічі",
   "recording.chooseMeetingWindowSubtitle": "Виберіть вікно цієї зустрічі, щоб запустити нотатки ШІ.",
   "ui.new": "Нове",
   "ui.noNotesFoundRetry": "Нотатки не знайдено — спробувати ще раз",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Розшифровки та нотатки тепер доступні {count} мовами!",
   "announcement.meetingLanguageDescription": "Виберіть мову, якою розмовляють на ваших зустрічах. Нові розшифровки та нотатки будуть цією мовою.",
   "askAi.indexingPreparingAnnouncement": "Підготовка зустрічей для функції «Запитати ШІ».",
-  "askAi.indexingPausedAnnouncement": "Підготовку для «Запитати ШІ» призупинено, поки записується зустріч або створюються нотатки."
+  "askAi.indexingPausedAnnouncement": "Підготовку для «Запитати ШІ» призупинено, поки записується зустріч або створюються нотатки.",
+  "upcoming.localOutlookNotReady": "Outlook (класичний) відкрито, але він ще не готовий. Клацніть один раз у вікні Outlook і повторіть спробу.",
+  "settings.macosCalendarAccount": "Календар macOS (локальний)",
+  "settings.syncReconnectRequiredMacos": "Доступ до календарів вимкнено. Дозвольте AutoDoc доступ у розділі Системні параметри › Конфіденційність і безпека › Календарі, і синхронізація відновиться.",
+  "settings.openPrivacySettings": "Відкрити параметри конфіденційності",
+  "upcoming.connectMacosCalendar": "Підключити Календар macOS (локальний)",
+  "upcoming.macosCalendar": "Календар macOS (локальний)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc потрібен доступ до ваших календарів. Дозвольте його в Системних параметрах і повторіть спробу.",
+  "upcoming.macosCalendarNotAnswered": "Запит на доступ до календарів залишився без відповіді. Спробуйте підключитися ще раз."
 }

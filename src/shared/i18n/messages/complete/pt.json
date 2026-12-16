@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Porque está a demorar mais?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "O AutoDoc normalmente usa o chip gráfico do seu computador para transcrever rapidamente. Desta vez não foi possível: o computador tinha pouca memória livre ou o chip gráfico deixou de responder. Por isso, o AutoDoc passou para o processador principal nesta gravação. A transcrição será igualmente completa; apenas demora mais. Fechar outras aplicações pode ajudar da próxima vez. A sua próxima gravação voltará a tentar o método mais rápido.",
   "recording.startedNoticeBody": "As notas de IA foram iniciadas. Esta reunião está a ser gravada.",
+  "recording.whichMeetingTitle": "Que reunião é esta?",
+  "recording.whichMeetingBody": "Escolha uma para iniciar as notas de IA.",
+  "recording.noneOfTheseMeetings": "Nenhuma destas",
+  "recording.meetingChoicesLabel": "Reuniões em curso",
   "recording.chooseMeetingWindowSubtitle": "Escolha a janela desta reunião para iniciar as notas de IA.",
   "ui.new": "Novo",
   "ui.noNotesFoundRetry": "Nenhuma nota encontrada — Tentar novamente",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "As transcrições e as notas estão agora disponíveis em {count} idiomas!",
   "announcement.meetingLanguageDescription": "Escolha o idioma falado nas suas reuniões. As novas transcrições e notas vão usar este idioma.",
   "askAi.indexingPreparingAnnouncement": "A preparar as suas reuniões para Perguntar à IA.",
-  "askAi.indexingPausedAnnouncement": "A preparação para Perguntar à IA está em pausa enquanto uma reunião é gravada ou as notas são criadas."
+  "askAi.indexingPausedAnnouncement": "A preparação para Perguntar à IA está em pausa enquanto uma reunião é gravada ou as notas são criadas.",
+  "upcoming.localOutlookNotReady": "O Outlook (clássico) está aberto, mas não está pronto. Clique uma vez na janela do Outlook e tente novamente.",
+  "settings.macosCalendarAccount": "Calendário do macOS (local)",
+  "settings.syncReconnectRequiredMacos": "O acesso aos calendários está desativado. Permita o acesso ao AutoDoc em Definições do Sistema › Privacidade e Segurança › Calendários e a sincronização será retomada.",
+  "settings.openPrivacySettings": "Abrir definições de privacidade",
+  "upcoming.connectMacosCalendar": "Ligar Calendário do macOS (local)",
+  "upcoming.macosCalendar": "Calendário do macOS (local)",
+  "upcoming.macosCalendarPermissionDenied": "O AutoDoc precisa de acesso aos seus calendários. Permita-o em Definições do Sistema e tente novamente.",
+  "upcoming.macosCalendarNotAnswered": "O pedido de acesso aos calendários não foi respondido. Tente ligar novamente."
 }

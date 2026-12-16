@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Γιατί διαρκεί περισσότερο;",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "Το AutoDoc συνήθως χρησιμοποιεί το τσιπ γραφικών του υπολογιστή σας για γρήγορη απομαγνητοφώνηση. Αυτή τη φορά δεν μπόρεσε: ο υπολογιστής σας είχε λίγη ελεύθερη μνήμη ή το τσιπ γραφικών σταμάτησε να ανταποκρίνεται. Έτσι το AutoDoc πέρασε στον κύριο επεξεργαστή για αυτή την εγγραφή. Η απομαγνητοφώνηση θα είναι εξίσου πλήρης, απλώς θα πάρει περισσότερο χρόνο. Το κλείσιμο άλλων εφαρμογών μπορεί να βοηθήσει την επόμενη φορά. Η επόμενη εγγραφή θα δοκιμάσει ξανά τον γρηγορότερο τρόπο.",
   "recording.startedNoticeBody": "Οι σημειώσεις AI ξεκίνησαν. Αυτή η σύσκεψη καταγράφεται.",
+  "recording.whichMeetingTitle": "Ποια σύσκεψη είναι αυτή;",
+  "recording.whichMeetingBody": "Επιλέξτε μία για να ξεκινήσουν οι σημειώσεις AI.",
+  "recording.noneOfTheseMeetings": "Καμία από αυτές",
+  "recording.meetingChoicesLabel": "Συσκέψεις σε εξέλιξη",
   "recording.chooseMeetingWindowSubtitle": "Επιλέξτε το παράθυρο αυτής της σύσκεψης για να ξεκινήσουν οι σημειώσεις AI.",
   "ui.new": "Νέο",
   "ui.noNotesFoundRetry": "Δεν βρέθηκαν σημειώσεις — επανάληψη",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Οι απομαγνητοφωνήσεις και οι σημειώσεις υποστηρίζουν πλέον {count} γλώσσες!",
   "announcement.meetingLanguageDescription": "Επιλέξτε τη γλώσσα που χρησιμοποιείται στις συναντήσεις σας. Οι νέες απομαγνητοφωνήσεις και σημειώσεις θα είναι σε αυτή τη γλώσσα.",
   "askAi.indexingPreparingAnnouncement": "Προετοιμασία των συσκέψεών σας για το Ρωτήστε το AI.",
-  "askAi.indexingPausedAnnouncement": "Η προετοιμασία για το Ρωτήστε το AI έχει παύσει όσο γίνεται εγγραφή σύσκεψης ή δημιουργούνται σημειώσεις."
+  "askAi.indexingPausedAnnouncement": "Η προετοιμασία για το Ρωτήστε το AI έχει παύσει όσο γίνεται εγγραφή σύσκεψης ή δημιουργούνται σημειώσεις.",
+  "upcoming.localOutlookNotReady": "Το Outlook (κλασικό) είναι ανοιχτό, αλλά δεν είναι έτοιμο. Κάντε μία φορά κλικ στο παράθυρο του Outlook και δοκιμάστε ξανά.",
+  "settings.macosCalendarAccount": "Ημερολόγιο macOS (τοπικό)",
+  "settings.syncReconnectRequiredMacos": "Η πρόσβαση στα ημερολόγια είναι απενεργοποιημένη. Επιτρέψτε την πρόσβαση στο AutoDoc στο Ρυθμίσεις συστήματος › Απόρρητο και ασφάλεια › Ημερολόγια και ο συγχρονισμός θα συνεχιστεί.",
+  "settings.openPrivacySettings": "Άνοιγμα ρυθμίσεων απορρήτου",
+  "upcoming.connectMacosCalendar": "Σύνδεση: Ημερολόγιο macOS (τοπικό)",
+  "upcoming.macosCalendar": "Ημερολόγιο macOS (τοπικό)",
+  "upcoming.macosCalendarPermissionDenied": "Το AutoDoc χρειάζεται πρόσβαση στα ημερολόγιά σας. Επιτρέψτε την στις Ρυθμίσεις συστήματος και δοκιμάστε ξανά.",
+  "upcoming.macosCalendarNotAnswered": "Το αίτημα πρόσβασης στα ημερολόγια δεν απαντήθηκε. Δοκιμάστε να συνδεθείτε ξανά."
 }

@@ -538,6 +538,10 @@ export const completeEn = {
   'ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT':
     "AutoDoc usually uses your computer's graphics chip to transcribe quickly. This time it couldn't: your computer was low on free memory, or the graphics chip stopped responding. So AutoDoc switched to the main processor for this recording. Your transcript will be just as complete; it just takes longer. Closing other apps can help next time. Your next recording will try the faster way again.",
   'recording.startedNoticeBody': 'AI notes started. This meeting is being recorded.',
+  'recording.whichMeetingTitle': 'Which meeting is this?',
+  'recording.whichMeetingBody': 'Choose one to start AI notes.',
+  'recording.noneOfTheseMeetings': 'None of these',
+  'recording.meetingChoicesLabel': 'Meetings in progress',
   'recording.chooseMeetingWindowSubtitle': 'Choose the window for this meeting to start AI notes.',
   'ui.new': 'New',
   'ui.noNotesFoundRetry': 'No notes found — Retry',
@@ -569,5 +573,17 @@ export const completeEn = {
   'announcement.done': 'Done',
   'announcement.meetingLanguageBody': 'Transcripts and notes now support {count} languages!',
   'announcement.meetingLanguageDescription':
-    'Choose the language spoken in your meetings. New transcripts and notes will use this language.'
+    'Choose the language spoken in your meetings. New transcripts and notes will use this language.',
+  'upcoming.localOutlookNotReady':
+    'Outlook (classic) is open but not ready. Click into the Outlook window once, then try again.',
+  'settings.macosCalendarAccount': 'macOS Calendar (local)',
+  'settings.syncReconnectRequiredMacos':
+    'Calendar access is off. Allow AutoDoc in System Settings › Privacy & Security › Calendars, and syncing resumes.',
+  'settings.openPrivacySettings': 'Open Privacy Settings',
+  'upcoming.connectMacosCalendar': 'Connect macOS Calendar (local)',
+  'upcoming.macosCalendar': 'macOS Calendar (local)',
+  'upcoming.macosCalendarPermissionDenied':
+    'AutoDoc needs access to your calendars. Allow it in System Settings, then try again.',
+  'upcoming.macosCalendarNotAnswered':
+    'The calendar access request wasn’t answered. Try connecting again.',
 } as const

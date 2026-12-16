@@ -19,8 +19,6 @@ export const ROUTES = {
 
 export const CALENDAR_SYNC_INTERVAL_MS = 5 * 60 * 1000 // 5 minutes
 
-export const GOOGLE_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.events.readonly']
-
 export const MEETING_URL_PATTERNS = [
   /zoom\.us\/j/i,
   /teams\.microsoft\.com\/l\/meetup-join/i,
@@ -61,6 +59,10 @@ export const MEETING_APP_PATTERNS = [
   { name: 'Webex', pattern: /webex/i },
   { name: 'Slack', pattern: /slack/i }
 ]
+
+// Native meeting-app call windows (not the idle home window). They outrank browser tabs whose
+// titles merely mention the app, e.g. "Post Attendee - Zoom - Microsoft Edge".
+export const NATIVE_CALL_WINDOW_PATTERNS = [/^zoom (meeting|webinar)\b/i]
 
 // Browser window names used as fallback when no meeting pattern matches
 export const BROWSER_PATTERNS = [

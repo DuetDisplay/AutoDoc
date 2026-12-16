@@ -1808,7 +1808,7 @@ export class TranscriptionService {
         const metadata = await readMetadata(meetingDir)
         if (metadata?.startedAt) {
           const events = await this.calendarManager.fetchAllRecentEvents(30)
-          const matched = matchCalendarEvent(events, metadata.startedAt)
+          const matched = matchCalendarEvent(events, metadata.startedAt, metadata.calendarEventId)
           if (matched) {
             suggestions = matched.attendees
           }

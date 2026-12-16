@@ -138,7 +138,9 @@ describe('Calendar sync hardening', () => {
 
     await expect(manager.fetchAllUpcomingEvents()).resolves.toEqual([])
 
-    expect(googleProvider.fetchUpcomingEvents).toHaveBeenCalledWith('google-account-1')
+    expect(googleProvider.fetchUpcomingEvents).toHaveBeenCalledWith('google-account-1', {
+      calendarIds: undefined
+    })
     expect(logAutodocFailure).not.toHaveBeenCalled()
   })
 

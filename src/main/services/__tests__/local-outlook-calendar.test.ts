@@ -1,5 +1,14 @@
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LocalOutlookCalendarProvider } from '../local-outlook-calendar'
+import { CalendarManager } from '../calendar-manager'
+import { SavedCalendarEventsStore } from '../calendar-saved-events'
+import { LocalOutlookCalendarProvider, parseOutlookRunningSeconds } from '../local-outlook-calendar'
+import {
+  OUTLOOK_NOT_READY_MESSAGE,
+  OUTLOOK_STARTING_MESSAGE
+} from '../../../shared/calendar-errors'
 import type { CalendarEvent } from '../../../shared/types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
@@ -31,7 +40,17 @@ vi.mock('../token-store', () => ({
   clearTokensForAccount: (accountId: string) => savedStore.delete(`tokens:${accountId}`)
 }))
 
-vi.mock('../autodoc-log', () => ({ logAutodocFailure: () => undefined }))
+vi.mock('../autodoc-log', () => ({
+  logAutodocFailure: () => undefined,
+  logAutodocEvent: () => undefined
+}))
+vi.mock('../crypto', () => ({
+  EncryptionKeyUnavailableError: class extends Error {},
+  encryptJSON: async () => undefined,
+  decryptJSON: async () => {
+    throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+  }
+}))
 vi.mock('../sentry-reporter', () => ({ captureMessage: () => undefined }))
 
 const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn() }))
@@ -248,112 +267,177 @@ describe('LocalOutlookCalendarProvider', () => {
     await expect(result).rejects.toBeInstanceOf(OutlookStartingError)
     await expect(result).rejects.toBeInstanceOf(OutlookNotRunningError)
     await expect(result).rejects.toThrow(
-      'Classic Outlook is still starting. Wait a minute or two, then try again.'
+      'Outlook (classic) is still starting. Wait a minute or two, then try again.'
     )
   })
 
-  describe('last known events while Outlook is closed', () => {
-    const appointment = (id: string, startH: number, endH: number) => ({
-      EntryID: id,
-      Subject: id,
-      Start: iso(startH),
-      End: iso(endH),
-      AllDayEvent: false,
-      Attendees: null,
-      GlobalAppointmentID: id,
-      AppointmentRecurrenceState: 0,
-      JoinUrl: null
+  describe('how long the Outlook window has existed', () => {
+    it.each([
+      ['OUTLOOK_STARTING_ERROR:75\r\n', 75],
+      ['OUTLOOK_STARTING_ERROR:0', 0],
+      ['OUTLOOK_STARTING_ERROR\r\n', undefined],
+      ['OUTLOOK_STARTING_ERROR:abc', undefined],
+      ['OUTLOOK_STARTING_ERROR:-5', undefined],
+      ['OUTLOOK_STARTING_ERROR:12abc', undefined],
+      ['OUTLOOK_STARTING_ERROR:99999999999999999999', undefined],
+      [null, undefined]
+    ])('parses %j as %s', (detail, expected) => {
+      expect(parseOutlookRunningSeconds(detail)).toBe(expected)
     })
+
+    it('connect carries the age on the starting error', async () => {
+      usePlatform('win32')
+      respondWithStderr('OUTLOOK_STARTING_ERROR:75\r\n')
+      await expect(new LocalOutlookCalendarProvider().connect()).rejects.toMatchObject({
+        outlookRunningSeconds: 75
+      })
+    })
+
+    it('connect tells an Outlook open for over a minute to be clicked into', async () => {
+      usePlatform('win32')
+      respondWithStderr('OUTLOOK_STARTING_ERROR:61\r\n')
+      await expect(new LocalOutlookCalendarProvider().connect()).rejects.toThrow(
+        OUTLOOK_NOT_READY_MESSAGE
+      )
+    })
+
+    it.each([
+      'OUTLOOK_STARTING_ERROR:60\r\n',
+      'OUTLOOK_STARTING_ERROR:5\r\n',
+      'OUTLOOK_STARTING_ERROR\r\n',
+      'OUTLOOK_STARTING_ERROR:x\r\n'
+    ])('connect keeps the starting message for %j', async (stderr) => {
+      usePlatform('win32')
+      respondWithStderr(stderr)
+      await expect(new LocalOutlookCalendarProvider().connect()).rejects.toThrow(
+        OUTLOOK_STARTING_MESSAGE
+      )
+    })
+
+    it('a calendar read carries the age, or none when it is missing or garbage', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      const read = async (stderr: string): Promise<unknown> => {
+        respondWithStderr(stderr)
+        return provider.fetchUpcomingEvents(account.id).catch((e: OutlookStartingError) => e)
+      }
+
+      expect(await read('OUTLOOK_STARTING_ERROR:300\r\n')).toMatchObject({
+        outlookRunningSeconds: 300
+      })
+      expect(await read('OUTLOOK_STARTING_ERROR\r\n')).toHaveProperty(
+        'outlookRunningSeconds',
+        undefined
+      )
+      expect(await read('OUTLOOK_STARTING_ERROR:oops\r\n')).toHaveProperty(
+        'outlookRunningSeconds',
+        undefined
+      )
+    })
+
+    it('the scripts report the earliest StartTime and still never start Outlook', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      const accountScript = lastSpawnedScript().script
+      respondToEventsWith({ Events: [], Truncated: false })
+      await provider.fetchUpcomingEvents(account.id)
+      const eventsScript = lastSpawnedScript().script
+      expect(eventsScript).not.toBe(accountScript)
+      for (const script of [accountScript, eventsScript]) {
+        expect(script).toContain('$_.StartTime')
+        expect(script).toContain("$env:AUTODOC_OUTLOOK_STARTING_ERROR + ':' + $age")
+        expectAttachOnly(script)
+      }
+    })
+  })
+
+  describe('while Outlook is closed', () => {
     const NOT_RUNNING = 'OUTLOOK_NOT_RUNNING_ERROR\r\n'
 
-    async function connectAndFetch(provider: LocalOutlookCalendarProvider) {
+    async function connectedProvider() {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
       respondToAccountWith(ACCOUNT_JSON)
       const account = await provider.connect()
-      respondToEventsWith({
-        Events: [appointment('AAA111', 1, 2), appointment('BBB222', 5, 6)],
-        Truncated: false
-      })
-      const fresh = await provider.fetchUpcomingEvents(account.id)
-      expect(fresh).toHaveLength(2)
-      return account
+      return { provider, account }
     }
 
-    it('serves cached events that have not ended when Outlook is not running', async () => {
-      usePlatform('win32')
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      const provider = new LocalOutlookCalendarProvider()
-      const account = await connectAndFetch(provider)
+    it('asks the manager to save its reads, and keeps no cache of its own', async () => {
+      const { provider, account } = await connectedProvider()
+      expect(provider.persistsLastGood).toBe(true)
 
-      vi.setSystemTime(NOW + 3 * 60 * 60 * 1000)
-      respondWithStderr(NOT_RUNNING)
-      const events = await provider.fetchUpcomingEvents(account.id)
+      respondToEventsWith({
+        Events: [
+          {
+            EntryID: 'AAA111',
+            Subject: 'Planning',
+            Start: iso(1),
+            End: iso(2),
+            AllDayEvent: false,
+            Attendees: null,
+            GlobalAppointmentID: 'AAA111',
+            AppointmentRecurrenceState: 0,
+            JoinUrl: null
+          }
+        ],
+        Truncated: false
+      })
+      await expect(provider.fetchUpcomingEvents(account.id)).resolves.toHaveLength(1)
 
-      expect(events.map((e) => e.externalId)).toEqual(['bbb222'])
-      expect(warn).toHaveBeenCalled()
-      warn.mockRestore()
-    })
-
-    it('serves cached events when Outlook is still starting', async () => {
-      usePlatform('win32')
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      const provider = new LocalOutlookCalendarProvider()
-      const account = await connectAndFetch(provider)
-
-      vi.setSystemTime(NOW + 3 * 60 * 60 * 1000)
-      respondWithStderr('OUTLOOK_STARTING_ERROR\r\n')
-      const events = await provider.fetchUpcomingEvents(account.id)
-
-      expect(events.map((e) => e.externalId)).toEqual(['bbb222'])
-      warn.mockRestore()
-    })
-
-    it('rejects when Outlook is not running and nothing was fetched before', async () => {
-      usePlatform('win32')
-      const provider = new LocalOutlookCalendarProvider()
-      respondToAccountWith(ACCOUNT_JSON)
-      const account = await provider.connect()
+      // The failure must reach the manager, which decides what to show and says it is old.
       respondWithStderr(NOT_RUNNING)
       await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
         OutlookNotRunningError
       )
     })
 
-    it('does not serve stale events after disconnect and reconnect', async () => {
-      usePlatform('win32')
-      const provider = new LocalOutlookCalendarProvider()
-      const first = await connectAndFetch(provider)
-      await provider.disconnect(first.id)
-      provider.restoreAccount(first.id, 'user@corp.example')
-      respondWithStderr(NOT_RUNNING)
-      await expect(provider.fetchUpcomingEvents(first.id)).rejects.toBeInstanceOf(
-        OutlookNotRunningError
+    it('reports Outlook still starting as a not-running error, with no events', async () => {
+      const { provider, account } = await connectedProvider()
+      respondWithStderr('OUTLOOK_STARTING_ERROR\r\n')
+      await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
+        OutlookStartingError
       )
     })
 
-    it('does not serve the cache for fetchRecentEvents', async () => {
-      usePlatform('win32')
-      const provider = new LocalOutlookCalendarProvider()
-      const account = await connectAndFetch(provider)
+    it('rejects when Outlook is not running and nothing was fetched before', async () => {
+      const { provider, account } = await connectedProvider()
       respondWithStderr(NOT_RUNNING)
-      await expect(provider.fetchRecentEvents(account.id)).rejects.toBeInstanceOf(
+      await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
         OutlookNotRunningError
       )
     })
 
     it('does not serve the cache on an account mismatch', async () => {
-      usePlatform('win32')
-      const provider = new LocalOutlookCalendarProvider()
-      const account = await connectAndFetch(provider)
+      const { provider, account } = await connectedProvider()
       respondWithStderr('ACCOUNT_MISMATCH_ERROR\r\n')
       await expect(provider.fetchUpcomingEvents(account.id)).rejects.toBeInstanceOf(
         ReconnectRequiredCalendarAuthError
       )
     })
 
-    it('does not serve the cache for generic transient failures', async () => {
-      usePlatform('win32')
-      const provider = new LocalOutlookCalendarProvider()
-      const account = await connectAndFetch(provider)
+    it.each(['null', '', 'not json', '42', '[]'])(
+      'treats events output %j as a temporary failure, not a crash',
+      async (stdout) => {
+        const { provider, account } = await connectedProvider()
+        responses.push({
+          matches: (file, args) => file === 'powershell.exe' && args.includes('-EncodedCommand'),
+          stdout
+        })
+
+        const result = provider.fetchUpcomingEvents(account.id)
+
+        await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
+        await expect(result).rejects.not.toBeInstanceOf(TypeError)
+        await expect(result).rejects.not.toBeInstanceOf(OutlookNotRunningError)
+      }
+    )
+
+    it('reports generic transient failures apart from Outlook being closed', async () => {
+      const { provider, account } = await connectedProvider()
       respondWithStderr('COM exploded\r\n')
       const result = provider.fetchUpcomingEvents(account.id)
       await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
@@ -367,6 +451,17 @@ describe('LocalOutlookCalendarProvider', () => {
 
     const provider = new LocalOutlookCalendarProvider()
     await expect(provider.connect()).rejects.toThrow(/Could not read the local Outlook profile/)
+  })
+
+  it('treats a null profile read as a temporary failure, not a crash', async () => {
+    usePlatform('win32')
+    respondToAccountWith('null')
+
+    const provider = new LocalOutlookCalendarProvider()
+    const result = provider.connect()
+
+    await expect(result).rejects.toBeInstanceOf(CalendarTransientError)
+    await expect(result).rejects.toThrow(/Could not read the local Outlook profile/)
   })
 
   it('rejects connection on non-Windows platforms', async () => {
@@ -545,19 +640,128 @@ describe('LocalOutlookCalendarProvider', () => {
     expect(script.split(".TrimEnd('.'")).toHaveLength(3)
   })
 
+  describe('what an appointment says about the user', () => {
+    function comAppointment(extra: Record<string, unknown> = {}): Record<string, unknown> {
+      return {
+        EntryID: 'AABBCC',
+        Subject: 'Roadmap Sync',
+        Start: iso(2),
+        End: iso(3),
+        AllDayEvent: false,
+        Attendees: null,
+        GlobalAppointmentID: '040000008200E000',
+        AppointmentRecurrenceState: 0,
+        JoinUrl: null,
+        ...extra
+      }
+    }
+
+    async function read(appointments: Record<string, unknown>[]): Promise<CalendarEvent[]> {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      respondToEventsWith({
+        Events: appointments.map((appointment, index) => ({
+          ...appointment,
+          EntryID: `AA${index}`
+        })),
+        Truncated: false
+      })
+      return provider.fetchUpcomingEvents(account.id)
+    }
+
+    it('reads ResponseStatus and MeetingStatus, each in its own try, and returns them', async () => {
+      usePlatform('win32')
+      const provider = new LocalOutlookCalendarProvider()
+      respondToAccountWith(ACCOUNT_JSON)
+      const account = await provider.connect()
+      respondToEventsWith({ Events: [], Truncated: false })
+      await provider.fetchUpcomingEvents(account.id)
+      const { script, env } = lastSpawnedScript()
+      expectEnvContract(script, env)
+      expect(script).toContain(
+        'try { $responseStatus = [int]$appt.ResponseStatus } catch { $responseStatus = $null }'
+      )
+      expect(script).toContain(
+        'try { $meetingStatus = [int]$appt.MeetingStatus } catch { $meetingStatus = $null }'
+      )
+      expect(script).toContain('ResponseStatus = $responseStatus;')
+      expect(script).toContain('MeetingStatus = $meetingStatus;')
+      // Both reads sit before the item is added, inside the per-item try.
+      const addIdx = script.indexOf('$events.Add(')
+      expect(script.indexOf('$responseStatus = [int]')).toBeLessThan(addIdx)
+      expect(script.indexOf('$meetingStatus = [int]')).toBeLessThan(addIdx)
+      expectAttachOnly(script)
+    })
+
+    it.each([
+      [2, 'tentative'],
+      [3, 'accepted'],
+      [4, 'declined'],
+      [5, 'needs-action'],
+      [0, 'unknown']
+    ])('maps a received meeting with ResponseStatus %i to %s', async (ResponseStatus, expected) => {
+      const [event] = await read([comAppointment({ ResponseStatus, MeetingStatus: 3 })])
+      expect(event.selfResponse).toBe(expected)
+      expect(event.isOrganizer).toBe(false)
+      expect(event.isCancelled).toBeUndefined()
+    })
+
+    it.each([0, 1])(
+      'reads MeetingStatus %i as the user\u2019s own accepted entry',
+      async (MeetingStatus) => {
+        const [event] = await read([comAppointment({ ResponseStatus: 0, MeetingStatus })])
+        expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+      }
+    )
+
+    it('reads ResponseStatus 1 (organized) as the user organizing, whatever MeetingStatus says', async () => {
+      const events = await read([
+        comAppointment({ ResponseStatus: 1, MeetingStatus: 1 }),
+        comAppointment({ ResponseStatus: 1, MeetingStatus: 3 }),
+        comAppointment({ ResponseStatus: 1, MeetingStatus: null })
+      ])
+      for (const event of events) {
+        expect(event).toMatchObject({ selfResponse: 'accepted', isOrganizer: true })
+      }
+    })
+
+    it.each([5, 7])('reads MeetingStatus %i as cancelled', async (MeetingStatus) => {
+      const [event] = await read([comAppointment({ ResponseStatus: 0, MeetingStatus })])
+      expect(event.isCancelled).toBe(true)
+    })
+
+    it('keeps the event and says nothing when either read failed or was missing', async () => {
+      const events = await read([
+        comAppointment({ ResponseStatus: null, MeetingStatus: 3 }),
+        comAppointment({ ResponseStatus: 3, MeetingStatus: null }),
+        comAppointment()
+      ])
+      expect(events).toHaveLength(3)
+      expect(events[0]).toMatchObject({ selfResponse: 'unknown', isOrganizer: false })
+      expect(events[1].selfResponse).toBe('accepted')
+      expect(events[1].isOrganizer).toBeUndefined()
+      expect(events[2].selfResponse).toBe('unknown')
+      expect(events[2].isOrganizer).toBeUndefined()
+      expect(events[2].isCancelled).toBeUndefined()
+    })
+  })
+
   it('survives an app restart without token-store entries', async () => {
     usePlatform('win32')
-    const { CalendarManager } = await import('../calendar-manager')
+    const cacheDir = mkdtempSync(join(tmpdir(), 'autodoc-outlook-restart-'))
+    const savedEvents = new SavedCalendarEventsStore(() => cacheDir)
 
     // First session: user connects the local Outlook account.
     respondToAccountWith(ACCOUNT_JSON)
-    const first = new CalendarManager()
+    const first = new CalendarManager({ savedEvents })
     await first.connect('local-outlook')
     expect(first.getAccounts().map((account) => account.provider)).toEqual(['local-outlook'])
 
     // Simulated restart: fresh manager, same persisted store, no tokens stored.
     respondToAccountWith(ACCOUNT_JSON)
-    const second = new CalendarManager()
+    const second = new CalendarManager({ savedEvents })
     const restored = await second.initialize()
     expect(restored.map((account) => account.provider)).toEqual(['local-outlook'])
     expect(restored[0].email).toBe('user@corp.example')
@@ -566,5 +770,7 @@ describe('LocalOutlookCalendarProvider', () => {
     // Events still fetch after the restart.
     respondToEventsWith({ Events: [], Truncated: false })
     await expect(second.fetchAllUpcomingEvents()).resolves.toEqual([])
+    await savedEvents.idle()
+    rmSync(cacheDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
 })

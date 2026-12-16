@@ -18,7 +18,9 @@ type RouteConfig = {
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
-const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/calendar.events.readonly email'
+// calendarlist.readonly lets the app list calendars so users can choose which ones AutoDoc reads.
+const GOOGLE_SCOPES =
+  'https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly email'
 const MICROSOFT_AUTH_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
 const MICROSOFT_TOKEN_URL = 'https://login.microsoftonline.com/common/oauth2/v2.0/token'
 const MICROSOFT_SCOPES = 'Calendars.Read User.Read offline_access'

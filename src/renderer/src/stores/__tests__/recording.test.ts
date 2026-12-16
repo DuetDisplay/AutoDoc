@@ -66,4 +66,37 @@ describe('useRecordingStore', () => {
     expect(useRecordingStore.getState().sources).toHaveLength(1)
     expect(useRecordingStore.getState().sources[0].name).toBe('Zoom')
   })
+
+  it('keeps the linked meeting title from main and clears it on reset', () => {
+    useRecordingStore.getState().setRecordingState({
+      isRecording: true,
+      meetingId: 'm1',
+      startedAt: Date.now(),
+      sourceId: 's1',
+      sourceName: 'Zoom Meeting',
+      calendarEventId: 'evt-1',
+      calendarTitle: 'Weekly Planning'
+    })
+    expect(useRecordingStore.getState().calendarTitle).toBe('Weekly Planning')
+
+    useRecordingStore.getState().reset()
+    expect(useRecordingStore.getState().calendarTitle).toBeNull()
+    expect(useRecordingStore.getState().calendarEventId).toBeNull()
+  })
+
+  it('drops an earlier meeting title when a state arrives without one', () => {
+    const base = {
+      isRecording: true,
+      meetingId: 'm1',
+      startedAt: Date.now(),
+      sourceId: 's1',
+      sourceName: 'Zoom Meeting'
+    }
+    useRecordingStore
+      .getState()
+      .setRecordingState({ ...base, calendarEventId: 'evt-1', calendarTitle: 'Weekly Planning' })
+    useRecordingStore.getState().setRecordingState({ ...base, meetingId: 'm2' })
+    expect(useRecordingStore.getState().calendarTitle).toBeNull()
+    expect(useRecordingStore.getState().calendarEventId).toBeUndefined()
+  })
 })

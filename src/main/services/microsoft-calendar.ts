@@ -8,7 +8,12 @@ import {
   clearTokensForAccount,
   hasTokensForAccount
 } from './token-store'
-import type { CalendarEvent, CalendarAccount, OAuthTokens } from '../../shared/types'
+import type {
+  CalendarEvent,
+  CalendarAccount,
+  CalendarSelfResponse,
+  OAuthTokens
+} from '../../shared/types'
 import type { CalendarProvider } from './calendar-types'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
@@ -57,6 +62,32 @@ interface GraphEvent {
   location?: { displayName?: string }
   body?: { content?: string }
   seriesMasterId?: string
+  responseStatus?: { response?: string | null }
+  isOrganizer?: boolean
+  isCancelled?: boolean
+  showAs?: string
+}
+
+/**
+ * The user's answer to an event on their own default calendar. The organizer's own response is
+ * `organizer` (or `none` on an event that is not a meeting); `none` on an invitation says nothing.
+ */
+function toGraphSelfResponse(event: GraphEvent): CalendarSelfResponse {
+  switch (event.responseStatus?.response) {
+    case 'organizer':
+    case 'accepted':
+      return 'accepted'
+    case 'tentativelyAccepted':
+      return 'tentative'
+    case 'notResponded':
+      return 'needs-action'
+    case 'declined':
+      return 'declined'
+    case 'none':
+      return event.isOrganizer === true ? 'accepted' : 'unknown'
+    default:
+      return 'unknown'
+  }
 }
 
 interface GraphEventsResponse {
@@ -90,6 +121,8 @@ export class MicrosoftCalendarProvider implements CalendarProvider {
     const authWorkerUrl = requireConfiguredAuthWorkerUrl()
     const authUrl = `${authWorkerUrl}/auth/microsoft?state=${encodeURIComponent(encodedState)}`
     const callbackPromise = this.waitForCallback(encodedState)
+    // A cancel during openExternal rejects this before the await below; the await still sees it.
+    callbackPromise.catch(() => {})
 
     await shell.openExternal(authUrl)
 
@@ -300,6 +333,8 @@ export class MicrosoftCalendarProvider implements CalendarProvider {
   }
 
   private mapEvent(accountId: string, event: GraphEvent): CalendarEvent {
+    const isOrganizer =
+      event.isOrganizer ?? (event.responseStatus?.response === 'organizer' ? true : undefined)
     return {
       id: `microsoft_${event.id}`,
       externalId: event.id,
@@ -313,7 +348,12 @@ export class MicrosoftCalendarProvider implements CalendarProvider {
       attendees: (event.attendees ?? []).map((a) => a.emailAddress?.address ?? '').filter(Boolean),
       meetingUrl: this.extractMeetingUrl(event),
       autoRecord: 'off' as const,
-      syncedAt: Date.now()
+      syncedAt: Date.now(),
+      selfResponse: toGraphSelfResponse(event),
+      ...(isOrganizer === undefined ? {} : { isOrganizer }),
+      ...(event.isCancelled === true ? { isCancelled: true } : {}),
+      // Out of office with nobody invited is the user's own block, not a meeting.
+      ...(event.showAs === 'oof' && (event.attendees ?? []).length === 0 ? { isBlock: true } : {})
     }
   }
 

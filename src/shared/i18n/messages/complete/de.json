@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Warum dauert das länger?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc nutzt normalerweise den Grafikchip Ihres Computers, um schnell zu transkribieren. Diesmal ging das nicht: Ihr Computer hatte zu wenig freien Speicher, oder der Grafikchip hat nicht mehr reagiert. Deshalb hat AutoDoc für diese Aufnahme auf den Hauptprozessor umgeschaltet. Ihr Transkript wird genauso vollständig, es dauert nur länger. Beim nächsten Mal kann es helfen, andere Apps zu schließen. Die nächste Aufnahme versucht es wieder auf dem schnelleren Weg.",
   "recording.startedNoticeBody": "KI-Notizen gestartet. Dieses Meeting wird aufgezeichnet.",
+  "recording.whichMeetingTitle": "Welches Meeting ist das?",
+  "recording.whichMeetingBody": "Wähle eines aus, um KI-Notizen zu starten.",
+  "recording.noneOfTheseMeetings": "Keines davon",
+  "recording.meetingChoicesLabel": "Laufende Meetings",
   "recording.chooseMeetingWindowSubtitle": "Wählen Sie das Fenster dieses Meetings, um KI-Notizen zu starten.",
   "ui.new": "Neu",
   "ui.noNotesFoundRetry": "Keine Notizen gefunden — Erneut versuchen",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Transkripte und Notizen unterstützen jetzt {count} Sprachen!",
   "announcement.meetingLanguageDescription": "Wählen Sie die Sprache, die in Ihren Besprechungen gesprochen wird. Neue Transkripte und Notizen werden in dieser Sprache erstellt.",
   "askAi.indexingPreparingAnnouncement": "Ihre Besprechungen werden für „KI fragen“ vorbereitet.",
-  "askAi.indexingPausedAnnouncement": "Die Vorbereitung für „KI fragen“ pausiert, während eine Besprechung aufgenommen wird oder Notizen erstellt werden."
+  "askAi.indexingPausedAnnouncement": "Die Vorbereitung für „KI fragen“ pausiert, während eine Besprechung aufgenommen wird oder Notizen erstellt werden.",
+  "upcoming.localOutlookNotReady": "Outlook (Classic) ist geöffnet, aber noch nicht bereit. Klicke einmal in das Outlook-Fenster und versuche es dann erneut.",
+  "settings.macosCalendarAccount": "macOS-Kalender (lokal)",
+  "settings.syncReconnectRequiredMacos": "Der Kalenderzugriff ist ausgeschaltet. Erlaube AutoDoc unter Systemeinstellungen › Datenschutz & Sicherheit › Kalender, dann wird die Synchronisierung fortgesetzt.",
+  "settings.openPrivacySettings": "Datenschutzeinstellungen öffnen",
+  "upcoming.connectMacosCalendar": "macOS-Kalender (lokal) verbinden",
+  "upcoming.macosCalendar": "macOS-Kalender (lokal)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc benötigt Zugriff auf deine Kalender. Erlaube ihn in den Systemeinstellungen und versuche es dann erneut.",
+  "upcoming.macosCalendarNotAnswered": "Die Anfrage für den Kalenderzugriff wurde nicht beantwortet. Versuche die Verbindung erneut."
 }

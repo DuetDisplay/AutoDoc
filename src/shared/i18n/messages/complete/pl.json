@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Dlaczego to trwa dłużej?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc zwykle używa układu graficznego komputera, aby szybko transkrybować. Tym razem to się nie udało: komputerowi brakowało wolnej pamięci albo układ graficzny przestał odpowiadać. Dlatego AutoDoc przełączył się dla tego nagrania na główny procesor. Transkrypcja będzie tak samo kompletna, tylko potrwa dłużej. Następnym razem może pomóc zamknięcie innych aplikacji. Kolejne nagranie znów spróbuje szybszej metody.",
   "recording.startedNoticeBody": "Notatki AI zostały uruchomione. To spotkanie jest nagrywane.",
+  "recording.whichMeetingTitle": "Które to spotkanie?",
+  "recording.whichMeetingBody": "Wybierz jedno, aby uruchomić notatki AI.",
+  "recording.noneOfTheseMeetings": "Żadne z tych",
+  "recording.meetingChoicesLabel": "Trwające spotkania",
   "recording.chooseMeetingWindowSubtitle": "Wybierz okno tego spotkania, aby uruchomić notatki AI.",
   "ui.new": "Nowość",
   "ui.noNotesFoundRetry": "Nie znaleziono notatek — Spróbuj ponownie",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Transkrypcje i notatki są teraz dostępne w {count} językach!",
   "announcement.meetingLanguageDescription": "Wybierz język używany podczas spotkań. Nowe transkrypcje i notatki będą tworzone w tym języku.",
   "askAi.indexingPreparingAnnouncement": "Przygotowywanie spotkań do funkcji Zapytaj AI.",
-  "askAi.indexingPausedAnnouncement": "Przygotowywanie do Zapytaj AI wstrzymano, gdy trwa nagrywanie spotkania lub tworzenie notatek."
+  "askAi.indexingPausedAnnouncement": "Przygotowywanie do Zapytaj AI wstrzymano, gdy trwa nagrywanie spotkania lub tworzenie notatek.",
+  "upcoming.localOutlookNotReady": "Outlook (klasyczny) jest otwarty, ale nie jest gotowy. Kliknij raz w oknie Outlook, a następnie spróbuj ponownie.",
+  "settings.macosCalendarAccount": "Kalendarz macOS (lokalny)",
+  "settings.syncReconnectRequiredMacos": "Dostęp do kalendarzy jest wyłączony. Zezwól AutoDoc na dostęp w Ustawienia systemowe › Prywatność i ochrona › Kalendarze, a synchronizacja zostanie wznowiona.",
+  "settings.openPrivacySettings": "Otwórz ustawienia prywatności",
+  "upcoming.connectMacosCalendar": "Połącz Kalendarz macOS (lokalny)",
+  "upcoming.macosCalendar": "Kalendarz macOS (lokalny)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc potrzebuje dostępu do Twoich kalendarzy. Zezwól na dostęp w Ustawieniach systemowych i spróbuj ponownie.",
+  "upcoming.macosCalendarNotAnswered": "Prośba o dostęp do kalendarzy pozostała bez odpowiedzi. Spróbuj połączyć ponownie."
 }

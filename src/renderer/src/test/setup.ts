@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom'
 import { resetAskAiAvailabilityForTests } from '../stores/ask-ai-availability'
+import { resetWhatsNewForTests } from '../stores/whats-new'
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -23,3 +24,5 @@ vi.stubGlobal('electronAPI', {
 
 // Ask AI is offered unless a test says otherwise; its own tests reset this to null or false.
 beforeEach(() => resetAskAiAvailabilityForTests(true))
+// Each test asks again what is new instead of inheriting the last test's answer.
+beforeEach(() => resetWhatsNewForTests())

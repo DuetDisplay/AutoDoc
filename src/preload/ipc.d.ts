@@ -18,7 +18,11 @@ import type {
   AnalyticsUpdateDownload,
   AutoRecordMode,
   CalendarAccount,
+  CalendarAccountStatus,
+  CalendarChoiceList,
   CalendarEvent,
+  CalendarProviderType,
+  LocalCalendarSources,
   RecordingEntry,
   RecordingSource,
   RecordingState,
@@ -50,7 +54,10 @@ import type {
   WhisperSetupStatus,
   AppRuntimeInfo,
   AppStorageInfo,
+  CurrentMeetingSelection,
   DetectionAutoRecordPayload,
+  MeetingPickedRequest,
+  MeetingPickedResult,
   DetectionAutoStopPayload,
   DetectionAutoStopCancelledPayload,
   TranscriptionStatusPayload,
@@ -61,6 +68,7 @@ import type {
   VideoStatus
 } from '../shared/types'
 import type { AppearanceMode } from '../shared/appearance'
+import type { WhatsNewPending, WhatsNewRelease, WhatsNewVisibleLabel } from '../shared/whats-new'
 import type {
   MeetingLanguageAvailability,
   MeetingLanguageCode,
@@ -131,6 +139,7 @@ export interface IpcSendEvents {
 
 export interface IpcInvokeEvents {
   'app:get-version': []
+  'app:time-zone-changed': [payload: { timeZone: string }]
   'app:get-speech-runtime-licenses': []
   'app:get-locale': []
   'prefs:get-ui-appearance-announcement-pending': []
@@ -167,6 +176,13 @@ export interface IpcInvokeEvents {
   'github-star:confirm': [reservationId: string]
   'github-star:cancel': [reservationId: string]
   'github-star:open': []
+  'whats-new:get-pending': []
+  'whats-new:get-all': []
+  'whats-new:mark-seen': []
+  'whats-new:get-labels': []
+  'whats-new:mark-label-seen': [itemId: string]
+  'whats-new:open-release-notes': [version?: string]
+  'whats-new:open-credit': [itemId: string]
   'feedback:observe-foreground': []
   'feedback:reserve-prompt': [surface: FeedbackPromptSurface]
   'feedback:confirm-prompt': [reservationId: string, surface: FeedbackPromptSurface]
@@ -174,21 +190,27 @@ export interface IpcInvokeEvents {
   'feedback:record-action': [impressionId: string, action: FeedbackPromptAction]
   'qa:feedback-prompt:get-state': []
   'qa:feedback-prompt:set-scenario': [scenario: FeedbackPromptQAScenario]
-  'calendar:get-local-outlook-availability': []
-  'calendar:connect': [providerType: 'google' | 'microsoft' | 'local-outlook']
+  'calendar:get-local-sources': []
+  'calendar:connect': [providerType: CalendarProviderType]
   'calendar:cancel-connect': []
+  'calendar:open-local-outlook': []
+  'calendar:local-outlook-available': []
+  'calendar:list-calendars': [accountId: string]
+  'calendar:set-selected-calendars': [accountId: string, calendarIds: string[]]
   'calendar:disconnect': [accountId: string]
   'calendar:get-accounts': []
   'calendar:get-events': []
+  'calendar:get-status': []
   'calendar:sync': []
   'calendar:set-auto-record': [
     eventId: string,
     recurringEventId: string | null,
     mode: AutoRecordMode
   ]
+  'calendar:set-preferred-series': [eventId: string, preferred: boolean]
   'permissions:check': []
   'permissions:request-microphone-access': []
-  'permissions:open-settings': [panel: 'screen' | 'microphone']
+  'permissions:open-settings': [panel: 'screen' | 'microphone' | 'calendars']
   'recording:list': []
   'recording:get-sources': []
   'recording:start': [
@@ -283,6 +305,9 @@ export interface IpcInvokeEvents {
   'detection:dismiss': []
   'detection:source-selection-required': [requestId: number]
   'detection:auto-record-started': [requestId: number]
+  /** `windowHint`: the meeting app the renderer read from the window it would record. */
+  'detection:current-meeting': [windowHint?: string | null]
+  'detection:meeting-picked': [request: MeetingPickedRequest]
   'speakers:get': [meetingId: string]
   'speakers:rename': [meetingId: string, speakerId: string, newLabel: string]
   'prefs:get-onboarding-complete': []
@@ -346,6 +371,7 @@ export interface IpcInvokeEvents {
 
 export interface IpcInvokeReturns {
   'app:get-version': string
+  'app:time-zone-changed': boolean
   'app:get-speech-runtime-licenses': SpeechLicenseNotice[]
   'app:get-locale': string
   'prefs:get-ui-appearance-announcement-pending': boolean
@@ -384,6 +410,13 @@ export interface IpcInvokeReturns {
   'github-star:confirm': boolean
   'github-star:cancel': void
   'github-star:open': boolean
+  'whats-new:get-pending': WhatsNewPending
+  'whats-new:get-all': WhatsNewRelease[]
+  'whats-new:mark-seen': void
+  'whats-new:get-labels': WhatsNewVisibleLabel[]
+  'whats-new:mark-label-seen': void
+  'whats-new:open-release-notes': boolean
+  'whats-new:open-credit': boolean
   'feedback:observe-foreground': void
   'feedback:reserve-prompt': FeedbackPromptReservationResponse
   'feedback:confirm-prompt': FeedbackPromptConfirmationResponse
@@ -393,12 +426,18 @@ export interface IpcInvokeReturns {
   'qa:feedback-prompt:set-scenario': FeedbackPromptQASnapshot | null
   'calendar:connect': CalendarAccount
   'calendar:cancel-connect': void
+  'calendar:open-local-outlook': { ok: boolean }
+  'calendar:local-outlook-available': { available: boolean }
+  'calendar:list-calendars': CalendarChoiceList
+  'calendar:set-selected-calendars': CalendarAccount
   'calendar:disconnect': void
   'calendar:get-accounts': CalendarAccount[]
   'calendar:get-events': CalendarEvent[]
+  'calendar:get-status': CalendarAccountStatus[]
   'calendar:sync': CalendarEvent[]
   'calendar:set-auto-record': void
-  'calendar:get-local-outlook-availability': LocalOutlookAvailability
+  'calendar:set-preferred-series': void
+  'calendar:get-local-sources': LocalCalendarSources
   'permissions:check': { screen: boolean; microphone: boolean }
   'permissions:request-microphone-access': boolean
   'permissions:open-settings': void
@@ -476,6 +515,8 @@ export interface IpcInvokeReturns {
   'detection:dismiss': void
   'detection:source-selection-required': void
   'detection:auto-record-started': void
+  'detection:current-meeting': CurrentMeetingSelection
+  'detection:meeting-picked': MeetingPickedResult
   'speakers:get': SpeakerMap
   'speakers:rename': void
   'prefs:get-onboarding-complete': boolean
@@ -534,6 +575,12 @@ export interface IpcOnEvents {
   'recording:status-changed': [state: RecordingState]
   'recording:entry-updated': [payload: { meetingId: string }]
   'calendar:events-updated': [events: CalendarEvent[]]
+  // Full list of per-account notices, sent whenever it changes. May arrive before or after the
+  // events it relates to; use `calendar:get-status` for the current list on mount.
+  'calendar:status-updated': [statuses: CalendarAccountStatus[]]
+  // Full account list, sent when an account changes without the user acting on it: it was marked
+  // as needing a reconnect, or resumed by itself when macOS Calendar access came back.
+  'calendar:accounts-updated': [accounts: CalendarAccount[]]
   'calendar:connection-changed': [connected: boolean]
   'transcription:status-changed': [payload: TranscriptionStatusPayload]
   'segmentation:status-changed': [payload: SegmentationStatusPayload]

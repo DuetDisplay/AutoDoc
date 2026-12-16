@@ -60,7 +60,7 @@ export function cancelAutoRecordWait(
         reason,
         attempt: wait.attempt,
         waitingForMeetingWindow: false,
-        eventId: wait.eventId
+        hasEventId: wait.eventId !== null
       }
     })
   }

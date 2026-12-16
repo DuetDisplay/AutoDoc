@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Miért tart tovább?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "Az AutoDoc általában a számítógép grafikus chipjét használja a gyors átíráshoz. Ezúttal nem sikerült: a számítógépen kevés volt a szabad memória, vagy a grafikus chip nem válaszolt. Ezért az AutoDoc ennél a felvételnél a fő processzorra váltott. Az átirat ugyanolyan teljes lesz, csak tovább tart. Legközelebb segíthet, ha bezár más alkalmazásokat. A következő felvétel újra megpróbálja a gyorsabb módot.",
   "recording.startedNoticeBody": "Az AI-jegyzetek elindultak. A megbeszélés rögzítése folyamatban van.",
+  "recording.whichMeetingTitle": "Melyik megbeszélés ez?",
+  "recording.whichMeetingBody": "Válassz egyet az AI-jegyzetek elindításához.",
+  "recording.noneOfTheseMeetings": "Egyik sem",
+  "recording.meetingChoicesLabel": "Folyamatban lévő megbeszélések",
   "recording.chooseMeetingWindowSubtitle": "Válassza ki a megbeszélés ablakát az AI-jegyzetek indításához.",
   "ui.new": "Új",
   "ui.noNotesFoundRetry": "Nem található jegyzet — újrapróbálkozás",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Az átiratok és a jegyzetek mostantól {count} nyelvet támogatnak!",
   "announcement.meetingLanguageDescription": "Válassza ki a megbeszéléseken használt nyelvet. Az új átiratok és jegyzetek ezen a nyelven készülnek.",
   "askAi.indexingPreparingAnnouncement": "Az értekezletek előkészítése a Kérdezd az AI-t funkcióhoz.",
-  "askAi.indexingPausedAnnouncement": "A Kérdezd az AI-t előkészítése szünetel, amíg értekezletet rögzít vagy jegyzetek készülnek."
+  "askAi.indexingPausedAnnouncement": "A Kérdezd az AI-t előkészítése szünetel, amíg értekezletet rögzít vagy jegyzetek készülnek.",
+  "upcoming.localOutlookNotReady": "Az Outlook (klasszikus) meg van nyitva, de még nem áll készen. Kattintson egyszer az Outlook ablakába, majd próbálja újra.",
+  "settings.macosCalendarAccount": "macOS Naptár (helyi)",
+  "settings.syncReconnectRequiredMacos": "A naptárakhoz való hozzáférés ki van kapcsolva. Engedélyezze az AutoDoc hozzáférését itt: Rendszerbeállítások › Adatvédelem és biztonság › Naptárak, és a szinkronizálás folytatódik.",
+  "settings.openPrivacySettings": "Adatvédelmi beállítások megnyitása",
+  "upcoming.connectMacosCalendar": "macOS Naptár (helyi) csatlakoztatása",
+  "upcoming.macosCalendar": "macOS Naptár (helyi)",
+  "upcoming.macosCalendarPermissionDenied": "Az AutoDocnak hozzáférésre van szüksége a naptáraihoz. Engedélyezze a Rendszerbeállításokban, majd próbálja újra.",
+  "upcoming.macosCalendarNotAnswered": "A naptár-hozzáférési kérésre nem érkezett válasz. Próbáljon meg újra csatlakozni."
 }

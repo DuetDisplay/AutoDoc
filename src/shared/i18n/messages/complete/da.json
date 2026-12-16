@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Hvorfor tager det længere tid?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc bruger normalt computerens grafikchip til at transskribere hurtigt. Denne gang var det ikke muligt: computeren havde for lidt ledig hukommelse, eller grafikchippen holdt op med at svare. Derfor skiftede AutoDoc til hovedprocessoren for denne optagelse. Din transskription bliver lige så komplet, det tager bare længere tid. Det kan hjælpe at lukke andre apps næste gang. Din næste optagelse prøver den hurtigere måde igen.",
   "recording.startedNoticeBody": "AI-noter er startet. Dette møde optages.",
+  "recording.whichMeetingTitle": "Hvilket møde er det?",
+  "recording.whichMeetingBody": "Vælg ét for at starte AI-noter.",
+  "recording.noneOfTheseMeetings": "Ingen af disse",
+  "recording.meetingChoicesLabel": "Igangværende møder",
   "recording.chooseMeetingWindowSubtitle": "Vælg vinduet til dette møde for at starte AI-noter.",
   "ui.new": "Nyt",
   "ui.noNotesFoundRetry": "Ingen noter fundet — prøv igen",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Transskriptioner og noter understøtter nu {count} sprog!",
   "announcement.meetingLanguageDescription": "Vælg det sprog, der tales på dine møder. Nye transskriptioner og noter vil være på dette sprog.",
   "askAi.indexingPreparingAnnouncement": "Dine møder gøres klar til Spørg AI.",
-  "askAi.indexingPausedAnnouncement": "Klargøring til Spørg AI er sat på pause, mens et møde optages, eller noter bliver lavet."
+  "askAi.indexingPausedAnnouncement": "Klargøring til Spørg AI er sat på pause, mens et møde optages, eller noter bliver lavet.",
+  "upcoming.localOutlookNotReady": "Outlook (klassisk) er åbent, men ikke klar. Klik én gang i Outlook-vinduet, og prøv igen.",
+  "settings.macosCalendarAccount": "macOS Kalender (lokal)",
+  "settings.syncReconnectRequiredMacos": "Adgang til kalendere er slået fra. Giv AutoDoc adgang i Systemindstillinger › Anonymitet og sikkerhed › Kalendere, så genoptages synkroniseringen.",
+  "settings.openPrivacySettings": "Åbn indstillinger for anonymitet",
+  "upcoming.connectMacosCalendar": "Tilslut macOS Kalender (lokal)",
+  "upcoming.macosCalendar": "macOS Kalender (lokal)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc har brug for adgang til dine kalendere. Giv adgang i Systemindstillinger, og prøv igen.",
+  "upcoming.macosCalendarNotAnswered": "Anmodningen om adgang til kalendere blev ikke besvaret. Prøv at oprette forbindelse igen."
 }

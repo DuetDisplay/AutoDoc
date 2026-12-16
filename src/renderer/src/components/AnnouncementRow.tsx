@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
+import type { WhatsNewIcon } from '../../../shared/whats-new'
 
-const ICONS = {
+type AnnouncementIcon = 'microphone' | 'language' | 'appearance' | WhatsNewIcon
+
+const ICONS: Record<AnnouncementIcon, ReactNode> = {
   microphone: (
     <>
       <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -16,6 +19,36 @@ const ICONS = {
     <>
       <path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4" />
     </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </>
+  ),
+  'calendar-check': (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="m22 7-10 6L2 7" />
+    </>
+  ),
+  overlap: (
+    <>
+      <rect x="8" y="8" width="14" height="14" rx="2" />
+      <path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </>
   )
 }
 
@@ -28,7 +61,7 @@ export function AnnouncementGroup({ children }: { children: ReactNode }) {
   )
 }
 
-function RowIcon({ name }: { name: keyof typeof ICONS }) {
+function RowIcon({ name }: { name: AnnouncementIcon }) {
   return (
     <span
       aria-hidden="true"
@@ -60,7 +93,7 @@ export function AnnouncementRow({
   control,
   children
 }: {
-  icon: keyof typeof ICONS
+  icon: AnnouncementIcon
   headingId: string
   title: string
   control?: ReactNode

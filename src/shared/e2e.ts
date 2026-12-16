@@ -1,5 +1,7 @@
 import type {
   CalendarAccount,
+  CalendarAccountStatus,
+  CalendarChoice,
   CalendarEvent,
   OllamaSetupStatus,
   RecordingSource,
@@ -58,7 +60,16 @@ export interface E2EScenario {
   calendar?: {
     accounts?: CalendarAccount[]
     events?: CalendarEvent[]
+    /** What `calendar:get-status` returns (the per-account Upcoming notices). */
+    statuses?: CalendarAccountStatus[]
+    /** Calendars the picker lists for an account, keyed by account ID. */
+    calendarChoices?: Record<string, CalendarChoice[]>
     connectSucceeds?: boolean
+    // redesign P5
+    /** How a failed connect is explained (only with `connectSucceeds: false`); default generic. */
+    connectError?: 'permission-denied' | 'not-answered' | 'outlook-starting' | 'outlook-not-ready'
+    /** What `calendar:open-local-outlook` answers; nothing is ever launched under e2e. */
+    openOutlookOk?: boolean
   }
   recording?: {
     sources?: RecordingSource[]

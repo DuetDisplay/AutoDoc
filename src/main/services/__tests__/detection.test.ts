@@ -38,7 +38,13 @@ vi.mock('../../notification-window', () => ({
 }))
 
 vi.mock('../auto-record-store', () => ({
-  isAutoRecordEnabled: mocks.isAutoRecordEnabled
+  isEventAutoRecordEnabled: (event: { id: string; recurringEventId: string | null }) =>
+    mocks.isAutoRecordEnabled(event.id, event.recurringEventId ?? undefined),
+  getEventSeriesPick: () => 'none' as const,
+  readSeriesPicks: () => ({}),
+  getEventSeriesPickFrom: () => 'none' as const,
+  isSeriesEvent: (event: { recurringEventId: string | null }) => event.recurringEventId != null,
+  setEventSeriesPick: () => {}
 }))
 
 vi.mock('../autodoc-log', () => ({
@@ -139,6 +145,23 @@ describe('DetectionService', () => {
     })
   })
 
+  it('reports whether polling is running so a quit can pause and resume it', () => {
+    vi.useFakeTimers()
+    try {
+      const service = new DetectionService(
+        { getState: () => ({ isRecording: false }) } as never,
+        () => []
+      )
+      expect(service.isRunning()).toBe(false)
+      service.start()
+      expect(service.isRunning()).toBe(true)
+      service.stop()
+      expect(service.isRunning()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not prompt for a scheduled event before meeting activity is detected', async () => {
     setPlatform('win32')
 
@@ -186,6 +209,50 @@ describe('DetectionService', () => {
     expect(mocks.showNotificationWindow).toHaveBeenCalledTimes(2)
     expect(mocks.showNotificationWindow.mock.calls[0][0].title).toBe('Event evt-1')
     expect(mocks.showNotificationWindow.mock.calls[1][0].title).toBe('Event evt-2')
+  })
+
+  it('ignores a poll that was already waiting when the service stopped', async () => {
+    setPlatform('win32')
+    const service = new DetectionService(
+      { getState: () => ({ isRecording: false }) } as never,
+      () => [makeEvent('evt-1', -1 * 60_000)]
+    )
+    let release!: (ids: string[]) => void
+    mocks.getActiveCaptureProcessIdsWindows.mockImplementationOnce(
+      () => new Promise<string[]>((resolve) => (release = resolve))
+    )
+
+    const inFlight = (service as any).poll() as Promise<void>
+    service.stop()
+    release(['teams.exe'])
+    await inFlight
+
+    expect(mocks.showNotificationWindow).not.toHaveBeenCalled()
+    // The quit was abandoned: the next poll still offers the meeting.
+    mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
+    await (service as any).poll()
+    expect(mocks.showNotificationWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not log a banner or remember the prompt when no window was shown', async () => {
+    setPlatform('win32')
+    const service = new DetectionService(
+      { getState: () => ({ isRecording: false }) } as never,
+      () => [makeEvent('evt-1', -1 * 60_000)]
+    )
+    mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
+    mocks.showNotificationWindow.mockReturnValueOnce(false)
+
+    await (service as any).poll()
+    expect(mocks.logAutodocEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Notification banner shown' })
+    )
+
+    await (service as any).poll()
+    expect(mocks.showNotificationWindow).toHaveBeenCalledTimes(2)
+    expect(mocks.logAutodocEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Notification banner shown' })
+    )
   })
 
   it('prompts once per ad-hoc provider activation and resets when provider disappears', async () => {
@@ -255,7 +322,7 @@ describe('DetectionService', () => {
     )
   })
 
-  it('prefers the later-starting timed meeting over a long working-hours block', async () => {
+  it('prefers the meeting whose link matches the call over a long working-hours block', async () => {
     setPlatform('win32')
 
     const now = Date.now()
@@ -269,7 +336,7 @@ describe('DetectionService', () => {
     const standup = {
       ...makeEvent('standup', -10 * 60_000),
       title: 'Standup',
-      meetingUrl: 'https://meet.google.com/abc-defg-hij'
+      meetingUrl: 'https://teams.microsoft.com/l/meetup-join/standup'
     }
     mocks.getActiveCaptureProcessIdsWindows.mockResolvedValue(['teams.exe'])
 
@@ -307,7 +374,9 @@ describe('DetectionService', () => {
       providerId: 'teams',
       requestId: 1,
       eventId: 'evt-1',
-      recurringEventId: null
+      recurringEventId: null,
+      calendarLink: 'event',
+      eventChoice: 'auto_record'
     })
   })
 
@@ -393,6 +462,14 @@ describe('DetectionService', () => {
       'detection:select-window',
       expect.objectContaining({ eventId: 'timed' })
     )
+    // The renderer needs the id; the app log must only get a boolean.
+    const opened = mocks.logAutodocEvent.mock.calls.find(
+      ([entry]) => entry.message === 'Meeting window picker opened'
+    )![0]
+    expect(opened.context).toMatchObject({ hasEventId: true })
+    expect(opened.context).not.toHaveProperty('eventId')
+    expect(opened.context).not.toHaveProperty('recurringEventId')
+    expect(JSON.stringify(opened)).not.toContain('timed')
   })
 
   it.each([
@@ -487,7 +564,9 @@ describe('DetectionService', () => {
       hasCalendarEvent: false,
       requestId: 1,
       eventId: null,
-      recurringEventId: null
+      recurringEventId: null,
+      calendarLink: 'unknown',
+      eventChoice: null
     })
   })
 

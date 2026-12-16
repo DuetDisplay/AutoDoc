@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "为什么花的时间更长？",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc 通常使用电脑的图形芯片来快速转写。这次没能做到：电脑可用内存不足，或图形芯片停止响应。因此 AutoDoc 为这段录音改用了主处理器。转写内容同样完整，只是耗时更长。下次关闭其他应用可能会有帮助。下一次录音会再次尝试更快的方式。",
   "recording.startedNoticeBody": "AI 笔记已开始。正在录制此会议。",
+  "recording.whichMeetingTitle": "这是哪场会议？",
+  "recording.whichMeetingBody": "选择一场以开始 AI 笔记。",
+  "recording.noneOfTheseMeetings": "以上都不是",
+  "recording.meetingChoicesLabel": "进行中的会议",
   "recording.chooseMeetingWindowSubtitle": "选择此会议的窗口以开始 AI 笔记。",
   "ui.new": "新增",
   "ui.noNotesFoundRetry": "未找到笔记——重试",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "转录和笔记现已支持 {count} 种语言！",
   "announcement.meetingLanguageDescription": "选择会议中使用的语言。新的转录和笔记将使用此语言。",
   "askAi.indexingPreparingAnnouncement": "正在为“询问 AI”准备您的会议。",
-  "askAi.indexingPausedAnnouncement": "会议录制或笔记生成期间，“询问 AI”的准备工作暂停。"
+  "askAi.indexingPausedAnnouncement": "会议录制或笔记生成期间，“询问 AI”的准备工作暂停。",
+  "upcoming.localOutlookNotReady": "Outlook (classic) 已打开，但尚未就绪。请单击一次 Outlook 窗口，然后重试。",
+  "settings.macosCalendarAccount": "macOS 日历（本地）",
+  "settings.syncReconnectRequiredMacos": "日历访问已关闭。请在系统设置 › 隐私与安全性 › 日历中允许 AutoDoc，同步将随即恢复。",
+  "settings.openPrivacySettings": "打开隐私设置",
+  "upcoming.connectMacosCalendar": "连接 macOS 日历（本地）",
+  "upcoming.macosCalendar": "macOS 日历（本地）",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc 需要访问你的日历。请在系统设置中允许，然后重试。",
+  "upcoming.macosCalendarNotAnswered": "日历访问请求未得到回应。请重新尝试连接。"
 }

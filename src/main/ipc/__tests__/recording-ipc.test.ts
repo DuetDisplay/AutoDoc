@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
 import { existsSync, writeFileSync } from 'fs'
 import * as fsp from 'fs/promises'
@@ -332,7 +332,9 @@ describe('recording IPC source handling', () => {
       } as any,
       {
         isConnected: vi.fn(() => false),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        getRecentEventsStamp: vi.fn(() => '0'),
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any
     )
 
@@ -388,7 +390,9 @@ describe('recording IPC source handling', () => {
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -466,11 +470,23 @@ describe('recording IPC source handling', () => {
           } as any,
           {
             isConnected: vi.fn(() => false),
-            fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+            getRecentEventsStamp: vi.fn(() => '0'),
+            fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+            fetchAllRecentEventsWithStatus: vi
+              .fn()
+              .mockResolvedValue({ events: [], complete: true })
           } as any
         )
 
         stopActiveRecording()
+        if (process.platform === 'win32') {
+          // Windows holds the no-media check back until the renderer finalizes the stop.
+          const finalize = handle.mock.calls.findLast(
+            ([channel]) => channel === 'recording:finalize-stop'
+          )?.[1]
+          expect(finalize).toBeTypeOf('function')
+          await finalize(null, 'meeting-rapid-abort')
+        }
 
         await vi.waitFor(() => {
           expect(logAutodocEvent).toHaveBeenCalledWith(
@@ -604,7 +620,11 @@ describe('recording IPC source handling', () => {
         } as any,
         {
           isConnected: vi.fn(() => true),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([homeEvent])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([homeEvent]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [homeEvent], complete: true })
         } as any
       )
 
@@ -678,7 +698,11 @@ describe('recording IPC source handling', () => {
         } as any,
         {
           isConnected: vi.fn(() => true),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([designReviewEvent])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([designReviewEvent]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [designReviewEvent], complete: true })
         } as any
       )
 
@@ -753,7 +777,11 @@ describe('recording IPC source handling', () => {
         } as any,
         {
           isConnected: vi.fn(() => true),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([currentTimedEvent])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([currentTimedEvent]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [currentTimedEvent], complete: true })
         } as any
       )
 
@@ -801,7 +829,9 @@ describe('recording IPC source handling', () => {
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -859,7 +889,9 @@ describe('recording IPC source handling', () => {
         { ensureReady: vi.fn(), getFfmpegPath: vi.fn(() => '/mock/ffmpeg') } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -961,7 +993,9 @@ describe('recording IPC source handling', () => {
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1049,7 +1083,9 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1109,7 +1145,9 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1154,7 +1192,9 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1209,7 +1249,9 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1276,7 +1318,9 @@ describe.runIf(process.platform === 'win32')('recoverWindowsFinalizingMeetings',
         } as any,
         {
           isConnected: vi.fn(() => false),
-          fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+          fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
         } as any
       )
 
@@ -1321,7 +1365,9 @@ describe.runIf(process.platform === 'win32')('windows finalize-stop robustness',
       } as any,
       {
         isConnected: vi.fn(() => false),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        getRecentEventsStamp: vi.fn(() => '0'),
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any
     )
   }
@@ -1758,7 +1804,9 @@ describe('recording IPC meeting language', () => {
       whisperManager as any,
       {
         isConnected: vi.fn(() => false),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([])
+        getRecentEventsStamp: vi.fn(() => '0'),
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
       } as any,
       options.meetingLanguage
     )
@@ -2024,7 +2072,11 @@ describe('recording calendar attachment diagnostics', () => {
       {} as any,
       {
         isConnected: vi.fn(() => true),
-        fetchAllRecentEvents: vi.fn().mockResolvedValue([timedEvent])
+        getRecentEventsStamp: vi.fn(() => '0'),
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([timedEvent]),
+        fetchAllRecentEventsWithStatus: vi
+          .fn()
+          .mockResolvedValue({ events: [timedEvent], complete: true })
       } as any
     )
     const start = handle.mock.calls.findLast(([channel]) => channel === 'recording:start')?.[1]
@@ -2042,7 +2094,7 @@ describe('recording calendar attachment diagnostics', () => {
     )
   }
 
-  it('logs the selection event id, the matched id and whether they agree', async () => {
+  it('logs whether a selection and a match exist, and whether they agree, never the ids', async () => {
     await startRecordingWith(timedEvent, 'timed')
     expect(logAutodocEvent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2050,8 +2102,8 @@ describe('recording calendar attachment diagnostics', () => {
         message: 'Recording calendar attachment',
         context: {
           phase: 'recording_started',
-          selectionEventId: 'timed',
-          matchedEventId: 'timed',
+          hasSelectionEvent: true,
+          hasMatchedEvent: true,
           matchedIsAllDay: false,
           matchesSelection: true,
           calendarConnected: true
@@ -2066,8 +2118,8 @@ describe('recording calendar attachment diagnostics', () => {
       expect.objectContaining({
         message: 'Recording calendar attachment',
         context: expect.objectContaining({
-          selectionEventId: 'timed',
-          matchedEventId: 'home',
+          hasSelectionEvent: true,
+          hasMatchedEvent: true,
           matchedIsAllDay: true,
           matchesSelection: false
         })
@@ -2075,6 +2127,10 @@ describe('recording calendar attachment diagnostics', () => {
     )
     const everything = JSON.stringify(logAutodocEvent.mock.calls)
     expect(everything).not.toContain('Testing Autodoc')
+    // No calendar event id may reach the app log.
+    expect(everything).not.toContain('"timed"')
+    expect(everything).not.toContain('"home"')
+    expect(everything).not.toMatch(/EventId"/)
   })
 })
 
@@ -2465,3 +2521,591 @@ describe.runIf(process.platform !== 'win32')(
     })
   }
 )
+
+describe('recording start failure diagnostics', () => {
+  it('logs whether a selection event exists, never its id', async () => {
+    vi.clearAllMocks()
+    registerRecordingIpc(
+      {
+        getState: vi.fn(() => ({ isRecording: false })),
+        startRecording: vi.fn().mockRejectedValue(new Error('capture exploded')),
+        completeProcessingHandoff: vi.fn(),
+        stopRecording: vi.fn()
+      } as any,
+      {} as any,
+      {} as any,
+      {
+        isConnected: vi.fn(() => true),
+        getRecentEventsStamp: vi.fn(() => '0'),
+        fetchAllRecentEvents: vi.fn().mockResolvedValue([]),
+        fetchAllRecentEventsWithStatus: vi.fn().mockResolvedValue({ events: [], complete: true })
+      } as any
+    )
+    const start = handle.mock.calls.findLast(([channel]) => channel === 'recording:start')?.[1]
+    await expect(
+      start({}, 'window:1', 'Jamal - Slack', {
+        meetingSourceId: 'window:1',
+        meetingSourceName: 'Jamal - Slack',
+        providerId: 'slack',
+        recordingIntent: 'meeting',
+        selectionEventId: 'secret-event-id'
+      })
+    ).rejects.toThrow('capture exploded')
+    const call = logAutodocFailure.mock.calls.find(
+      ([entry]) => entry.message === 'Failed to start recording'
+    )
+    expect(call).toBeDefined()
+    expect(call![0].context.trackingContext).toMatchObject({ hasSelectionEvent: true })
+    expect(call![0].context.trackingContext).not.toHaveProperty('selectionEventId')
+    expect(JSON.stringify(call![0].context)).not.toContain('secret-event-id')
+  })
+})
+
+describe('recording calendar event choice', () => {
+  const startedAt = new Date(2026, 5, 15, 10, 55).getTime()
+  const syntheticEvent = (id: string, title: string): CalendarEvent =>
+    ({
+      id,
+      externalId: id,
+      accountId: 'a',
+      provider: 'google',
+      recurringEventId: null,
+      title,
+      startTime: startedAt + 5 * 60_000,
+      endTime: startedAt + 65 * 60_000,
+      isAllDay: false,
+      attendees: [],
+      meetingUrl: null,
+      autoRecord: 'off',
+      syncedAt: startedAt
+    }) as CalendarEvent
+
+  const handler = (channel: string) =>
+    handle.mock.calls.findLast(([registeredChannel]) => registeredChannel === channel)?.[1] as (
+      ...args: unknown[]
+    ) => Promise<unknown>
+
+  const trackingContext = (extra: Record<string, unknown>) => ({
+    meetingSourceId: 'window:1',
+    meetingSourceName: 'Zoom Meeting',
+    providerId: 'zoom',
+    recordingIntent: 'meeting',
+    ...extra
+  })
+
+  let userDataDir: string
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    vi.mocked(readMetadata).mockResolvedValue(null)
+    vi.mocked(matchCalendarEvent).mockReturnValue(null)
+    userDataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'autodoc-calendar-choice-'))
+    appGetPath.mockImplementation(() => userDataDir)
+  })
+
+  afterEach(async () => {
+    await fsp.rm(userDataDir, { recursive: true, force: true })
+  })
+
+  async function startWith(
+    context: Record<string, unknown> | null,
+    cachedEvents: CalendarEvent[] = []
+  ) {
+    const { RecordingService } = await import('../../services/recording')
+    const recordingService = new RecordingService()
+    const registered = registerRecordingIpc(
+      recordingService,
+      { getStatus: vi.fn(), enqueue: vi.fn() } as any,
+      {
+        ensureReady: vi.fn(),
+        ensureFfmpeg: vi.fn(),
+        getFfmpegPath: vi.fn(() => '/mock/ffmpeg'),
+        getWhisperPath: vi.fn(() => '/mock/whisper'),
+        getModelPath: vi.fn(() => '/mock/model')
+      } as any,
+      {
+        isConnected: vi.fn(() => false),
+        getRecentEventsStamp: vi.fn(() => '0'),
+        fetchAllRecentEvents: vi.fn()
+      } as any,
+      undefined,
+      () => cachedEvents
+    )
+    const paths = (await handler('recording:start')(null, 'window:1', 'Zoom Meeting', context)) as {
+      meetingId: string
+      dir: string
+    }
+    const startPersist = vi
+      .mocked(encryptJSON)
+      .mock.calls.find(([, file]) => file === path.join(paths.dir, 'metadata.json'))?.[0] as
+      | MeetingMetadata
+      | undefined
+    return { ...registered, recordingService, paths, startPersist }
+  }
+
+  it('saves the chosen event and its title, resolved in main, when the recording starts', async () => {
+    const { startPersist } = await startWith(
+      trackingContext({
+        selectionEventId: 'evt-11',
+        calendarLink: 'event',
+        // A renderer-supplied title is never trusted.
+        calendarTitle: 'Renderer says this'
+      }),
+      [syntheticEvent('evt-10', 'Ten'), syntheticEvent('evt-11', 'Eleven')]
+    )
+    expect(startPersist).toMatchObject({ calendarEventId: 'evt-11', calendarTitle: 'Eleven' })
+  })
+
+  it('saves an explicit null when no meeting was chosen, and nothing when the link is unknown', async () => {
+    const none = await startWith(
+      trackingContext({ selectionEventId: 'evt-11', calendarLink: 'none' }),
+      [syntheticEvent('evt-11', 'Eleven')]
+    )
+    expect(none.startPersist).toBeDefined()
+    expect(none.startPersist).toHaveProperty('calendarEventId', null)
+    expect(none.startPersist).not.toHaveProperty('calendarTitle')
+
+    vi.mocked(encryptJSON).mockClear()
+    const unknown = await startWith(trackingContext({ selectionEventId: null }))
+    expect(unknown.startPersist).toBeDefined()
+    expect(unknown.startPersist).not.toHaveProperty('calendarEventId')
+  })
+
+  it('does not trust an event id main does not know: no id is saved, so the start-time match applies', async () => {
+    const { startPersist, recordingService, stopActiveRecording } = await startWith(
+      trackingContext({
+        selectionEventId: 'evt-forged',
+        calendarLink: 'event',
+        calendarTitle: 'Renderer says this'
+      }),
+      [syntheticEvent('evt-11', 'Eleven')]
+    )
+    expect(startPersist).toBeDefined()
+    expect(startPersist).not.toHaveProperty('calendarEventId')
+    expect(startPersist).not.toHaveProperty('calendarTitle')
+    expect(recordingService.getState()).toMatchObject({ calendarLink: 'unknown' })
+    expect(recordingService.getState().calendarEventId).toBeUndefined()
+
+    vi.mocked(encryptJSON).mockClear()
+    stopActiveRecording()
+    await vi.waitFor(() => expect(encryptJSON).toHaveBeenCalled())
+    for (const [metadata] of vi.mocked(encryptJSON).mock.calls) {
+      expect(metadata).not.toHaveProperty('calendarEventId')
+    }
+  })
+
+  it('does not pass the saved id to the start diagnostics match', async () => {
+    await startWith(trackingContext({ selectionEventId: 'evt-11', calendarLink: 'event' }), [
+      syntheticEvent('evt-11', 'Eleven')
+    ])
+    await vi.waitFor(() => expect(matchCalendarEvent).toHaveBeenCalled())
+    for (const call of vi.mocked(matchCalendarEvent).mock.calls) expect(call).toHaveLength(2)
+  })
+
+  it('writes the chosen event into the stop metadata', async () => {
+    const { stopActiveRecording, paths } = await startWith(
+      trackingContext({ selectionEventId: 'evt-11', calendarLink: 'event' }),
+      [syntheticEvent('evt-11', 'Eleven')]
+    )
+    vi.mocked(encryptJSON).mockClear()
+    stopActiveRecording()
+    await vi.waitFor(() =>
+      expect(encryptJSON).toHaveBeenCalledWith(
+        expect.objectContaining({ calendarEventId: 'evt-11', calendarTitle: 'Eleven' }),
+        path.join(paths.dir, 'metadata.json')
+      )
+    )
+  })
+
+  it('writes an explicit null into the stop metadata', async () => {
+    const { stopActiveRecording, paths } = await startWith(
+      trackingContext({ calendarLink: 'none' })
+    )
+    vi.mocked(encryptJSON).mockClear()
+    stopActiveRecording()
+    await vi.waitFor(() =>
+      expect(encryptJSON).toHaveBeenCalledWith(
+        expect.objectContaining({ calendarEventId: null }),
+        path.join(paths.dir, 'metadata.json')
+      )
+    )
+  })
+
+  it('keeps the saved event when the title is renamed, including an explicit none', async () => {
+    for (const calendarEventId of ['evt-11', null, undefined]) {
+      let persisted: MeetingMetadata | null = {
+        sourceName: 'Zoom',
+        startedAt: 1,
+        stoppedAt: 2,
+        durationSeconds: 1,
+        ...(calendarEventId === undefined ? {} : { calendarEventId }),
+        ...(calendarEventId ? { calendarTitle: 'Eleven' } : {})
+      }
+      vi.mocked(readMetadata).mockImplementation(async () => persisted)
+      vi.mocked(encryptJSON).mockImplementation(async (metadata) => {
+        persisted = metadata as MeetingMetadata
+      })
+      const { RecordingService } = await import('../../services/recording')
+      registerRecordingIpc(
+        new RecordingService(),
+        { getStatus: vi.fn(), enqueue: vi.fn() } as any,
+        {} as any,
+        { isConnected: vi.fn(() => false) } as any
+      )
+      await handler('recording:update-title')(null, 'meeting-1', 'Renamed')
+      expect(persisted).toMatchObject({ customTitle: 'Renamed' })
+      expect((persisted as MeetingMetadata | null)?.calendarEventId).toBe(calendarEventId)
+      if (calendarEventId) expect(persisted).toMatchObject({ calendarTitle: 'Eleven' })
+    }
+    vi.mocked(encryptJSON).mockResolvedValue(undefined as never)
+  })
+
+  it('keeps the saved event through crash recovery', async () => {
+    const meetingDir = path.join(userDataDir, 'recordings', 'crashed')
+    await fsp.mkdir(meetingDir, { recursive: true })
+    await fsp.writeFile(path.join(meetingDir, 'mic-00000.webm'), 'saved audio')
+    vi.mocked(readMetadata).mockResolvedValue({
+      sourceName: 'Zoom',
+      startedAt: Date.now() - 10_000,
+      stoppedAt: Date.now() - 10_000,
+      durationSeconds: 0,
+      isFinalizing: true,
+      calendarEventId: 'evt-11',
+      calendarTitle: 'Eleven'
+    })
+    const enqueue = vi.fn()
+    const recording = registerRecordingIpc(
+      {
+        getState: () => ({ isRecording: false }),
+        completeProcessingHandoff: vi.fn(),
+        getRecordingsBaseDir: () => path.join(userDataDir, 'recordings')
+      } as any,
+      { enqueue } as any,
+      {
+        ensureFfmpeg: vi.fn().mockResolvedValue(undefined),
+        getFfmpegPath: () => '/mock/ffmpeg'
+      } as any,
+      { isConnected: () => false } as any
+    )
+    await recording.recoverInterruptedRecordings()
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledWith('crashed'))
+    expect(encryptJSON).toHaveBeenCalledWith(
+      expect.objectContaining({ calendarEventId: 'evt-11', calendarTitle: 'Eleven' }),
+      path.join(meetingDir, 'metadata.json')
+    )
+  })
+
+  describe('lookups', () => {
+    // recording-ipc reads the platform once at import, so load it fresh for the platform under test.
+    async function getDetailOn(platform: NodeJS.Platform, metadata: Record<string, unknown>) {
+      const originalPlatform = process.platform
+      Object.defineProperty(process, 'platform', { configurable: true, value: platform })
+      try {
+        vi.resetModules()
+        const { registerRecordingIpc: registerFresh } = await import('../recording-ipc')
+        const { readMetadata: freshRead, matchCalendarEvent: freshMatcher } =
+          await import('../../services/calendar-matcher')
+        vi.mocked(freshRead).mockResolvedValue({
+          sourceName: 'Zoom',
+          startedAt,
+          stoppedAt: startedAt + 1000,
+          durationSeconds: 1,
+          ...metadata
+        })
+        vi.mocked(freshMatcher).mockReturnValue(null)
+        const calendarManager = {
+          isConnected: vi.fn(() => true),
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue([syntheticEvent('evt-11', 'Eleven')]),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: [syntheticEvent('evt-11', 'Eleven')], complete: true })
+        }
+        const { RecordingService } = await import('../../services/recording')
+        registerFresh(
+          new RecordingService(),
+          { getStatus: vi.fn(), enqueue: vi.fn() } as any,
+          {} as any,
+          calendarManager as any
+        )
+        const detail = (await handler('recording:get-detail')(null, 'meeting-1')) as {
+          sourceName: string | null
+        }
+        return { detail, freshMatcher }
+      } finally {
+        Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform })
+      }
+    }
+
+    it.each([
+      ['a saved id', 'evt-11'],
+      ['an explicit none', null],
+      ['a recording from before the choice was saved', undefined]
+    ])('passes %s to the matcher from the detail on macOS', async (_name, calendarEventId) => {
+      const { freshMatcher } = await getDetailOn(
+        'darwin',
+        calendarEventId === undefined ? {} : { calendarEventId }
+      )
+      const call = vi.mocked(freshMatcher).mock.calls.at(-1)
+      expect(call?.[1]).toBe(startedAt)
+      expect(call?.[2]).toBe(calendarEventId)
+    })
+
+    // Windows never matches in the detail view; it shows the title saved with the recording.
+    it.each([
+      [
+        'a saved choice shows its saved title',
+        { calendarEventId: 'evt-11', calendarTitle: 'Eleven' },
+        'Eleven'
+      ],
+      [
+        'an explicit none shows no meeting',
+        { calendarEventId: null, calendarTitle: 'Eleven' },
+        'Zoom'
+      ]
+    ])('on Windows, %s without matching', async (_name, metadata, expected) => {
+      const { detail, freshMatcher } = await getDetailOn('win32', metadata)
+      expect(freshMatcher).not.toHaveBeenCalled()
+      expect(detail.sourceName).toBe(expected)
+    })
+  })
+
+  describe('Windows title refresh', () => {
+    // Stopping on Windows saves the stop metadata and then schedules the title refresh.
+    async function stopOnWindows(
+      stopResult: Record<string, unknown>,
+      matched: CalendarEvent | null
+    ) {
+      const originalPlatform = process.platform
+      Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' })
+      try {
+        vi.resetModules()
+        const { registerRecordingIpc: registerWindows } = await import('../recording-ipc')
+        const { readMetadata: freshRead, matchCalendarEvent: freshMatcher } =
+          await import('../../services/calendar-matcher')
+        const { encryptJSON: freshEncrypt } = await import('../../services/crypto')
+        vi.mocked(freshRead).mockResolvedValue(null)
+        vi.mocked(freshMatcher).mockReturnValue(matched)
+        const calendarManager = {
+          isConnected: vi.fn(() => true),
+          getRecentEventsStamp: vi.fn(() => '0'),
+          fetchAllRecentEvents: vi.fn().mockResolvedValue(matched ? [matched] : []),
+          fetchAllRecentEventsWithStatus: vi
+            .fn()
+            .mockResolvedValue({ events: matched ? [matched] : [], complete: true })
+        }
+        const recordingsDir = path.join(userDataDir, 'recordings')
+        await fsp.mkdir(path.join(recordingsDir, 'meeting-1'), { recursive: true })
+        const { stopActiveRecording } = registerWindows(
+          {
+            getState: vi.fn(() => ({ isRecording: false })),
+            getRecordingsBaseDir: vi.fn(() => recordingsDir),
+            completeProcessingHandoff: vi.fn(),
+            stopRecording: vi.fn(() => ({
+              meetingId: 'meeting-1',
+              startedAt,
+              sourceId: 'window:1',
+              sourceName: 'Zoom',
+              meetingLanguage: 'en',
+              recordingIntent: 'general',
+              calendarLink: 'unknown',
+              eventChoice: null,
+              calendarTitle: null,
+              ...stopResult
+            }))
+          } as any,
+          { getStatus: vi.fn(), enqueue: vi.fn() } as any,
+          {} as any,
+          calendarManager as any
+        )
+        stopActiveRecording()
+        // Let the saved metadata and the background refresh settle.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        return { calendarManager, freshMatcher, freshEncrypt }
+      } finally {
+        Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform })
+      }
+    }
+
+    it('skips the refresh for a recording saved with no event', async () => {
+      const { calendarManager, freshMatcher } = await stopOnWindows(
+        { calendarEventId: null },
+        syntheticEvent('evt-11', 'Eleven')
+      )
+      expect(calendarManager.fetchAllRecentEvents).not.toHaveBeenCalled()
+      expect(freshMatcher).not.toHaveBeenCalled()
+    })
+
+    it('skips the refresh for a saved id that already has its title', async () => {
+      const { calendarManager, freshMatcher } = await stopOnWindows(
+        { calendarEventId: 'evt-11', calendarTitle: 'Eleven' },
+        syntheticEvent('evt-11', 'Eleven')
+      )
+      expect(calendarManager.fetchAllRecentEvents).not.toHaveBeenCalled()
+      expect(freshMatcher).not.toHaveBeenCalled()
+    })
+
+    it('looks a saved id without a title up by id only and saves its title', async () => {
+      const { freshMatcher, freshEncrypt } = await stopOnWindows(
+        { calendarEventId: 'evt-11' },
+        syntheticEvent('evt-11', 'Eleven')
+      )
+      expect(freshMatcher).toHaveBeenCalledWith(expect.any(Array), startedAt, 'evt-11')
+      expect(freshEncrypt).toHaveBeenCalledWith(
+        expect.objectContaining({ calendarEventId: 'evt-11', calendarTitle: 'Eleven' }),
+        expect.stringContaining('metadata.json')
+      )
+    })
+
+    it('still matches by start time for a recording from before the choice was saved', async () => {
+      const { freshMatcher } = await stopOnWindows({}, syntheticEvent('evt-11', 'Eleven'))
+      expect(freshMatcher).toHaveBeenCalledWith(expect.any(Array), startedAt, undefined)
+    })
+  })
+})
+
+describe.runIf(process.platform !== 'win32')('recording calendar lookup cache', () => {
+  const startedAt = new Date(2026, 5, 15, 10, 55).getTime()
+  const handler = (channel: string) =>
+    handle.mock.calls.findLast(([registeredChannel]) => registeredChannel === channel)?.[1] as (
+      ...args: unknown[]
+    ) => Promise<unknown>
+  let recordingsDir: string
+  let stamp: string
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    stamp = '0:0'
+    recordingsDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'autodoc-recording-lookup-'))
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    await fsp.rm(recordingsDir, { recursive: true, force: true })
+  })
+
+  const complete = (events: CalendarEvent[]) => ({ events, complete: true })
+
+  function register(fetchAllRecentEventsWithStatus: ReturnType<typeof vi.fn>) {
+    registerRecordingIpc(
+      {
+        completeProcessingHandoff: vi.fn(),
+        stopRecording: vi.fn(),
+        getState: vi.fn(() => ({ isRecording: false })),
+        getRecordingsBaseDir: vi.fn(() => recordingsDir),
+        startRecording: vi.fn()
+      } as any,
+      { getStatus: vi.fn(), enqueue: vi.fn() } as any,
+      {} as any,
+      {
+        isConnected: vi.fn(() => true),
+        getRecentEventsStamp: vi.fn(() => stamp),
+        fetchAllRecentEventsWithStatus
+      } as any
+    )
+  }
+
+  it('reads the calendar once for repeated recording:list calls', async () => {
+    const fetch = vi.fn().mockResolvedValue(complete([]))
+    register(fetch)
+
+    for (let i = 0; i < 5; i++) await handler('recording:list')()
+    vi.setSystemTime(Date.now() + 4 * 60_000)
+    await handler('recording:list')()
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads again after five minutes', async () => {
+    const fetch = vi.fn().mockResolvedValue(complete([]))
+    register(fetch)
+
+    await handler('recording:list')()
+    vi.setSystemTime(Date.now() + 5 * 60_000 + 1000)
+    await handler('recording:list')()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['a sync published new events', '0:1'],
+    ['the calendar choice changed', '1:0'],
+    ['an account was connected or disconnected', '2:0']
+  ])('reads again after %s', async (_name, nextStamp) => {
+    const fetch = vi.fn().mockResolvedValue(complete([]))
+    register(fetch)
+
+    await handler('recording:list')()
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    stamp = nextStamp
+    await handler('recording:list')()
+    await handler('recording:list')()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not keep a failed read', async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([])
+    register(fetch)
+
+    await handler('recording:list')()
+    await handler('recording:list')()
+    await handler('recording:list')()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares one read between callers that overlap', async () => {
+    const pending = Promise.withResolvers<{ events: CalendarEvent[]; complete: boolean }>()
+    const fetch = vi.fn(() => pending.promise)
+    register(fetch)
+
+    const calls = [handler('recording:list')(), handler('recording:list')()]
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+    pending.resolve(complete([]))
+    await Promise.all(calls)
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves recording:get-detail from the same copy', async () => {
+    const fetch = vi.fn().mockResolvedValue(complete([]))
+    vi.mocked(readMetadata).mockResolvedValue({
+      sourceName: 'Zoom',
+      startedAt,
+      stoppedAt: startedAt + 1000,
+      durationSeconds: 1
+    })
+    register(fetch)
+
+    await handler('recording:list')()
+    await handler('recording:get-detail')(null, 'meeting-1')
+    await handler('recording:get-detail')(null, 'meeting-1')
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses a read that skipped something for only 30 seconds', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ events: [], complete: false })
+      .mockResolvedValue(complete([]))
+    register(fetch)
+
+    await handler('recording:list')()
+    vi.setSystemTime(Date.now() + 29_000)
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(Date.now() + 2_000)
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    // The complete read that replaced it is then kept for the full five minutes.
+    vi.setSystemTime(Date.now() + 4 * 60_000)
+    await handler('recording:list')()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})

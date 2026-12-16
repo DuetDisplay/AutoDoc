@@ -1,6 +1,6 @@
 import { shell } from 'electron'
 import http from 'http'
-import { google } from 'googleapis'
+import { google, type calendar_v3 } from 'googleapis'
 import { OAuth2Client } from 'google-auth-library'
 import crypto from 'crypto'
 import { URL } from 'url'
@@ -10,19 +10,35 @@ import {
   clearTokensForAccount,
   hasTokensForAccount
 } from './token-store'
-import type { CalendarEvent, CalendarAccount } from '../../shared/types'
-import type { CalendarProvider } from './calendar-types'
+import type {
+  CalendarEvent,
+  CalendarAccount,
+  CalendarChoice,
+  CalendarChoiceKind,
+  CalendarChoiceList,
+  CalendarSelfResponse
+} from '../../shared/types'
+import type { CalendarFetchOptions, CalendarProvider } from './calendar-types'
 import { logAutodocEvent } from './autodoc-log'
+import { markIncompleteRead } from './calendar-read-completeness'
 import {
   CALENDAR_CONNECTION_CANCELLED_MESSAGE,
   NO_AUTH_WORKER_MESSAGE,
   CalendarTransientError,
+  GooglePrimaryCalendarMissingError,
+  isGooglePrimaryCalendarMissingError,
   ReconnectRequiredCalendarAuthError,
+  isInsufficientGoogleScopeError,
+  isMissingGoogleCalendarError,
   isReconnectRequiredGoogleAuthError,
-  isTransientCalendarError
+  isTransientCalendarError,
+  getGoogleReasons
 } from './calendar-error-classification'
+import { mapSettledWithConcurrency } from './calendar-concurrency'
+import { extractMeetingUrlFromBody, extractMeetingUrlFromLocation } from './calendar-meeting-url'
 import { getConfiguredAuthWorkerUrl, requireConfiguredAuthWorkerUrl } from './distribution-config'
 import { parseGoogleEventTime } from './calendar-time'
+import { isPlaceholderCalendarEmail } from './calendar-dedupe'
 
 const OAUTH_PORT = 42813
 const OAUTH_CALLBACK_TIMEOUT_MS = 10 * 60 * 1000
@@ -32,6 +48,16 @@ const GOOGLE_CALENDAR_READ_SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/calendar'
 ]
+// Any of these lets calendarList.list run; calendar.events.readonly alone does not.
+const GOOGLE_CALENDAR_LIST_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+  'https://www.googleapis.com/auth/calendar.calendarlist',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar'
+]
+const PRIMARY_CALENDAR_ID = 'primary'
+// Calendars read at once per account; a sync can cover up to MAX_SELECTED_CALENDARS.
+const CALENDAR_FETCH_CONCURRENCY = 5
 const MISSING_CALENDAR_SCOPE_MESSAGE =
   'AutoDoc needs permission to read your calendar. Connect again and leave the calendar access box ticked.'
 const CLIENT_ID = '610162912921-4k5ljde2b6bf70idvq4kpdit343c1v8g.apps.googleusercontent.com'
@@ -53,12 +79,130 @@ function extractEmailFromIdToken(idToken: string | undefined): string | null {
   }
 }
 
+/**
+ * Whether the saved token's scope allows listing calendars. Null when the token never
+ * recorded its scope (older accounts), in which case the only way to know is to try.
+ */
+export function grantsGoogleCalendarList(scope: string | null | undefined): boolean | null {
+  if (!scope) return null
+  const granted = scope.split(/\s+/)
+  return GOOGLE_CALENDAR_LIST_SCOPES.some((listScope) => granted.includes(listScope))
+}
+
+function getGoogleChoiceKind(entry: calendar_v3.Schema$CalendarListEntry): CalendarChoiceKind {
+  const id = entry.id ?? ''
+  if (entry.primary) return 'primary'
+  if (id.endsWith('#holiday@group.v.calendar.google.com')) return 'holiday'
+  if (id.endsWith('#contacts@group.v.calendar.google.com')) return 'birthday'
+  if (entry.accessRole === 'owner') return 'owned'
+  return 'shared'
+}
+
+function toGoogleCalendarChoice(entry: calendar_v3.Schema$CalendarListEntry): CalendarChoice {
+  const kind = getGoogleChoiceKind(entry)
+  return {
+    // Save the primary calendar as "primary", not its email-address ID, so the provider
+    // can always tell it apart (aliases and renamed domains change the address).
+    id: kind === 'primary' ? PRIMARY_CALENDAR_ID : (entry.id as string),
+    title: entry.summaryOverride?.trim() || entry.summary?.trim() || (entry.id as string),
+    color: entry.backgroundColor ?? null,
+    // One Google account is one group; the account row in Settings is its heading.
+    sourceTitle: null,
+    kind,
+    defaultSelected: kind === 'primary'
+  }
+}
+
+// Google event types that are time blocks, not meetings.
+const GOOGLE_BLOCK_EVENT_TYPES = new Set(['focusTime', 'outOfOffice', 'workingLocation'])
+
+function toGoogleSelfResponse(status: string | null | undefined): CalendarSelfResponse {
+  switch (status) {
+    case 'accepted':
+      return 'accepted'
+    case 'tentative':
+      return 'tentative'
+    case 'needsAction':
+      return 'needs-action'
+    case 'declined':
+      return 'declined'
+    default:
+      return 'unknown'
+  }
+}
+
+/**
+ * What the event says about the user. Google's `self` flags describe the calendar being read,
+ * which is a colleague on a ticked colleague calendar, so they are trusted only on the user's own
+ * calendars (the primary, or one with owner access). Elsewhere the account email decides, and a
+ * missing or placeholder email decides nothing.
+ */
+function googleSelfFields(
+  event: calendar_v3.Schema$Event,
+  calendar: { owned: boolean; accountEmail: string | null }
+): Pick<CalendarEvent, 'selfResponse' | 'isOrganizer'> {
+  const attendees = event.attendees ?? []
+  const { owned, accountEmail } = calendar
+  const isAccount = (email: string | null | undefined): boolean =>
+    accountEmail !== null && !!email && email.trim().toLowerCase() === accountEmail
+
+  const selfAttendee =
+    (owned ? attendees.find((attendee) => attendee.self === true) : undefined) ??
+    attendees.find((attendee) => isAccount(attendee.email))
+  const organizerIsUser =
+    (owned && event.organizer?.self === true) ||
+    isAccount(event.organizer?.email) ||
+    (selfAttendee !== undefined && selfAttendee.organizer === true)
+
+  if (selfAttendee) {
+    const response = toGoogleSelfResponse(selfAttendee.responseStatus)
+    return {
+      selfResponse: response === 'unknown' && organizerIsUser ? 'accepted' : response,
+      isOrganizer: organizerIsUser
+    }
+  }
+  if (organizerIsUser) return { selfResponse: 'accepted', isOrganizer: true }
+  if (owned) {
+    // Nobody else invited: the user's own entry. Invitees but not the user: say nothing.
+    return attendees.length === 0
+      ? { selfResponse: 'accepted', isOrganizer: true }
+      : { selfResponse: 'unknown' }
+  }
+  return accountEmail === null
+    ? { selfResponse: 'unknown' }
+    : { selfResponse: 'not-invited', isOrganizer: false }
+}
+
+/**
+ * Copy of a Google API error without its request details. Gaxios errors carry the request
+ * config, whose URL names the calendar (often someone's email address), and the response,
+ * whose body can echo it; the manager logs fetch failures. Keep only what the error
+ * classifiers read: message, status, code and Google's reasons, which Gaxios leaves in
+ * the response body.
+ */
+function withoutRequestDetails(error: unknown): unknown {
+  if (!(error instanceof Error) || !('config' in error || 'response' in error)) return error
+  const source = error as Error & { status?: unknown; code?: unknown }
+  const reasons = getGoogleReasons(error)
+  return Object.assign(new Error(error.message), {
+    name: error.name,
+    status: source.status,
+    code: source.code,
+    errors: reasons.length > 0 ? reasons.map((reason) => ({ reason })) : undefined
+  })
+}
+
 export class GoogleCalendarProvider implements CalendarProvider {
   readonly providerType = 'google' as const
 
   // Per-account OAuth clients — created on demand
   private clients = new Map<string, OAuth2Client>()
   private pendingConnect: { cancel: () => void; closed: Promise<void> } | null = null
+  // Skipped chosen calendars already warned about, per account, so a calendar that stays
+  // unreadable is logged once rather than on every sync. In memory only: it holds calendar IDs,
+  // which must never reach a log. Reset when the account's choice changes, and a calendar leaves
+  // it when it reads successfully again.
+  private warnedSkips = new Map<string, { choiceKey: string; warned: Map<string, string> }>()
 
   private getClient(accountId: string): OAuth2Client {
     let client = this.clients.get(accountId)
@@ -85,6 +229,8 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const authWorkerUrl = requireConfiguredAuthWorkerUrl()
     const authUrl = `${authWorkerUrl}/auth/google?state=${encodeURIComponent(state)}`
     const callbackPromise = this.waitForCallback(state)
+    // A cancel during openExternal rejects this before the await below; the await still sees it.
+    callbackPromise.catch(() => {})
     await shell.openExternal(authUrl)
 
     const result = await callbackPromise
@@ -250,20 +396,87 @@ export class GoogleCalendarProvider implements CalendarProvider {
   async disconnect(accountId: string): Promise<void> {
     clearTokensForAccount(accountId)
     this.clients.delete(accountId)
+    this.warnedSkips.delete(accountId)
   }
 
-  async fetchUpcomingEvents(accountId: string): Promise<CalendarEvent[]> {
-    return this.fetchEvents(accountId, { timeMin: new Date().toISOString(), maxResults: 20 })
+  async fetchUpcomingEvents(
+    accountId: string,
+    options?: CalendarFetchOptions
+  ): Promise<CalendarEvent[]> {
+    return this.fetchEvents(
+      accountId,
+      { timeMin: new Date().toISOString(), maxResults: 20 },
+      options?.calendarIds
+    )
   }
 
-  async fetchRecentEvents(accountId: string, daysBack = 7): Promise<CalendarEvent[]> {
+  async fetchRecentEvents(
+    accountId: string,
+    daysBack = 7,
+    options?: CalendarFetchOptions
+  ): Promise<CalendarEvent[]> {
     const since = new Date()
     since.setDate(since.getDate() - daysBack)
-    return this.fetchEvents(accountId, {
-      timeMin: since.toISOString(),
-      timeMax: new Date().toISOString(),
-      maxResults: 50
-    })
+    try {
+      // Return fetchEvents' array itself, never a copy: its "incomplete read" mark is held by
+      // reference (calendar-read-completeness.ts) and the manager reads it off this array.
+      return await this.fetchEvents(
+        accountId,
+        {
+          timeMin: since.toISOString(),
+          timeMax: new Date().toISOString(),
+          maxResults: 50
+        },
+        options?.calendarIds
+      )
+    } catch (err) {
+      // Past meetings for Ask AI: the other chosen calendars still count. The missing primary
+      // calendar is reported as an Upcoming status, which only the upcoming fetch sets.
+      if (isGooglePrimaryCalendarMissingError(err)) return err.events
+      throw err
+    }
+  }
+
+  async listCalendars(accountId: string): Promise<CalendarChoiceList> {
+    await this.refreshIfNeeded(accountId)
+    const client = this.getClient(accountId)
+    if (grantsGoogleCalendarList(client.credentials.scope) === false) {
+      return { status: 'needs-reconnect' }
+    }
+
+    const calendar = google.calendar({ version: 'v3', auth: client })
+    const entries: calendar_v3.Schema$CalendarListEntry[] = []
+    let pageToken: string | undefined
+    try {
+      do {
+        const response = await calendar.calendarList.list({
+          // Free/busy-only calendars can't be read event by event, so leave them out.
+          minAccessRole: 'reader',
+          maxResults: 250,
+          pageToken
+        })
+        entries.push(...(response.data.items ?? []))
+        pageToken = response.data.nextPageToken ?? undefined
+      } while (pageToken)
+    } catch (err) {
+      // Check the scope first: the reconnect check below also matches a missing scope,
+      // and a missing scope only hides the picker; it must not stop calendar sync.
+      if (isInsufficientGoogleScopeError(err)) return { status: 'needs-reconnect' }
+      if (isReconnectRequiredGoogleAuthError(err)) {
+        throw new ReconnectRequiredCalendarAuthError(
+          GOOGLE_RECONNECT_MESSAGE,
+          'reconnect-required',
+          { cause: withoutRequestDetails(err) }
+        )
+      }
+      throw withoutRequestDetails(err)
+    }
+
+    const calendars = entries
+      .filter((entry) => entry.id && !entry.deleted)
+      .map(toGoogleCalendarChoice)
+    // The manager works out what is selected from the saved choice and these defaults.
+    return { status: 'ok', calendars, selectedIds: [] }
   }
 
   async refreshTokens(accountId: string): Promise<void> {
@@ -272,16 +485,138 @@ export class GoogleCalendarProvider implements CalendarProvider {
 
   private async fetchEvents(
     accountId: string,
-    opts: { timeMin: string; timeMax?: string; maxResults: number }
+    opts: { timeMin: string; timeMax?: string; maxResults: number },
+    calendarIds?: string[]
   ): Promise<CalendarEvent[]> {
     await this.refreshIfNeeded(accountId)
 
     const client = this.getClient(accountId)
     const calendar = google.calendar({ version: 'v3', auth: client })
+    const ids =
+      calendarIds && calendarIds.length > 0 ? [...new Set(calendarIds)] : [PRIMARY_CALENDAR_ID]
 
+    // The account's own address tells its events from a colleague's calendar's. The manager does
+    // not pass it, so read it from the sign-in token, as isPrimaryCalendarId does.
+    const tokenEmail = extractEmailFromIdToken(
+      (client.credentials as { id_token?: string | null }).id_token ?? undefined
+    )
+    const accountEmail =
+      tokenEmail && !isPlaceholderCalendarEmail(tokenEmail) ? tokenEmail.trim().toLowerCase() : null
+
+    const results = await mapSettledWithConcurrency(ids, CALENDAR_FETCH_CONCURRENCY, (calendarId) =>
+      this.fetchCalendarEvents(calendar, accountId, calendarId, opts, {
+        isPrimary: this.isPrimaryCalendarId(client, calendarId),
+        accountEmail
+      })
+    )
+
+    // The same event can sit in two chosen calendars (a colleague's and yours) with different
+    // titles, for example when it is private in theirs. Keep one copy per event ID, so auto-record
+    // choices and list keys stay unique, and prefer the copy from the primary calendar. Google
+    // event IDs are only unique per calendar, so two unrelated imported events could share one;
+    // that is rare, and losing one of them beats duplicate IDs.
+    const byId = new Map<string, CalendarEvent>()
+    const failures: { index: number; calendarId: string; reason: unknown }[] = []
+    const choiceKey = ids.join('\n')
+    let skipState = this.warnedSkips.get(accountId)
+    if (skipState?.choiceKey !== choiceKey) {
+      skipState = { choiceKey, warned: new Map() }
+      this.warnedSkips.set(accountId, skipState)
+    }
+    const warned = skipState.warned
+    results.forEach((result, index) => {
+      const calendarId = ids[index]
+      if (result.status === 'rejected') {
+        failures.push({ index, calendarId, reason: result.reason })
+        return
+      }
+      warned.delete(calendarId)
+      const isPrimary = this.isPrimaryCalendarId(client, calendarId)
+      for (const event of result.value) {
+        if (!byId.has(event.id) || isPrimary) byId.set(event.id, event)
+      }
+    })
+    const events = [...byId.values()].sort((a, b) => a.startTime - b.startTime)
+    if (failures.length === 0) return events
+
+    // An account problem (rejected token, missing scope) fails the sync, as it did before calendar
+    // choice: the manager marks or logs the account. So does a sync where nothing could be read.
+    // Otherwise skip the calendars that failed, including a primary that failed briefly: the manager
+    // drops a failed account's events for the cycle, so failing here would also hide the calendars
+    // that were read. One calendar someone stopped sharing must not lock the whole account into
+    // "reconnect".
+    const logSkipped = (skipped: typeof failures): void => {
+      for (const failure of skipped) {
+        const message = isMissingGoogleCalendarError(failure.reason)
+          ? 'A chosen Google calendar is no longer readable'
+          : 'Could not read one chosen Google calendar'
+        // The same calendar fails the same way on every sync: say so once.
+        if (warned.get(failure.calendarId) === message) continue
+        warned.set(failure.calendarId, message)
+        // Index only: calendar IDs and titles are often people's email addresses.
+        logAutodocEvent({
+          area: 'calendar',
+          level: 'warn',
+          message,
+          context: { provider: 'google', calendarIndex: failure.index, calendarCount: ids.length }
+        })
+      }
+    }
+    const primaryFailure = failures.find(
+      (failure) =>
+        this.isPrimaryCalendarId(client, failure.calendarId) &&
+        (failure.reason instanceof ReconnectRequiredCalendarAuthError ||
+          isMissingGoogleCalendarError(failure.reason))
+    )
+    if (primaryFailure) {
+      if (primaryFailure.reason instanceof ReconnectRequiredCalendarAuthError) {
+        throw withoutRequestDetails(primaryFailure.reason)
+      }
+      // The primary calendar is gone but the others were read: hand the manager what they
+      // returned along with the reason, so it can keep them and report the missing calendar.
+      const otherFailures = failures.filter((failure) => failure !== primaryFailure)
+      logSkipped(otherFailures)
+      if (otherFailures.some((failure) => !isMissingGoogleCalendarError(failure.reason))) {
+        markIncompleteRead(events)
+      }
+      throw new GooglePrimaryCalendarMissingError('Google primary calendar is missing', events, {
+        cause: withoutRequestDetails(primaryFailure.reason)
+      })
+    }
+    if (failures.length === ids.length) {
+      const authFailure = failures.find(
+        (failure) => failure.reason instanceof ReconnectRequiredCalendarAuthError
+      )
+      const otherFailure = failures.find((failure) => !isMissingGoogleCalendarError(failure.reason))
+      throw withoutRequestDetails((authFailure ?? otherFailure ?? failures[0]).reason)
+    }
+
+    logSkipped(failures)
+    // A calendar that is gone stays gone; any other failure may pass, so the read is incomplete.
+    if (failures.some((failure) => !isMissingGoogleCalendarError(failure.reason))) {
+      markIncompleteRead(events)
+    }
+    return events
+  }
+
+  private isPrimaryCalendarId(client: OAuth2Client, calendarId: string): boolean {
+    if (calendarId === PRIMARY_CALENDAR_ID) return true
+    // Older choices may hold the primary calendar's real ID, the account's email address.
+    const idToken = (client.credentials as { id_token?: string | null }).id_token ?? undefined
+    const email = extractEmailFromIdToken(idToken)
+    return email !== null && email.toLowerCase() === calendarId.toLowerCase()
+  }
+
+  private async fetchCalendarEvents(
+    calendar: calendar_v3.Calendar,
+    accountId: string,
+    calendarId: string,
+    opts: { timeMin: string; timeMax?: string; maxResults: number },
+    self: { isPrimary: boolean; accountEmail: string | null }
+  ): Promise<CalendarEvent[]> {
     const response = await calendar.events
       .list({
-        calendarId: 'primary',
+        calendarId,
         timeMin: opts.timeMin,
         ...(opts.timeMax ? { timeMax: opts.timeMax } : {}),
         maxResults: opts.maxResults,
@@ -293,15 +628,18 @@ export class GoogleCalendarProvider implements CalendarProvider {
           throw new ReconnectRequiredCalendarAuthError(
             GOOGLE_RECONNECT_MESSAGE,
             'reconnect-required',
-            { cause: err }
+            { cause: withoutRequestDetails(err) }
           )
         }
         throw err
       })
 
     const items = response.data.items ?? []
+    const owned = self.isPrimary || response.data.accessRole === 'owner'
 
     return items.map((event) => ({
+      // Keep IDs free of the calendar ID: auto-record choices are keyed by this ID, and the
+      // same event shared into two selected calendars should collapse into one.
       id: `google_${event.id ?? crypto.randomUUID()}`,
       externalId: event.id ?? '',
       accountId,
@@ -314,7 +652,12 @@ export class GoogleCalendarProvider implements CalendarProvider {
       attendees: (event.attendees ?? []).map((a) => a.email ?? '').filter(Boolean),
       meetingUrl: this.extractMeetingUrl(event),
       autoRecord: 'off' as const,
-      syncedAt: Date.now()
+      syncedAt: Date.now(),
+      calendarId: calendarId === PRIMARY_CALENDAR_ID ? null : calendarId,
+      iCalUid: event.iCalUID ?? null,
+      ...googleSelfFields(event, { owned, accountEmail: self.accountEmail }),
+      ...(event.status === 'cancelled' ? { isCancelled: true } : {}),
+      ...(event.eventType && GOOGLE_BLOCK_EVENT_TYPES.has(event.eventType) ? { isBlock: true } : {})
     }))
   }
 
@@ -430,18 +773,8 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const videoEntry = entryPoints.find((ep) => ep.entryPointType === 'video')
     if (videoEntry?.uri) return videoEntry.uri
 
-    const location = event.location ?? ''
-    const locationMatch = location.match(
-      /https?:\/\/[^\s,]*(zoom\.us\/j|teams\.microsoft\.com\/l\/meetup-join|meet\.google\.com|webex\.com\/meet)[^\s,]*/i
+    return (
+      extractMeetingUrlFromLocation(event.location) ?? extractMeetingUrlFromBody(event.description)
     )
-    if (locationMatch) return locationMatch[0]
-
-    const description = event.description ?? ''
-    const descMatch = description.match(
-      /https?:\/\/[^\s<"']*(zoom\.us\/j|teams\.microsoft\.com\/l\/meetup-join|meet\.google\.com|webex\.com\/meet)[^\s<"']*/i
-    )
-    if (descMatch) return descMatch[0]
-
-    return null
   }
 }

@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Varför tar det längre tid?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc använder vanligtvis datorns grafikchip för att transkribera snabbt. Den här gången gick det inte: datorn hade för lite ledigt minne, eller så slutade grafikchippet svara. AutoDoc bytte därför till huvudprocessorn för den här inspelningen. Din transkription blir lika fullständig, det tar bara längre tid. Att stänga andra appar kan hjälpa nästa gång. Din nästa inspelning provar det snabbare sättet igen.",
   "recording.startedNoticeBody": "AI-anteckningar har startat. Det här mötet spelas in.",
+  "recording.whichMeetingTitle": "Vilket möte är det här?",
+  "recording.whichMeetingBody": "Välj ett för att starta AI-anteckningar.",
+  "recording.noneOfTheseMeetings": "Inget av dessa",
+  "recording.meetingChoicesLabel": "Pågående möten",
   "recording.chooseMeetingWindowSubtitle": "Välj fönstret för det här mötet för att starta AI-anteckningar.",
   "ui.new": "Nytt",
   "ui.noNotesFoundRetry": "Inga anteckningar hittades — Försök igen",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Transkriptioner och anteckningar stöder nu {count} språk!",
   "announcement.meetingLanguageDescription": "Välj det språk som talas på dina möten. Nya transkriptioner och anteckningar kommer att använda detta språk.",
   "askAi.indexingPreparingAnnouncement": "Dina möten förbereds för Fråga AI.",
-  "askAi.indexingPausedAnnouncement": "Förberedelsen för Fråga AI är pausad medan ett möte spelas in eller anteckningar skapas."
+  "askAi.indexingPausedAnnouncement": "Förberedelsen för Fråga AI är pausad medan ett möte spelas in eller anteckningar skapas.",
+  "upcoming.localOutlookNotReady": "Outlook (klassisk) är öppet men inte redo. Klicka en gång i Outlook-fönstret och försök sedan igen.",
+  "settings.macosCalendarAccount": "macOS Kalender (lokal)",
+  "settings.syncReconnectRequiredMacos": "Åtkomsten till kalendrar är avstängd. Tillåt AutoDoc i Systeminställningar › Integritet och säkerhet › Kalendrar så återupptas synkroniseringen.",
+  "settings.openPrivacySettings": "Öppna integritetsinställningar",
+  "upcoming.connectMacosCalendar": "Anslut macOS Kalender (lokal)",
+  "upcoming.macosCalendar": "macOS Kalender (lokal)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc behöver åtkomst till dina kalendrar. Tillåt det i Systeminställningar och försök igen.",
+  "upcoming.macosCalendarNotAnswered": "Begäran om kalenderåtkomst besvarades inte. Försök ansluta igen."
 }

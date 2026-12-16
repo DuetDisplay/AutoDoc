@@ -155,7 +155,7 @@ test('every supported UI language stays inside narrow Upcoming and Settings wind
         ).toBeVisible()
         await expect(meetingPage.getByText('Roadmap Sync')).toBeVisible()
         await expect(
-          meetingPage.getByRole('button', { name: translate(language, 'upcoming.enableAutoRecord') })
+          meetingPage.getByRole('button', { name: translate(language, 'upcoming.autoRecordOff') })
         ).toBeVisible()
         await expectFitsWindow(
           meetingPage,

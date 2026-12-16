@@ -23,6 +23,15 @@ describe('UI language', () => {
     expect(translate('ko', 'appearance.dark')).toBe('어둡게')
   })
 
+  it('writes the macOS Calendar source names with the right spacing and case', () => {
+    // Latin names next to CJK text are separated by a space.
+    expect(translate('zh-Hans', 'upcoming.connectMacosCalendar')).toBe('连接 macOS 日历（本地）')
+    // After "Pievienot" the name takes the accusative, like the Outlook entry.
+    expect(translate('lv', 'upcoming.connectMacosCalendar')).toBe(
+      'Pievienot macOS kalendāru (lokālo)'
+    )
+  })
+
   it('normalizes unsupported preferences to English', () => {
     expect(translate('unsupported' as never, 'nav.upcoming')).toBe(en['nav.upcoming'])
   })

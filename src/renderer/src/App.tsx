@@ -1,4 +1,5 @@
 import { updateInstallBlockMessage } from './services/update-install-status'
+import { startTimeZoneReporting } from './services/time-zone-report'
 import { useT } from './services/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { HashRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom'
@@ -35,6 +36,7 @@ import { MeetingDetectedBanner } from './components/MeetingDetectedBanner'
 import { PermissionToast } from './components/PermissionToast'
 import { LowSpecMacProcessingBanner } from './components/LowSpecMacProcessingBanner'
 import { AnnouncementQueue } from './components/AnnouncementQueue'
+import { ReleaseNotesLink } from './components/ReleaseNotesLink'
 import { NotesEngineUpgradeBanner } from './components/NotesEngineUpgradeBanner'
 import { Onboarding } from './pages/Onboarding'
 import type { UpdateStatus } from '../../preload/ipc.d'
@@ -310,6 +312,14 @@ function UpdateReadyPrompt({
         </div>
         <div className="app-banner-actions">
           {!isInstalling && (
+            <ReleaseNotesLink
+              label={t('whatsNew.releaseNotes')}
+              version={version}
+              external
+              className="text-[12px] font-medium text-ink-muted hover:text-ink transition-colors"
+            />
+          )}
+          {!isInstalling && (
             <button
               type="button"
               onClick={() => setDismissedVersion(version)}
@@ -333,6 +343,8 @@ function UpdateReadyPrompt({
 }
 
 export default function App() {
+  // Keep main's idea of the time zone current whichever page is open.
+  useEffect(() => startTimeZoneReporting(), [])
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null)
   const [lowSpecBannerVisible, setLowSpecBannerVisible] = useState(false)
   const [notesEngineBannerVisible, setNotesEngineBannerVisible] = useState(false)
@@ -345,6 +357,7 @@ export default function App() {
     isRecording,
     meetingId: recordingMeetingId,
     sourceName,
+    calendarTitle,
     videoDisabled,
     elapsedSeconds,
     handleStop,
@@ -357,7 +370,8 @@ export default function App() {
     videoDisabled
   })
 
-  const { events, setAccounts, setEvents, beginSync, endSync } = useCalendarStore()
+  const { events, setAccounts, setEvents, beginSync, endSync, subscribeAccounts } =
+    useCalendarStore()
   const recordingPickerOpen = useRecordingPickerStore((state) => state.isOpen)
   const permissionToastVisible = useToastStore((state) => state.activeToast !== null)
   const transcriptionFailures = useRef<Record<string, string>>({})
@@ -503,13 +517,17 @@ export default function App() {
     const unsubscribeConnection = window.electronAPI.on('calendar:connection-changed', () => {
       void syncCalendarState()
     })
+    // An account marked as needing attention clears, or macOS Calendar resumes, without the
+    // user connecting again.
+    const unsubscribeAccounts = subscribeAccounts()
 
     return () => {
       cancelled = true
       unsubscribeEvents()
       unsubscribeConnection()
+      unsubscribeAccounts()
     }
-  }, [beginSync, endSync, setAccounts, setEvents])
+  }, [beginSync, endSync, setAccounts, setEvents, subscribeAccounts])
 
   useEffect(() => {
     const unsubscribe = window.electronAPI.on('feedback:critical-ui-changed', (visible) => {
@@ -583,6 +601,11 @@ export default function App() {
     })
 
     const unsubSegmentation = window.electronAPI.on('segmentation:status-changed', (payload) => {
+      // An interrupted job only restates the status on disk; no notes were generated or failed.
+      if (payload.interrupted) {
+        delete notesGenerationStarted.current[payload.meetingId]
+        return
+      }
       if (payload.status !== 'failed') {
         delete segmentationFailures.current[payload.meetingId]
       }
@@ -752,6 +775,9 @@ export default function App() {
   useEffect(() => {
     const unsub = window.electronAPI.on('detection:auto-record', (payload) => {
       const { providerId, hasCalendarEvent } = payload
+      // Main's choice wins over an open "Which meeting is this?" step.
+      const picker = useRecordingPickerStore.getState()
+      if (picker.isOpen && picker.step === 'meeting') picker.closePicker()
       void (async () => {
         if (isRecordingRef.current) return
         // A newer request replaces a pending wait for a meeting window.
@@ -825,7 +851,7 @@ export default function App() {
                   browserWindowCount: selection.browserWindowCount,
                   bestScore: selection.bestScore,
                   secondBestScore: selection.secondBestScore,
-                  eventId: payload.eventId,
+                  hasEventId: payload.eventId !== null,
                   candidates: selection.candidates,
                   chosenIndex: selection.chosenIndex
                 }
@@ -857,7 +883,7 @@ export default function App() {
                 details: {
                   outcome: 'failed',
                   requestId: payload.requestId,
-                  eventId: payload.eventId,
+                  hasEventId: payload.eventId !== null,
                   error: (startError instanceof Error
                     ? startError.message
                     : String(startError)
@@ -872,7 +898,7 @@ export default function App() {
               details: {
                 outcome: 'started',
                 requestId: payload.requestId,
-                eventId: payload.eventId
+                hasEventId: payload.eventId !== null
               }
             })
             await window.electronAPI.invoke('detection:auto-record-started', payload.requestId)
@@ -952,7 +978,7 @@ export default function App() {
           logPickerOpened({
             trigger: 'select_window',
             requestId: payload.requestId,
-            eventId: payload.eventId,
+            hasEventId: payload.eventId !== null,
             sourceCount: sources.length,
             suggestionHighlighted: selection.source !== null
           })
@@ -1086,6 +1112,7 @@ export default function App() {
             videoDisabled={videoDisabled}
             elapsedSeconds={elapsedSeconds}
             sourceName={sourceName}
+            calendarTitle={calendarTitle}
             onStop={handleStop}
           />
           <AudioOnlyReminderBanner

@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { resetTimeZoneReportForTests } from './services/time-zone-report'
 import { useRecordingPickerStore } from './stores/recording-picker'
 import { resetAskAiAvailabilityForTests } from './stores/ask-ai-availability'
 import { shouldLogRendererDiagnosticToAppLog } from '../../shared/diagnostics'
@@ -38,6 +39,13 @@ vi.mock('./hooks/useRecording', () => ({
     handleStart: vi.fn(),
     handleStop: vi.fn()
   })
+}))
+
+const analyticsMocks = vi.hoisted(() => ({ trackEvent: vi.fn(), trackFirstEventOnce: vi.fn() }))
+vi.mock('./services/analytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/analytics')>()),
+  trackEvent: analyticsMocks.trackEvent,
+  trackFirstEventOnce: analyticsMocks.trackFirstEventOnce
 }))
 
 vi.mock('./components/Sidebar', () => ({
@@ -108,6 +116,52 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
   })
 
+  describe('time-zone reporting', () => {
+    const zones = () =>
+      api!.invoke.mock.calls
+        .filter((c: unknown[]) => c[0] === 'app:time-zone-changed')
+        .map((c: any[]) => c[1].timeZone)
+    let api: ReturnType<typeof installMockElectronApi> | undefined
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('reports the zone at startup and again after a change while Upcoming is not shown', async () => {
+      resetTimeZoneReportForTests()
+      resetAskAiAvailabilityForTests(true)
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      api = installMockElectronApi({
+        'prefs:get-onboarding-complete': true,
+        'prefs:get-analytics-consent': false,
+        'calendar:get-accounts': [],
+        'calendar:get-events': []
+      })
+      window.location.hash = '#/ask-ai'
+
+      render(<App />)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.queryByRole('heading', { name: 'Upcoming' })).not.toBeInTheDocument()
+      expect(zones()).toEqual([Intl.DateTimeFormat().resolvedOptions().timeZone])
+
+      const realResolved = Intl.DateTimeFormat.prototype.resolvedOptions
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+        this: Intl.DateTimeFormat
+      ) {
+        return { ...realResolved.call(this), timeZone: 'Pacific/Auckland' }
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60 * 1000)
+      })
+      expect(zones()).toHaveLength(2)
+      expect(zones()[1]).toBe('Pacific/Auckland')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3 * 60 * 1000)
+      })
+      expect(zones()).toHaveLength(2)
+    })
+  })
+
   describe('Ask AI route', () => {
     const shell = {
       'prefs:get-onboarding-complete': true,
@@ -176,6 +230,72 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /connect google calendar/i })).toBeInTheDocument()
     })
+  })
+
+  it('follows pushed account changes, so macOS Calendar resumes without a reconnect', async () => {
+    const mac = createCalendarAccount({
+      id: 'acct-mac',
+      provider: 'macos-calendar',
+      email: '',
+      syncIssue: 'reconnect-required'
+    })
+    const api = installMockElectronApi({
+      'prefs:get-onboarding-complete': true,
+      'prefs:get-analytics-consent': false,
+      'calendar:get-accounts': [mac],
+      'calendar:get-events': []
+    })
+
+    render(<App />)
+
+    const accessOff = await screen.findByText('AutoDoc can’t see your calendars')
+    expect(accessOff).toBeInTheDocument()
+
+    act(() => {
+      api.emit('calendar:accounts-updated', [{ ...mac, syncIssue: null }])
+    })
+
+    await waitFor(() => expect(accessOff).not.toBeInTheDocument())
+  })
+
+  it('closes the "Which meeting is this?" step when main starts an auto-record, but leaves a window step alone', async () => {
+    const api = installMockElectronApi({
+      'prefs:get-onboarding-complete': true,
+      'prefs:get-analytics-consent': false,
+      'calendar:get-accounts': [createCalendarAccount()],
+      'calendar:get-events': [createCalendarEvent({ id: 'all-day', isAllDay: true })]
+    })
+    recordingMocks.fetchSources.mockResolvedValue([])
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Upcoming' })
+    const payload = {
+      requestId: 31,
+      providerId: 'zoom',
+      hasCalendarEvent: true,
+      eventId: 'timed',
+      recurringEventId: null,
+      calendarLink: 'event',
+      eventChoice: 'auto_record'
+    }
+    act(() =>
+      useRecordingPickerStore.getState().openPicker({
+        step: 'meeting',
+        meetingChoice: { key: 'ambiguous:a|b', candidates: [], windowHint: null, refetched: false },
+        titleKey: 'recording.whichMeetingTitle',
+        sources: []
+      })
+    )
+    act(() => api.emit('detection:auto-record', payload))
+    expect(useRecordingPickerStore.getState().isOpen).toBe(false)
+
+    act(() =>
+      useRecordingPickerStore.getState().openPicker({
+        titleKey: 'recording.selectWindowToRecord',
+        sources: []
+      })
+    )
+    act(() => api.emit('detection:auto-record', { ...payload, requestId: 32 }))
+    expect(useRecordingPickerStore.getState().isOpen).toBe(true)
   })
 
   it('requests a visible fallback before opening an ambiguous auto-record picker', async () => {
@@ -282,7 +402,7 @@ describe('App', () => {
         .map(([, logged]) => logged)
     const decision = recorded().find((entry) => entry.action === 'auto_record_decision')!
     expect(decision.details).toMatchObject({
-      eventId: 'timed',
+      hasEventId: true,
       chosenIndex: null,
       candidates: [
         expect.objectContaining({ sourceType: 'window', score: 160, providerHintMatch: true }),
@@ -293,7 +413,7 @@ describe('App', () => {
       details: {
         trigger: 'select_window',
         requestId: 7,
-        eventId: 'timed',
+        hasEventId: true,
         sourceCount: 3,
         suggestionHighlighted: false
       }
@@ -308,10 +428,13 @@ describe('App', () => {
       expect(
         recorded().find((entry) => entry.action === 'auto_record_start_outcome')
       ).toMatchObject({
-        details: { outcome: 'started', requestId: 8, eventId: 'timed' }
+        details: { outcome: 'started', requestId: 8, hasEventId: true }
       })
     )
     const everything = JSON.stringify(recorded())
+    // The calendar event id ('timed') must not appear in any recorded diagnostic.
+    for (const entry of recorded()) expect(entry.details).not.toHaveProperty('eventId')
+    expect(everything).not.toContain('timed')
     expect(everything).not.toContain('Jamal')
     expect(everything).not.toContain('Testing Autodoc')
     expect(everything).not.toContain('Huddle:')
@@ -417,6 +540,9 @@ describe('App', () => {
         outcome: 'wait_cancelled',
         reason: 'mic_inactive'
       })
+      // The cancel record carries a boolean, never the calendar event id.
+      expect(decisions().at(-1)).toMatchObject({ hasEventId: true })
+      expect(decisions().at(-1)).not.toHaveProperty('eventId')
 
       // A later request (the user joined after all) works normally.
       recordingMocks.fetchSources.mockResolvedValue([
@@ -461,11 +587,24 @@ describe('App', () => {
       ])
     })
 
+    it('records the native Zoom call window rather than the idle Zoom home window', async () => {
+      const { api } = await setup()
+      recordingMocks.fetchSources.mockResolvedValue([
+        { id: 'window:1', name: 'Zoom Meeting', thumbnailDataUrl: '' },
+        { id: 'window:2', name: 'Zoom Workplace', thumbnailDataUrl: '' }
+      ])
+      act(() => api.emit('detection:auto-record', { ...payload, providerId: 'zoom' }))
+      await advanceAutoRecordWait(0)
+
+      expect(recordingMocks.handleStart).toHaveBeenCalledTimes(1)
+      expect(recordingMocks.handleStart.mock.calls[0][0]).toBe('window:1')
+    })
+
     it('keeps the immediate behaviour for other providers', async () => {
       const { api, decisions } = await setup()
       recordingMocks.fetchSources.mockResolvedValue([
-        { id: 'window:1', name: 'Zoom Meeting (Sprint)', thumbnailDataUrl: '' },
-        { id: 'window:2', name: 'Zoom Workplace', thumbnailDataUrl: '' }
+        { id: 'window:1', name: 'Zoom Call (Sprint)', thumbnailDataUrl: '' },
+        { id: 'window:2', name: 'Zoom Chat (Team)', thumbnailDataUrl: '' }
       ])
       act(() => api.emit('detection:auto-record', { ...payload, providerId: 'zoom' }))
       await advanceAutoRecordWait(0)
@@ -501,7 +640,12 @@ describe('App', () => {
       expect(api.invoke).toHaveBeenCalledWith('diagnostics:record-action', {
         category: 'recording',
         action: 'auto_record_start_outcome',
-        details: { outcome: 'failed', requestId: 9, eventId: 'timed', error: 'capture exploded' }
+        details: {
+          outcome: 'failed',
+          requestId: 9,
+          hasEventId: true,
+          error: 'capture exploded'
+        }
       })
     )
     expect(api.invoke).not.toHaveBeenCalledWith('detection:auto-record-started', 9)
@@ -687,6 +831,35 @@ describe('App', () => {
     })
   })
 
+  it('offers the release notes from the restart prompt, before Later', async () => {
+    const api = installMockElectronApi({
+      'prefs:get-onboarding-complete': true,
+      'prefs:get-analytics-consent': false,
+      'calendar:get-accounts': [],
+      'calendar:get-events': [],
+      'updater:get-status': createUpdateStatus(),
+      'whats-new:open-release-notes': true
+    })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Release notes' })).not.toBeInTheDocument()
+    act(() => {
+      api.emit('updater:status', createUpdateStatus({ state: 'downloaded', version: '1.3.7' }))
+    })
+    const link = await screen.findByRole('link', { name: 'Release notes' })
+    const later = screen.getByRole('button', { name: 'Later' })
+    expect(link.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(link)
+    // The downloaded update's version, so the changelog opens at its heading.
+    expect(api.invoke).toHaveBeenCalledWith('whats-new:open-release-notes', '1.3.7')
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/DuetDisplay/AutoDoc/blob/main/CHANGELOG.md'
+    )
+    // Reading the notes leaves the prompt up.
+    expect(screen.getByText('Update ready')).toBeInTheDocument()
+  })
+
   it('keeps Restart disabled until the main process clears its recording or processing block', async () => {
     const api = installMockElectronApi({
       'prefs:get-onboarding-complete': true,
@@ -853,6 +1026,52 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(window.location.hash).toBe('#/settings')
+    })
+  })
+
+  describe('notes analytics', () => {
+    async function renderApp() {
+      const api = installMockElectronApi({
+        'prefs:get-onboarding-complete': true,
+        'prefs:get-analytics-consent': false,
+        'calendar:get-accounts': [],
+        'calendar:get-events': [],
+        'recording:list': []
+      })
+      render(<App />)
+      expect(await screen.findByRole('heading', { name: 'Upcoming' })).toBeInTheDocument()
+      analyticsMocks.trackEvent.mockClear()
+      analyticsMocks.trackFirstEventOnce.mockClear()
+      return api
+    }
+
+    it('reports a generated meeting once its notes are complete', async () => {
+      const api = await renderApp()
+      act(() => {
+        api.emit('segmentation:status-changed', { meetingId: 'm1', status: 'segmenting' })
+        api.emit('segmentation:status-changed', { meetingId: 'm1', status: 'complete' })
+      })
+      const events = analyticsMocks.trackEvent.mock.calls.map((call) => call[0])
+      expect(events).toContain('notes_generated')
+    })
+
+    it('does not report generation or failure for an interrupted status restatement', async () => {
+      const api = await renderApp()
+      act(() => {
+        api.emit('segmentation:status-changed', {
+          meetingId: 'm2',
+          status: 'complete',
+          interrupted: true
+        })
+        api.emit('segmentation:status-changed', {
+          meetingId: 'm3',
+          status: 'failed',
+          errorCode: 'llm-empty-output',
+          interrupted: true
+        })
+      })
+      expect(analyticsMocks.trackEvent).not.toHaveBeenCalled()
+      expect(analyticsMocks.trackFirstEventOnce).not.toHaveBeenCalled()
     })
   })
 })

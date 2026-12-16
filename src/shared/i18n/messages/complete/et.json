@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Miks see kauem aega võtab?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc kasutab kiireks transkribeerimiseks tavaliselt teie arvuti graafikakiipi. Seekord see ei õnnestunud: arvutil oli vähe vaba mälu või graafikakiip lakkas vastamast. Seetõttu lülitus AutoDoc selle salvestuse jaoks peaprotsessorile. Transkriptsioon on sama täielik, see lihtsalt võtab kauem aega. Järgmine kord võib aidata muude rakenduste sulgemine. Järgmine salvestus proovib jälle kiiremat moodust.",
   "recording.startedNoticeBody": "AI märkmed käivitusid. Seda koosolekut salvestatakse.",
+  "recording.whichMeetingTitle": "Milline koosolek see on?",
+  "recording.whichMeetingBody": "Vali üks, et käivitada AI märkmed.",
+  "recording.noneOfTheseMeetings": "Ükski neist",
+  "recording.meetingChoicesLabel": "Käimasolevad koosolekud",
   "recording.chooseMeetingWindowSubtitle": "Vali selle koosoleku aken, et AI märkmed käivitada.",
   "ui.new": "Uus",
   "ui.noNotesFoundRetry": "Märkmeid ei leitud — proovi uuesti",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Transkriptsioonid ja märkmed toetavad nüüd {count} keelt!",
   "announcement.meetingLanguageDescription": "Valige koosolekutel räägitav keel. Uued transkriptsioonid ja märkmed koostatakse selles keeles.",
   "askAi.indexingPreparingAnnouncement": "Koosolekuid valmistatakse ette tehisarult küsimiseks.",
-  "askAi.indexingPausedAnnouncement": "Koosolekute ettevalmistus tehisarult küsimiseks on peatatud, kuni koosolekut salvestatakse või märkmeid koostatakse."
+  "askAi.indexingPausedAnnouncement": "Koosolekute ettevalmistus tehisarult küsimiseks on peatatud, kuni koosolekut salvestatakse või märkmeid koostatakse.",
+  "upcoming.localOutlookNotReady": "Outlook (klassikaline) on avatud, kuid ei ole valmis. Klõpsa üks kord Outlooki aknas ja proovi uuesti.",
+  "settings.macosCalendarAccount": "macOS-i kalender (kohalik)",
+  "settings.syncReconnectRequiredMacos": "Juurdepääs kalenditele on välja lülitatud. Luba AutoDocile juurdepääs jaotises Süsteemisätted › Privaatsus ja turvalisus › Kalendrid, siis sünkroonimine jätkub.",
+  "settings.openPrivacySettings": "Ava privaatsusseaded",
+  "upcoming.connectMacosCalendar": "Ühenda macOS-i kalender (kohalik)",
+  "upcoming.macosCalendar": "macOS-i kalender (kohalik)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc vajab juurdepääsu sinu kalendritele. Luba see süsteemisätetes ja proovi uuesti.",
+  "upcoming.macosCalendarNotAnswered": "Kalendrile juurdepääsu taotlusele ei vastatud. Proovi uuesti ühendada."
 }

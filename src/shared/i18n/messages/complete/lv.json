@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "Kāpēc tas aizņem ilgāk?",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDoc parasti ātrai transkribēšanai izmanto datora grafikas mikroshēmu. Šoreiz tas neizdevās: datoram trūka brīvās atmiņas vai grafikas mikroshēma pārstāja reaģēt. Tāpēc AutoDoc šim ierakstam pārslēdzās uz galveno procesoru. Transkripts būs tikpat pilnīgs, tikai tas aizņems ilgāk. Nākamreiz var palīdzēt citu lietotņu aizvēršana. Nākamais ieraksts atkal mēģinās ātrāko veidu.",
   "recording.startedNoticeBody": "AI piezīmes ir sāktas. Šī sanāksme tiek ierakstīta.",
+  "recording.whichMeetingTitle": "Kura sanāksme tā ir?",
+  "recording.whichMeetingBody": "Izvēlieties vienu, lai sāktu AI piezīmes.",
+  "recording.noneOfTheseMeetings": "Neviena no šīm",
+  "recording.meetingChoicesLabel": "Notiekošās sanāksmes",
   "recording.chooseMeetingWindowSubtitle": "Izvēlieties šīs sanāksmes logu, lai sāktu AI piezīmes.",
   "ui.new": "Jauns",
   "ui.noNotesFoundRetry": "Piezīmes nav atrastas — mēģināt vēlreiz",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "Transkripti un piezīmes tagad atbalsta {count} valodas!",
   "announcement.meetingLanguageDescription": "Izvēlieties valodu, kurā runājat sapulcēs. Jaunie transkripti un piezīmes tiks veidoti šajā valodā.",
   "askAi.indexingPreparingAnnouncement": "Sanāksmju sagatavošana funkcijai Jautāt AI.",
-  "askAi.indexingPausedAnnouncement": "Sagatavošana funkcijai Jautāt AI ir apturēta, kamēr tiek ierakstīta sanāksme vai veidotas piezīmes."
+  "askAi.indexingPausedAnnouncement": "Sagatavošana funkcijai Jautāt AI ir apturēta, kamēr tiek ierakstīta sanāksme vai veidotas piezīmes.",
+  "upcoming.localOutlookNotReady": "Outlook (klasiskais) ir atvērts, bet vēl nav gatavs. Vienreiz noklikšķiniet Outlook logā un mēģiniet vēlreiz.",
+  "settings.macosCalendarAccount": "macOS kalendārs (lokālais)",
+  "settings.syncReconnectRequiredMacos": "Piekļuve kalendāriem ir izslēgta. Atļaujiet AutoDoc piekļuvi sadaļā Sistēmas iestatījumi › Privātums un drošība › Kalendāri, un sinhronizācija tiks atsākta.",
+  "settings.openPrivacySettings": "Atvērt privātuma iestatījumus",
+  "upcoming.connectMacosCalendar": "Pievienot macOS kalendāru (lokālo)",
+  "upcoming.macosCalendar": "macOS kalendārs (lokālais)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc ir nepieciešama piekļuve jūsu kalendāriem. Atļaujiet to sistēmas iestatījumos un mēģiniet vēlreiz.",
+  "upcoming.macosCalendarNotAnswered": "Uz piekļuves pieprasījumu kalendāriem netika atbildēts. Mēģiniet pievienoties vēlreiz."
 }

@@ -21,6 +21,7 @@ import { renameWithRetry, replaceFileWithRetry } from '../services/file-operatio
 import { captureMessage } from '../services/sentry-reporter'
 import { isDiskFullError } from '../services/disk-full'
 import { isMeetingDirMissing } from '../services/meeting-dir'
+import { createRecentEventsCache } from '../services/recent-events-cache'
 import { createFfmpegExitError, withSentryFingerprint } from '../services/sentry-fingerprint'
 import {
   DEFAULT_MEETING_LANGUAGE,
@@ -42,6 +43,10 @@ const isE2E = process.env.AUTODOC_E2E === '1'
 const isWindows = process.platform === 'win32'
 const CALENDAR_MATCH_LOOKBACK_DAYS = 30
 const WINDOWS_CALENDAR_CACHE_TTL_MS = 30_000
+// recording:list polls every couple of seconds; the calendar behind it need not.
+const MAC_CALENDAR_LOOKUP_CACHE_TTL_MS = 5 * 60 * 1000
+// A read that skipped an account or calendar (offline, a failed token refresh) is reused only briefly.
+const MAC_CALENDAR_LOOKUP_INCOMPLETE_TTL_MS = 30 * 1000
 const RECORDING_DEBUG_PREFIX = '[recording-debug]'
 const RAPID_ABORT_WITHOUT_MEDIA_MAX_DURATION_SECONDS = 5
 // Recorders have no output for about the first second, so a shorter recording is expected to be empty.
@@ -256,8 +261,8 @@ function logRecordingAttachment(
     meetingId,
     context: {
       phase,
-      selectionEventId,
-      matchedEventId,
+      hasSelectionEvent: selectionEventId !== null,
+      hasMatchedEvent: matchedEventId !== null,
       matchedIsAllDay: matched ? matched.isAllDay === true : null,
       matchesSelection: selectionEventId !== null && selectionEventId === matchedEventId,
       calendarConnected
@@ -1098,7 +1103,9 @@ export function registerRecordingIpc(
   whisperManager: WhisperManager,
   calendarManager: CalendarManager,
   getMeetingLanguage: () => MeetingLanguageCode | Promise<MeetingLanguageCode> = () =>
-    DEFAULT_MEETING_LANGUAGE
+    DEFAULT_MEETING_LANGUAGE,
+  /** The events main already holds in memory; used to save the title of the chosen event. */
+  getCachedCalendarEvents: () => CalendarEvent[] = () => []
 ): {
   stopActiveRecording: () => ReturnType<RecordingService['stopRecording']>
   recoverInterruptedRecordings: () => Promise<void>
@@ -1114,6 +1121,14 @@ export function registerRecordingIpc(
     events: CalendarEvent[]
   } | null = null
   let recentEventsPromise: Promise<CalendarEvent[]> | null = null
+  // Only recording:list and recording:get-detail use this. Title matching at recording start and
+  // stop reads the calendar directly, so naming stays fresh.
+  const fetchRecentEventsForListing = createRecentEventsCache({
+    fetch: (daysBack) => calendarManager.fetchAllRecentEventsWithStatus(daysBack),
+    getStamp: () => calendarManager.getRecentEventsStamp(),
+    ttlMs: MAC_CALENDAR_LOOKUP_CACHE_TTL_MS,
+    incompleteTtlMs: MAC_CALENDAR_LOOKUP_INCOMPLETE_TTL_MS
+  })
   const windowsPendingFinalization = new Map<string, MeetingMetadata>()
   // The renderer saves its last chunks after a Windows stop, so this waits for finalize-stop.
   const windowsRapidAbortChecks = new Map<string, () => void>()
@@ -1716,12 +1731,20 @@ export function registerRecordingIpc(
       const refreshStartedAt = Date.now()
       try {
         const metadata = metadataHint ?? (await readMetadata(meetingDir))
-        if (!metadata?.startedAt || metadata.customTitle || metadata.calendarTitle) {
+        // Skip a recording saved with "no event", and one whose saved event already has its title.
+        if (
+          !metadata?.startedAt ||
+          metadata.customTitle ||
+          metadata.calendarTitle ||
+          metadata.calendarEventId === null
+        ) {
           return
         }
 
         const events = await getRecentEventsForMatching()
-        const matched = matchCalendarEvent(events, metadata.startedAt)
+        // A saved event id is looked up by id only; a recording from before the choice was saved
+        // is matched by start time as before.
+        const matched = matchCalendarEvent(events, metadata.startedAt, metadata.calendarEventId)
         logRecordingAttachment(meetingId, 'calendar_title_resolved', matched, true)
         const calendarTitle = getRecordingDisplayCalendarTitle(metadata, matched)
         if (!calendarTitle) {
@@ -1776,7 +1799,7 @@ export function registerRecordingIpc(
     let recentEvents: CalendarEvent[] = []
     try {
       if (calendarManager.isConnected() && !isWindows) {
-        recentEvents = await calendarManager.fetchAllRecentEvents(CALENDAR_MATCH_LOOKBACK_DAYS)
+        recentEvents = await fetchRecentEventsForListing(CALENDAR_MATCH_LOOKBACK_DAYS)
       }
     } catch {
       // Calendar fetch failed — fall back to generic names
@@ -1824,7 +1847,7 @@ export function registerRecordingIpc(
       }
       const startedAt = metadata?.startedAt ?? dirStat.birthtime.getTime()
 
-      const matchedEvent = matchCalendarEvent(recentEvents, startedAt)
+      const matchedEvent = matchCalendarEvent(recentEvents, startedAt, metadata?.calendarEventId)
       logRecordingAttachment(meetingId, 'calendar_title_resolved', matchedEvent, true)
       const calendarTitle = getRecordingDisplayCalendarTitle(metadata, matchedEvent)
       const title = buildRecordingTitle(metadata, startedAt, calendarTitle, language)
@@ -2085,6 +2108,8 @@ export function registerRecordingIpc(
       durationSeconds: Math.round((stoppedAt - result.startedAt) / 1000),
       meetingLanguage: result.meetingLanguage,
       isFinalizing: true,
+      ...(result.calendarEventId !== undefined ? { calendarEventId: result.calendarEventId } : {}),
+      ...(result.calendarTitle ? { calendarTitle: result.calendarTitle } : {}),
       videoCaptureEndedEarly: videoCaptureEndedEarlyMeetings.delete(result.meetingId) || undefined
     }
     logRecordingDebug('recording:stop completed in main process', result.meetingId, {
@@ -2151,6 +2176,27 @@ export function registerRecordingIpc(
     return result
   }
 
+  /**
+   * The title saved with the chosen event comes from main's own calendar cache, never from the
+   * renderer, so it is the event's title as the calendar gave it. An event link whose id is not
+   * in that cache is not trusted: it is downgraded to "unknown", so no id is saved and the
+   * recording is matched by start time as before.
+   */
+  function withChosenEventTitle(
+    trackingContext: RecordingTrackingContext | null
+  ): RecordingTrackingContext | null {
+    if (!trackingContext) return null
+    if (trackingContext.calendarLink !== 'event') {
+      return { ...trackingContext, calendarTitle: null }
+    }
+    const eventId = trackingContext.selectionEventId
+    const known = eventId
+      ? getCachedCalendarEvents().find((event) => event.id === eventId)
+      : undefined
+    if (!known) return { ...trackingContext, calendarLink: 'unknown', calendarTitle: null }
+    return { ...trackingContext, calendarTitle: known.title?.trim() || null }
+  }
+
   ipcMain.handle(
     'recording:start',
     async (
@@ -2165,7 +2211,7 @@ export function registerRecordingIpc(
         const paths = await recordingService.startRecording(
           sourceId,
           sourceName,
-          trackingContext ?? null,
+          withChosenEventTitle(trackingContext ?? null),
           meetingLanguage
         )
         const state = recordingService.getState()
@@ -2176,7 +2222,12 @@ export function registerRecordingIpc(
             stoppedAt: state.startedAt!,
             durationSeconds: 0,
             meetingLanguage,
-            isFinalizing: true
+            isFinalizing: true,
+            // The chosen event (null for none) is saved at once, so a crash keeps it.
+            ...(state.calendarEventId !== undefined
+              ? { calendarEventId: state.calendarEventId }
+              : {}),
+            ...(state.calendarTitle ? { calendarTitle: state.calendarTitle } : {})
           })
         } catch (error) {
           recordingService.stopRecording()
@@ -2229,7 +2280,7 @@ export function registerRecordingIpc(
                   meetingSourceId: trackingContext.meetingSourceId,
                   providerId: trackingContext.providerId,
                   recordingIntent: trackingContext.recordingIntent,
-                  selectionEventId: trackingContext.selectionEventId ?? null
+                  hasSelectionEvent: trackingContext.selectionEventId != null
                 }
               : null,
             meetingLanguage
@@ -2352,8 +2403,8 @@ export function registerRecordingIpc(
     let calendarEvent: CalendarEvent | null = null
     try {
       if (calendarManager.isConnected() && !isWindows) {
-        const events = await calendarManager.fetchAllRecentEvents(CALENDAR_MATCH_LOOKBACK_DAYS)
-        calendarEvent = matchCalendarEvent(events, startedAt)
+        const events = await fetchRecentEventsForListing(CALENDAR_MATCH_LOOKBACK_DAYS)
+        calendarEvent = matchCalendarEvent(events, startedAt, metadata?.calendarEventId)
       }
     } catch {
       // Calendar fetch failed
@@ -2562,6 +2613,7 @@ export function registerRecordingIpc(
         durationSeconds: metadata?.durationSeconds ?? 0,
         meetingLanguage: metadata?.meetingLanguage,
         isFinalizing: metadata?.isFinalizing,
+        calendarEventId: metadata?.calendarEventId,
         calendarTitle: metadata?.calendarTitle,
         customTitle: customTitle.trim() || undefined,
         videoProcessingFailed: metadata?.videoProcessingFailed,

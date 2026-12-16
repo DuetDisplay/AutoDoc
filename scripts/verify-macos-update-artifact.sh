@@ -4,6 +4,8 @@
 #   * the DMG mounts to a code-sign-valid app bundle (manual install path)
 #   * the bundled MLX/Python runtime carries the JIT entitlements and can be
 #     imported without a Hardened Runtime SIGKILL (transcription setup path)
+#   * the app can ask for macOS Calendar access (entitlement, usage string, and
+#     a signed mac-calendar-helper)
 
 set -euo pipefail
 
@@ -12,6 +14,7 @@ APP_NAME="${AUTODOC_MAC_APP_NAME:-AutoDoc.app}"
 MAC_ENTITLEMENTS_FILE="${AUTODOC_MAC_ENTITLEMENTS_FILE:-build/entitlements.mac.plist}"
 # Set to 0 to skip the runtime import probe (e.g. on hosts without the runtime).
 RUNTIME_PROBE="${AUTODOC_MAC_RUNTIME_PROBE:-1}"
+CALENDAR_HELPER_RELATIVE_PATH="Contents/Resources/app.asar.unpacked/native/mac-calendar-helper/bin/mac-calendar-helper"
 
 die() {
   echo "FATAL: $*" >&2
@@ -114,6 +117,47 @@ verify_app_entitlements() {
   if ! grep -q 'com.apple.security.device.audio-input' <<<"$output"; then
     die "App is missing com.apple.security.device.audio-input; microphone access will be denied at runtime. Restore it in ${MAC_ENTITLEMENTS_FILE}."
   fi
+  # Without the calendars entitlement, Hardened Runtime denies EventKit access
+  # without showing a prompt, so the macOS Calendar source can never connect.
+  if ! grep -q 'com.apple.security.personal-information.calendars' <<<"$output"; then
+    die "App is missing com.apple.security.personal-information.calendars; macOS Calendar access will be denied at runtime. Restore it in ${MAC_ENTITLEMENTS_FILE}."
+  fi
+}
+
+# The macOS Calendar source needs the usage string (macOS 14+ reads the
+# FullAccess key; without it the request is denied with no prompt) and the
+# signed EventKit helper that the main process runs.
+verify_app_calendar_access() {
+  local app_path="$1"
+  local info_plist="${app_path}/Contents/Info.plist"
+
+  if ! /usr/libexec/PlistBuddy \
+    -c 'Print :NSCalendarsFullAccessUsageDescription' \
+    "$info_plist" >/dev/null 2>&1; then
+    die "${info_plist} is missing NSCalendarsFullAccessUsageDescription; macOS Calendar access will be denied at runtime. Restore it in electron-builder.yml mac.extendInfo."
+  fi
+
+  local helper_path="${app_path}/${CALENDAR_HELPER_RELATIVE_PATH}"
+  [[ -x "$helper_path" ]] || die "macOS Calendar helper missing or not executable: ${helper_path}"
+  codesign --verify --strict --verbose=4 "$helper_path" \
+    || die "macOS Calendar helper is not validly signed: ${helper_path}"
+
+  # The linker ad-hoc signs every arm64 binary, which passes --verify. Require the
+  # real afterPack signature (Hardened Runtime plus the calendars entitlement).
+  local signature_info
+  signature_info="$(codesign -dv "$helper_path" 2>&1 || true)"
+  if grep -q 'Signature=adhoc' <<<"$signature_info"; then
+    die "macOS Calendar helper is only ad-hoc signed: ${helper_path}. Fix afterPack resource signing."
+  fi
+  # codesign -dv prints e.g. "flags=0x10000(runtime)" for a Hardened Runtime signature.
+  if ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<<"$signature_info"; then
+    die "macOS Calendar helper is not signed with Hardened Runtime: ${helper_path}. Fix afterPack resource signing."
+  fi
+  local helper_entitlements
+  helper_entitlements="$(codesign -d --entitlements - "$helper_path" 2>/dev/null || true)"
+  if ! grep -q 'com.apple.security.personal-information.calendars' <<<"$helper_entitlements"; then
+    die "macOS Calendar helper is missing com.apple.security.personal-information.calendars: ${helper_path}. Fix afterPack resource signing."
+  fi
 }
 
 verify_entitlement_config() {
@@ -128,6 +172,14 @@ verify_entitlement_config() {
     -c 'Print :com.apple.security.device.audio-input' \
     "$MAC_ENTITLEMENTS_FILE" >/dev/null 2>&1; then
     die "${MAC_ENTITLEMENTS_FILE} is missing com.apple.security.device.audio-input; microphone access will be denied at runtime. Restore it."
+  fi
+
+  # Lets the app (and the mac-calendar-helper signed with this file) ask for
+  # macOS Calendar access under Hardened Runtime.
+  if ! /usr/libexec/PlistBuddy \
+    -c 'Print :com.apple.security.personal-information.calendars' \
+    "$MAC_ENTITLEMENTS_FILE" >/dev/null 2>&1; then
+    die "${MAC_ENTITLEMENTS_FILE} is missing com.apple.security.personal-information.calendars; macOS Calendar access will be denied at runtime. Restore it."
   fi
 }
 
@@ -149,6 +201,7 @@ ditto -x -k "$zip_path" "$tmp_dir"
 extracted_app="${tmp_dir}/${APP_NAME}"
 verify_app_entitlements "$extracted_app"
 verify_app_signature "$extracted_app"
+verify_app_calendar_access "$extracted_app"
 verify_app_runtime "$extracted_app"
 verify_canary_runtime "$extracted_app"
 
@@ -176,6 +229,7 @@ if [[ -n "$dmg_path" ]]; then
   (
     verify_app_entitlements "$dmg_app"
     verify_app_signature "$dmg_app"
+    verify_app_calendar_access "$dmg_app"
     verify_app_runtime "$dmg_app"
     verify_canary_runtime "$dmg_app"
   ) || dmg_rc=$?

@@ -3,10 +3,15 @@ const { existsSync } = require('fs')
 const { isAbsolute, join } = require('path')
 const { execFileSync } = require('child_process')
 
+const CALENDAR_USAGE_DESCRIPTION =
+  'AutoDoc reads your calendars to show upcoming meetings and name your recordings. It never changes your calendars.'
+
 const PRIVACY_STRINGS = {
   NSMicrophoneUsageDescription: 'Application requires access to the microphone.',
   NSAudioCaptureUsageDescription:
-    'Application requests access to capture system audio during screen recording.'
+    'Application requests access to capture system audio during screen recording.',
+  NSCalendarsFullAccessUsageDescription: CALENDAR_USAGE_DESCRIPTION,
+  NSCalendarsUsageDescription: CALENDAR_USAGE_DESCRIPTION
 }
 
 function setPlistString(plistPath, key, value) {

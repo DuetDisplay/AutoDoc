@@ -1,4 +1,5 @@
 import { logAutodocEvent, logAutodocFailure } from './autodoc-log'
+import { isOllamaStartCancelledError } from './ollama-start-cancelled'
 import { withSentryFingerprint, type FingerprintedError } from './sentry-fingerprint'
 
 const MESSAGE = 'Failed to start managed Ollama server'
@@ -6,6 +7,16 @@ const MESSAGE = 'Failed to start managed Ollama server'
 /** Sends one report for a failed setup, with a title that says what failed. */
 export function reportOllamaSetupFailure(error: unknown, failedStep = 'starting'): void {
   const reason = error instanceof Error ? error.message : String(error)
+  // stop() or quit interrupted the start; that is expected, not a failure.
+  if (isOllamaStartCancelledError(error)) {
+    logAutodocEvent({
+      area: 'ollama',
+      message: 'ollama start cancelled',
+      context: { failedStep }
+    })
+    return
+  }
+
   const fingerprint = (error as FingerprintedError | null)?.sentryFingerprint
 
   // The exit was already reported, with the server's output, when the process ended.

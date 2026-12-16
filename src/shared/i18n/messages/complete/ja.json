@@ -444,6 +444,10 @@
   "ui.whyIsThisTakingLonger": "なぜ時間がかかっているのですか？",
   "ui.autoDocUsuallyUsesYourGraphicsChipToTranscribeQuicklyThisTimeItCouldnT": "AutoDocは通常、お使いのコンピュータのグラフィックチップを使って素早く文字起こしを行います。今回は、空きメモリが少なかったか、グラフィックチップが応答しなくなったため、この録音ではメインプロセッサに切り替えました。文字起こしの内容は変わりませんが、時間がかかります。次回は、他のアプリを閉じると改善することがあります。次の録音では、再び高速な方法を試します。",
   "recording.startedNoticeBody": "AIノートを開始しました。この会議は録音されています。",
+  "recording.whichMeetingTitle": "どの会議ですか？",
+  "recording.whichMeetingBody": "選択するとAIノートを開始します。",
+  "recording.noneOfTheseMeetings": "該当なし",
+  "recording.meetingChoicesLabel": "進行中の会議",
   "recording.chooseMeetingWindowSubtitle": "この会議のウィンドウを選択して、AIノートを開始してください。",
   "ui.new": "新機能",
   "ui.noNotesFoundRetry": "ノートが見つかりません — 再実行",
@@ -471,5 +475,13 @@
   "announcement.meetingLanguageBody": "文字起こしとノートが{count}言語に対応しました！",
   "announcement.meetingLanguageDescription": "会議で話す言語を選択してください。新しい文字起こしとノートは、この言語で作成されます。",
   "askAi.indexingPreparingAnnouncement": "AIに質問できるよう会議を準備しています。",
-  "askAi.indexingPausedAnnouncement": "会議の録音中またはノートの作成中のため、AIに質問するための準備を一時停止しています。"
+  "askAi.indexingPausedAnnouncement": "会議の録音中またはノートの作成中のため、AIに質問するための準備を一時停止しています。",
+  "upcoming.localOutlookNotReady": "Outlook (classic) は開いていますが、準備ができていません。Outlook のウィンドウを一度クリックしてから、もう一度お試しください。",
+  "settings.macosCalendarAccount": "macOS カレンダー (ローカル)",
+  "settings.syncReconnectRequiredMacos": "カレンダーへのアクセスがオフになっています。システム設定 › プライバシーとセキュリティ › カレンダーで AutoDoc を許可すると、同期が再開されます。",
+  "settings.openPrivacySettings": "プライバシー設定を開く",
+  "upcoming.connectMacosCalendar": "macOS カレンダー (ローカル) を接続",
+  "upcoming.macosCalendar": "macOS カレンダー (ローカル)",
+  "upcoming.macosCalendarPermissionDenied": "AutoDoc にはカレンダーへのアクセスが必要です。システム設定で許可してから、もう一度お試しください。",
+  "upcoming.macosCalendarNotAnswered": "カレンダーへのアクセス要求に応答がありませんでした。もう一度接続してください。"
 }

@@ -52,6 +52,8 @@ mac:
   extendInfo:
     NSMicrophoneUsageDescription: Application requires access to the microphone.
     NSAudioCaptureUsageDescription: Application requests access to capture system audio during screen recording.
+    NSCalendarsFullAccessUsageDescription: AutoDoc reads your calendars to show upcoming meetings and name your recordings. It never changes your calendars.
+    NSCalendarsUsageDescription: AutoDoc reads your calendars to show upcoming meetings and name your recordings. It never changes your calendars.
   extraResources:
     - from: vendor/mlx-python-runtime
       to: mlx-python-runtime

@@ -1,5 +1,6 @@
 import type { MemoryFailure } from './memory-failure'
 import type { MeetingLanguageCode } from './meeting-language'
+import type { CalendarMetaSnapshot } from './calendar-labels'
 
 export type MeetingStatus = 'recording' | 'processing' | 'complete' | 'failed'
 
@@ -53,24 +54,117 @@ export interface Segment {
 
 export type AutoRecordMode = 'off' | 'once' | 'series'
 
-export interface LocalOutlookAvailability {
-  platform: NodeJS.Platform
-  outlookInstalled: boolean
+export type CalendarProviderType = 'google' | 'microsoft' | 'local-outlook' | 'macos-calendar'
+
+/**
+ * Which calendar sources that read from another app on this computer can be offered here, from
+ * `calendar:get-local-sources`. Each is false where the source cannot work: Local Outlook off
+ * Windows or without classic Outlook installed, macOS Calendar (local) off macOS or without the
+ * bundled helper.
+ */
+export interface LocalCalendarSources {
+  localOutlook: boolean
+  macosCalendar: boolean
 }
 
 export interface CalendarAccount {
   id: string
-  provider: 'google' | 'microsoft' | 'local-outlook'
+  provider: CalendarProviderType
   email: string
   connectedAt: number
   syncIssue?: 'unsupported-mailbox' | 'reconnect-required' | null
+  /**
+   * Calendars the user chose to read. `undefined` means the provider default
+   * (Google: the primary calendar only, as before calendar choice existed). Never saved as [].
+   */
+  selectedCalendarIds?: string[]
+  /**
+   * Titles and colours of the account's calendars, so events can say where they come from.
+   * Saved with the account; main-process only (never sent to the renderer).
+   */
+  calendarMeta?: CalendarMetaSnapshot
 }
+
+/**
+ * Why Upcoming may not be showing a fresh read for an account:
+ * - `outlook-closed`: Local Outlook could not be read because Outlook (classic) is not open.
+ * - `outlook-not-ready`: Outlook (classic) is open but cannot be read until the user clicks into
+ *   its window once.
+ * - `sync-failed`: a temporary failure (any provider, including a Local Outlook read that failed
+ *   for another reason than Outlook being closed).
+ * - `primary-missing`: Google's primary calendar was deleted or is disabled for the user.
+ * - `calendars-changed`: macOS Calendar only: every calendar the user chose is gone (an account was
+ *   removed and added again), so nothing is read until they choose again. Needs no saved copy.
+ */
+export type CalendarStatusReason =
+  | 'outlook-closed'
+  | 'outlook-not-ready'
+  | 'sync-failed'
+  | 'primary-missing'
+  | 'calendars-changed'
+
+/**
+ * A non-blocking, per-account notice for Upcoming. Held in memory only and recomputed on every
+ * sync; the account keeps syncing (unlike `CalendarAccount.syncIssue`). Absent when the last
+ * read succeeded.
+ */
+export interface CalendarAccountStatus {
+  accountId: string
+  provider: CalendarProviderType
+  reason: CalendarStatusReason
+  /** True when the account's events shown are an earlier read (saved or last good copy). */
+  usingSavedCopy: boolean
+  /** When that copy was read (epoch ms), or null when no copy is shown. */
+  syncedAt: number | null
+}
+
+export type CalendarChoiceKind =
+  | 'primary'
+  | 'owned'
+  | 'shared'
+  | 'subscribed'
+  | 'holiday'
+  | 'birthday'
+  | 'other'
+
+/** One calendar the user can choose to include, as listed by the provider. */
+export interface CalendarChoice {
+  id: string
+  title: string
+  /** `#rrggbb`, or null when the provider gives no colour. */
+  color: string | null
+  /** Group heading in the picker: an account email or source name such as "iCloud". */
+  sourceTitle: string | null
+  kind: CalendarChoiceKind
+  /** Whether the picker ticks this calendar when the account has no saved choice. */
+  defaultSelected: boolean
+}
+
+export type CalendarChoiceList =
+  | {
+      status: 'ok'
+      calendars: CalendarChoice[]
+      selectedIds: string[]
+      /**
+       * macOS Calendar only: calendars were chosen before, but none of them exists any more (an
+       * account was removed and added again, which gives its calendars new IDs). Nothing is read
+       * until the user chooses again, so `selectedIds` is empty and the picker should say "Your
+       * calendars changed. Choose again." Absent otherwise.
+       */
+      savedChoiceGone?: boolean
+    }
+  /** The account's sign-in doesn't allow listing calendars; reconnecting can grant it. */
+  | { status: 'needs-reconnect' }
+  /** The operating system denied calendar access. */
+  | { status: 'permission-denied' }
+  /** This provider has no calendar choice yet. */
+  | { status: 'unsupported' }
 
 export interface CalendarEvent {
   id: string // `{provider}_{externalId}` — unique across providers
   externalId: string // provider's native event ID
   accountId: string // which connected account owns this event
-  provider: 'google' | 'microsoft' | 'local-outlook' // source provider
+  provider: CalendarProviderType // source provider
   recurringEventId: string | null
   title: string
   startTime: number
@@ -79,8 +173,55 @@ export interface CalendarEvent {
   attendees: string[]
   meetingUrl: string | null
   autoRecord: AutoRecordMode
+  /** Stamped by main: this meeting's series is picked automatically when meetings overlap. */
+  preferredSeries?: boolean
   syncedAt: number
+  /** The calendar this event was read from, when the provider reads more than one. */
+  calendarId?: string | null
+  /** The iCalendar UID, when the provider exposes one. */
+  iCalUid?: string | null
+  /**
+   * The user's own answer to this event. Missing means `unknown`, which counts for nothing
+   * either way. `not-invited` means the event is on a calendar the user ticked (a colleague's)
+   * and the user is neither an attendee nor the organizer. A personal event on the user's own
+   * calendar is `accepted` with `isOrganizer`.
+   */
+  selfResponse?: CalendarSelfResponse
+  /** The user organised this event. */
+  isOrganizer?: boolean
+  /**
+   * Copies of this event from other sources that were removed as duplicates. Auto-record choices
+   * made on a removed copy still apply to this event.
+   */
+  mergedFrom?: CalendarMergedEvent[]
+  /** The organizer cancelled the event but the calendar still lists it. */
+  isCancelled?: boolean
+  /** A focus time, out-of-office or working-location block rather than a meeting. */
+  isBlock?: boolean
+  /**
+   * Which calendar the event comes from, stamped by main on events sent to the renderer and to
+   * detection (never saved): the calendar's title, else the account email, else the provider name.
+   */
+  calendarLabel?: string
+  /** `#rrggbb` of the calendar, or a `var(--color-…)` token chosen by account; stamped like the label. */
+  calendarColor?: string
 }
+
+/** What is kept of a duplicate that was removed: the keys auto-record may have been saved under. */
+export interface CalendarMergedEvent {
+  id: string
+  recurringEventId: string | null
+  /** The removed copy's iCalendar UID, when it had one. Absent in older shapes. */
+  iCalUid?: string | null
+}
+
+export type CalendarSelfResponse =
+  | 'accepted'
+  | 'tentative'
+  | 'needs-action'
+  | 'declined'
+  | 'not-invited'
+  | 'unknown'
 
 export interface MeetingSegments {
   decisions: Segment[]
@@ -313,6 +454,12 @@ export interface MeetingMetadata {
   /** Drives transcription routing and notes language. Missing legacy values resolve to English. */
   meetingLanguage?: MeetingLanguageCode
   isFinalizing?: boolean
+  /**
+   * The calendar event the recording was named after. A string is that event, null is "no
+   * event" (the user chose none, or none was in progress), and a missing value is a recording
+   * from before the choice was saved: it is matched by start time as before.
+   */
+  calendarEventId?: string | null
   calendarTitle?: string
   customTitle?: string
   notesReadyNotificationSentAt?: number
@@ -330,13 +477,31 @@ export interface RecordingSource {
 
 export type RecordingIntent = 'meeting' | 'general'
 
+/**
+ * How a recording relates to the calendar: `event` is the selected event, `none` means the user
+ * chose no meeting or no meeting was in progress, and `unknown` is no information (the
+ * recording is matched by start time).
+ */
+export type CalendarLink = 'event' | 'none' | 'unknown'
+
+/**
+ * Why the event was chosen: the evidence, the auto-record flag, the user's pick, or a series the
+ * user asked to pick automatically when meetings overlap.
+ */
+export type CalendarEventChoice = 'evidence' | 'auto_record' | 'user_picked' | 'preferred_series'
+
 export interface RecordingTrackingContext {
   meetingSourceId: string | null
   meetingSourceName: string | null
   providerId: string | null
   recordingIntent: RecordingIntent
-  /** Calendar event the renderer's selection context pointed at; used for diagnostics only. */
+  /** Calendar event the renderer's selection context pointed at. */
   selectionEventId?: string | null
+  /** With `event` the selection event names the recording; `none` saves "no event". */
+  calendarLink?: CalendarLink
+  eventChoice?: CalendarEventChoice | null
+  /** Set by the main process from its own calendar cache; a value from the renderer is ignored. */
+  calendarTitle?: string | null
 }
 
 export type RecordingChunkResult =
@@ -356,6 +521,12 @@ export interface RecordingState {
   trackedMeetingSourceId?: string | null
   trackedMeetingSourceName?: string | null
   trackedMeetingProviderId?: string | null
+  /** The event the recording is named after: a string, null for none, undefined for unknown. */
+  calendarEventId?: string | null
+  /** Title of that event, resolved when the recording started. */
+  calendarTitle?: string | null
+  calendarLink?: CalendarLink
+  eventChoice?: CalendarEventChoice | null
 }
 
 export interface RecordingPaths {
@@ -463,6 +634,8 @@ export interface SegmentationStatusPayload {
   userReason?: string
   notesLayout?: 'v1' | 'v2'
   groupingFallback?: boolean
+  /** Only restates the status on disk after a job was interrupted; no notes work happened. */
+  interrupted?: true
 }
 
 export type SegmentationActivity = 'waiting-for-local-ai'
@@ -566,6 +739,55 @@ export interface DetectionAutoRecordPayload {
   requestId: number
   eventId: string | null
   recurringEventId: string | null
+  /** `event` when `eventId` names the recording, `none` when the user chose no meeting. */
+  calendarLink: CalendarLink
+  eventChoice: CalendarEventChoice | null
+}
+
+/** One meeting the user can pick in a chooser; the renderer shows it, main validates the pick. */
+export interface CurrentMeetingCandidate {
+  id: string
+  title: string
+  startTime: number
+  endTime: number
+  meetingUrl: string | null
+  provider: CalendarProviderType
+  /** Calendar title, account email or provider name; absent when main did not stamp the event. */
+  calendarLabel?: string
+  /** `#rrggbb` or a `var(--color-…)` token. */
+  calendarColor?: string
+}
+
+/**
+ * Answer to `detection:current-meeting`: which meeting the call or recording belongs to, from
+ * the evidence main holds (naming mode: a meeting that starts within 10 minutes counts when the
+ * call began inside that window).
+ */
+export interface CurrentMeetingSelection {
+  kind: 'chosen' | 'ambiguous' | 'none'
+  /** `event:<id>`, `ambiguous:<sorted ids>` or `none:<rule>`; send it back with the pick. */
+  key: string
+  /** The chosen event; null unless `kind` is `chosen`. */
+  eventId: string | null
+  /** Why a `chosen` event was chosen when it was not plain evidence (a preferred series). */
+  eventChoice?: CalendarEventChoice
+  /** At most three meetings, only when `kind` is `ambiguous`. */
+  candidates: CurrentMeetingCandidate[]
+  /** `ask`: show "Which meeting is this?". `event`: use `eventId`. `none`: record with no event. */
+  calendarLink: CalendarLink | 'ask'
+  /** The answer is ambiguous, main saw no native meeting app and was given no window hint: ask again with one. */
+  needsWindowHint: boolean
+}
+
+/** `detection:meeting-picked`: the pick made in the manual chooser (`eventId` null is "None of these"). */
+export interface MeetingPickedRequest {
+  key: string
+  eventId: string | null
+}
+
+export interface MeetingPickedResult {
+  /** False when main did not offer that meeting; the banner is hidden either way. */
+  accepted: boolean
 }
 
 export interface DetectionAutoStopPayload {

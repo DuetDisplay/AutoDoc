@@ -9,6 +9,7 @@ import {
 } from '../../shared/ui-language'
 import type { PrefsStore } from '../services/prefs-store'
 import { setMainUiLanguage } from '../services/ui-locale'
+import { republishCalendarLabels } from '../services/calendar-label-refresh'
 import { refreshApplicationMenu } from '../services/application-menu'
 import {
   isMeetingLanguageAvailable,
@@ -227,6 +228,8 @@ export function registerPrefsIpc(
     refreshApplicationMenu()
     broadcastUiLanguage(next)
     refreshNotificationLocale()
+    // Provider-name labels on events are translated when stamped.
+    republishCalendarLabels()
   })
 
   ipcMain.handle('prefs:get-meeting-language', (): MeetingLanguageCode => {

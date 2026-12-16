@@ -76,7 +76,10 @@ This is why the redirect URIs below point at _your worker_, not at the app.
 
 **Google** ([Google Cloud Console](https://console.cloud.google.com/apis/credentials)):
 
-- Scopes: `https://www.googleapis.com/auth/calendar.events.readonly`, `email`
+- Scopes: `https://www.googleapis.com/auth/calendar.events.readonly`,
+  `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, `email`. The calendar-list
+  scope lets users choose which of their calendars AutoDoc reads. Without it, AutoDoc reads only
+  the primary calendar.
 - Authorized redirect URI: `https://<your-worker-domain>/auth/callback`
 
 **Microsoft** ([Entra app registrations](https://entra.microsoft.com/)):

@@ -169,7 +169,16 @@ test('meeting language saves inline and Later only defers the remaining update',
       },
       [...UI_LANGUAGE_CODES]
     )
+    // The card asked the real engine for language states before the stub was installed; on a build
+    // without the multilingual speech runtime that answer locks every other language. Reload so the
+    // card asks again and gets the stubbed answer, whatever this machine's build contains.
+    await fixture.page.reload()
+    await fixture.page.getByRole('heading', { name: 'Upcoming', exact: true }).waitFor()
+    // The reload can bring back the "Connect a calendar" toast, which holds announcements back.
     const dialog = fixture.page.getByRole('dialog', { name: 'New', exact: true })
+    const dismiss = fixture.page.getByTitle('Dismiss', { exact: true })
+    await expect(dismiss.or(dialog).first()).toBeVisible()
+    if (await dismiss.isVisible()) await dismiss.click()
     await expect(dialog).toBeVisible()
     const meeting = dialog.getByRole('region', { name: 'Meeting language', exact: true })
     const picker = meeting.getByRole('button', { name: 'Meeting language: English', exact: true })

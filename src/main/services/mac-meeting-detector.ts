@@ -1,7 +1,6 @@
-import { app } from 'electron'
 import { execFile } from 'child_process'
-import { existsSync } from 'fs'
 import { join } from 'path'
+import { resolveNativeHelperPath } from './native-helper-path'
 
 const HELPER_RELATIVE_PATH = join('native', 'mac-meeting-detector', 'bin', 'mac-meeting-detector')
 
@@ -10,7 +9,7 @@ let missingHelperLogged = false
 export async function getActiveCaptureProcessIdsMac(): Promise<string[]> {
   if (process.platform !== 'darwin') return []
 
-  const helperPath = resolveHelperPath()
+  const helperPath = resolveNativeHelperPath(HELPER_RELATIVE_PATH)
   if (!helperPath) {
     if (!missingHelperLogged) {
       missingHelperLogged = true
@@ -41,20 +40,4 @@ export async function getActiveCaptureProcessIdsMac(): Promise<string[]> {
       resolve([])
     })
   })
-}
-
-function resolveHelperPath(): string | null {
-  const appPath = app.isReady() ? app.getAppPath() : process.cwd()
-  const candidates = [
-    join(process.cwd(), HELPER_RELATIVE_PATH),
-    join(appPath, HELPER_RELATIVE_PATH),
-    join(process.resourcesPath, 'app.asar.unpacked', HELPER_RELATIVE_PATH),
-    join(process.resourcesPath, HELPER_RELATIVE_PATH)
-  ]
-
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
-  }
-
-  return null
 }

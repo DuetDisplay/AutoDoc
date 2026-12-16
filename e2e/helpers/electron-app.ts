@@ -64,7 +64,7 @@ export async function launchExternalE2EApp(appRoot: string, scenario?: E2EScenar
   return await launchApp({ appRoot, scenario })
 }
 
-function killProcessesForUserDataDir(userDataDir: string): void {
+export function killProcessesForUserDataDir(userDataDir: string): void {
   const terminatePid = (pid: number): void => {
     try {
       process.kill(pid, 'SIGTERM')

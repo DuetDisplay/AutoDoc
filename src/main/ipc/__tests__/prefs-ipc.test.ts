@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 vi.mock('../../services/application-menu', () => ({ refreshApplicationMenu: vi.fn() }))
 
 const preferenceFixture = vi.hoisted(() => ({
@@ -7,7 +7,11 @@ const preferenceFixture = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
-  app: { setLoginItemSettings: vi.fn(), getLocale: () => preferenceFixture.locale },
+  app: {
+    setLoginItemSettings: vi.fn(),
+    getLocale: () => preferenceFixture.locale,
+    getVersion: () => '1.3.0'
+  },
   BrowserWindow: { getAllWindows: vi.fn(() => []), prototype: { setBackgroundColor: vi.fn() } },
   ipcMain: { handle: vi.fn() },
   nativeTheme: {
@@ -122,6 +126,67 @@ describe('PrefsStore', () => {
       uiAppearanceAnnouncementPending: false
     }
     expect(new PrefsStore().isUiAppearanceAnnouncementPending()).toBe(false)
+  })
+
+  describe("what's new state", () => {
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('starts a fresh profile at the current release, so a new install never gets the card', () => {
+      vi.stubEnv('AUTODOC_E2E', '1')
+      vi.stubEnv('AUTODOC_E2E_APP_VERSION', '1.3.6-internal.5')
+      expect(new PrefsStore().getWhatsNewSeenVersion()).toBe('1.3.6')
+    })
+
+    it('leaves an already onboarded profile unset, on every launch', () => {
+      vi.stubEnv('AUTODOC_E2E', '1')
+      vi.stubEnv('AUTODOC_E2E_APP_VERSION', '1.3.6')
+      preferenceFixture.saved = { onboardingComplete: true }
+      expect(new PrefsStore().getWhatsNewSeenVersion()).toBeNull()
+      expect(new PrefsStore().getWhatsNewSeenVersion()).toBeNull()
+    })
+
+    it('keeps a version that was already recorded', () => {
+      vi.stubEnv('AUTODOC_E2E', '1')
+      vi.stubEnv('AUTODOC_E2E_APP_VERSION', '1.3.6')
+      preferenceFixture.saved = { onboardingComplete: false, whatsNewSeenVersion: '1.3.5' }
+      expect(new PrefsStore().getWhatsNewSeenVersion()).toBe('1.3.5')
+    })
+
+    it('records the current release when onboarding finishes', () => {
+      vi.stubEnv('AUTODOC_E2E', '1')
+      vi.stubEnv('AUTODOC_E2E_APP_VERSION', '1.3.6')
+      preferenceFixture.saved = { whatsNewSeenVersion: '1.3.5' }
+      const onboarding = new PrefsStore()
+      onboarding.setOnboardingComplete()
+      expect(onboarding.getWhatsNewSeenVersion()).toBe('1.3.6')
+    })
+
+    it('uses the packaged app version when no E2E override applies', () => {
+      vi.stubEnv('AUTODOC_E2E', '')
+      vi.stubEnv('AUTODOC_E2E_APP_VERSION', '1.3.6')
+      expect(new PrefsStore().getWhatsNewSeenVersion()).toBe('1.3.0')
+    })
+
+    it('remembers which pills were reached, and when each was first shown', () => {
+      store.markWhatsNewLabelSeen('1.3.6-calendar-choice')
+      store.markWhatsNewLabelSeen('1.3.6-calendar-choice')
+      expect(store.getWhatsNewLabelsSeen()).toEqual(['1.3.6-calendar-choice'])
+      store.recordWhatsNewLabelShown('1.3.6-calendar-choice', 100)
+      store.recordWhatsNewLabelShown('1.3.6-calendar-choice', 200)
+      expect(store.getWhatsNewLabelsFirstShown()).toEqual({ '1.3.6-calendar-choice': 100 })
+    })
+
+    it('ignores damaged saved values', () => {
+      preferenceFixture.saved = {
+        whatsNewSeenVersion: 7,
+        whatsNewLabelsSeen: 'oops',
+        whatsNewLabelsFirstShown: { a: 'x', b: 5 }
+      }
+      const damaged = new PrefsStore()
+      expect(damaged.getWhatsNewSeenVersion()).toBeNull()
+      expect(damaged.getWhatsNewLabelsSeen()).toEqual([])
+      expect(damaged.getWhatsNewLabelsFirstShown()).toEqual({ b: 5 })
+    })
   })
 
   it('never queues the upgrade popup for a newly completed onboarding', () => {
