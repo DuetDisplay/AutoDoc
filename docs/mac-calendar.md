@@ -12,15 +12,15 @@ macOS Calendar (local) is offered only on macOS. It does not appear in AutoDoc o
 
 ## Connecting
 
-1. Open **Settings**, then under **Calendars** choose **Add macOS Calendar (local)**. You can also connect it from the Upcoming page, or from the calendar step when you first set up AutoDoc.
+1. Open **Settings**, then under **Calendars** choose **Add macOS Calendar**. You can also connect it from the Upcoming page, or from the calendar step when you first set up AutoDoc.
 2. macOS asks once whether AutoDoc may access your calendars. Choose **Allow Full Access**. "Add Events Only" is not enough, because AutoDoc needs to read events.
-3. When you connect from Settings or from the calendar step when you first set up AutoDoc, AutoDoc opens the list of your calendars so you can see what is ticked. If you connected from the Upcoming page, open **Choose calendars** in Settings to see it.
+3. When you connect from Settings or from the calendar step when you first set up AutoDoc, AutoDoc opens the list of your calendars so you can see what is ticked. If you connected from the Upcoming page, open **Calendars AutoDoc uses** under the account in Settings to see it.
 
 If you choose **Don't Allow**, or the prompt is closed without an answer, AutoDoc says so. If access was refused, press **Open Privacy Settings** (or open System Settings › Privacy & Security › Calendars yourself), allow AutoDoc, then connect again.
 
 ## Choosing calendars
 
-Under the account in Settings, open **Choose calendars**. Tick the calendars AutoDoc should read, up to 25. At least one stays ticked.
+Under the account in Settings, open **Calendars AutoDoc uses**. Tick the calendars AutoDoc should read, up to 25. At least one stays ticked.
 
 By default:
 
@@ -39,7 +39,7 @@ When you allow AutoDoc again, it recovers on its own: you do not need to disconn
 
 ## When your calendars change
 
-If you remove an account from the Calendar app and add it again, its calendars get new identities on your Mac, so AutoDoc cannot match them with the ones you chose. AutoDoc then reads nothing from this source until you choose again, rather than guess and read calendars you left out on purpose. Upcoming says that your macOS calendars changed and points you to Settings. In Settings the list of calendars opens by itself and shows **Your calendars changed. Choose again.** Tick the calendars you want, and the notice goes away. If only some of the calendars you chose are gone, AutoDoc keeps reading the others.
+If you remove an account from the Calendar app and add it again, its calendars get new identities on your Mac, so AutoDoc cannot match them with the ones you chose. AutoDoc then reads nothing from this source until you choose again, rather than guess and read calendars you left out on purpose. Upcoming says that your macOS calendars changed and offers **Choose calendars**, which opens the list in Settings. In Settings the list also opens by itself and shows **Your calendars changed**. Tick the calendars you want, and the notice goes away. If only some of the calendars you chose are gone, AutoDoc keeps reading the others.
 
 ## Meetings that are in more than one place
 
