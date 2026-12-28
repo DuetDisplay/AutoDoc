@@ -56,3 +56,4 @@ test-results/
 scripts/notes-eval/output/
 # Local application experiment profiles, model data and evidence.
 artifacts/
+/native/autodoc/target/

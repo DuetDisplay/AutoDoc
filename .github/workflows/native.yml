@@ -1,0 +1,44 @@
+name: Native desktop
+
+on:
+  pull_request:
+    paths:
+      - 'native/autodoc/**'
+      - 'src/main/services/notes-revision.ts'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: native/autodoc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.93.0 fmt --check
+      - run: cargo +1.93.0 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.93.0 test --locked
+      - run: cargo +1.93.0 build --locked
+      - name: Build the Windows key protection helper
+        if: runner.os == 'Windows'
+        run: node ../../scripts/build-win-meeting-detector.js
+      - name: Check notes and transcript compatibility
+        shell: bash
+        run: |
+          profile=$(node fixture.mjs)
+          for term in schedule lighthouse; do
+            target/debug/autodoc --benchmark "$profile" "$term" | grep 'meetings=200 skipped=0 hits=200 '
+          done

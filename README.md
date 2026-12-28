@@ -132,6 +132,8 @@ If you have a proxy, these settings can help. Set them where AutoDoc can see the
 
 ## Build from source
 
+An experimental [Rust and GPUI client](native/autodoc/README.md) is available for development and benchmarking. It uses a separate profile. See the feature checklist before testing it.
+
 AutoDoc is an Electron + electron-vite app. To build it yourself:
 
 **Prerequisites**
